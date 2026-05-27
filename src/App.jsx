@@ -38,7 +38,7 @@ export default function App() {
   return (
     <div className="flex flex-col lg:flex-row min-h-screen lg:h-screen lg:overflow-hidden">
       <Sidebar />
-      <main ref={mainRef} className="flex-1 p-6 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative">
+      <main ref={mainRef} className="flex-1 pt-18 lg:pt-0 p-4 sm:p-6 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative">
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
