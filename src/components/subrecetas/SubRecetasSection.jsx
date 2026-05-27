@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { UNIDADES, formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Search } from 'lucide-react'
 
 export default function SubRecetasSection() {
   const {
@@ -271,13 +272,13 @@ export default function SubRecetasSection() {
                           onClick={handlePrintSub}
                           className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
                         >
-                          🖨️ IMPRIMIR
+                          <Printer className="w-3.5 h-3.5" /> IMPRIMIR
                         </button>
                         <button
                           onClick={handleEdit}
-                          className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors cursor-pointer"
+                          className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors flex items-center gap-1 cursor-pointer"
                         >
-                          ✏️ EDITAR
+                          <Pencil className="w-3.5 h-3.5" /> EDITAR
                         </button>
                       </>
                     )}
@@ -484,14 +485,14 @@ export default function SubRecetasSection() {
                 className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                 title="Imprimir Tabla"
               >
-                🖨️
+                <Printer className="w-4 h-4" />
               </button>
               <button
                 onClick={() => exportTableToExcel('sub-table-panel', 'SubRecetas')}
                 className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                 title="Exportar a Excel"
               >
-                📊
+                <FileSpreadsheet className="w-4 h-4" />
               </button>
             </div>
             <input
@@ -546,10 +547,10 @@ export default function SubRecetasSection() {
                       </button>
                       <button
                         onClick={() => confirmDeleteSub(sub)}
-                        className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer"
+                        className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
                         title="Eliminar"
                       >
-                        🗑️
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>
@@ -566,7 +567,7 @@ export default function SubRecetasSection() {
           <div className="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl m-4 flex flex-col max-h-[80vh]">
             <div className="flex justify-between items-center mb-6">
               <h3 className="font-bold text-xl flex items-center gap-2">
-                <span className="text-amber-500">🔍</span> Buscar Insumo
+                <Search className="w-5 h-5 text-amber-500" /> Buscar Insumo
               </h3>
               <button
                 onClick={() => {

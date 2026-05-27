@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils } from 'lucide-react'
 
 export default function ProductosSection() {
   const {
@@ -336,13 +337,13 @@ export default function ProductosSection() {
                       onClick={handlePrintProd}
                       className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
                     >
-                      🖨️ IMPRIMIR RECETA
+                      <Printer className="w-3.5 h-3.5" /> IMPRIMIR RECETA
                     </button>
                     <button
                       onClick={handleEdit}
-                      className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors cursor-pointer"
+                      className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors flex items-center gap-1 cursor-pointer"
                     >
-                      ✏️ EDITAR
+                      <Pencil className="w-3.5 h-3.5" /> EDITAR
                     </button>
                   </>
                 )}
@@ -662,14 +663,14 @@ export default function ProductosSection() {
                 className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                 title="Imprimir Tabla"
               >
-                🖨️
+                <Printer className="w-4 h-4" />
               </button>
               <button
                 onClick={() => exportTableToExcel('prod-table-panel', 'Productos')}
                 className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                 title="Exportar a Excel"
               >
-                📊
+                <FileSpreadsheet className="w-4 h-4" />
               </button>
             </div>
             <select
@@ -746,24 +747,24 @@ export default function ProductosSection() {
                       <td className="px-6 py-4 text-right space-x-2">
                         <button
                           onClick={() => handleDuplicate(p)}
-                          className="text-slate-400 hover:text-emerald-500 transition-colors cursor-pointer"
+                          className="text-slate-400 hover:text-emerald-500 transition-colors cursor-pointer inline-flex items-center"
                           title="Duplicar Producto"
                         >
-                          📄
+                          <Copy className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleView(p)}
-                          className="text-slate-400 hover:text-blue-500 transition-colors ml-2 cursor-pointer"
+                          className="text-slate-400 hover:text-blue-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
                           title="Ver Detalles"
                         >
-                          👁️
+                          <Eye className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => confirmDeleteProd(p)}
-                          className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer"
+                          className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
                           title="Eliminar Producto"
                         >
-                          🗑️
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
@@ -781,7 +782,7 @@ export default function ProductosSection() {
           <div className="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl m-4 flex flex-col max-h-[80vh]">
             <div className="flex justify-between items-center mb-6">
               <h3 className="font-bold text-xl flex items-center gap-2">
-                <span className="text-blue-500">🍽️</span> Agregar a Receta
+                <Utensils className="w-5 h-5 text-blue-500" /> Agregar a Receta
               </h3>
               <button
                 onClick={() => {

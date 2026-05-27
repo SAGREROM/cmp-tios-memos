@@ -4,6 +4,7 @@ import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DateFilter, { filterByDate } from '../common/DateFilter'
 import DeleteModal from '../common/DeleteModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil } from 'lucide-react'
 
 export default function ComprasSection() {
   const {
@@ -297,14 +298,14 @@ export default function ComprasSection() {
                     className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                     title="Imprimir Tabla"
                   >
-                    🖨️
+                    <Printer className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => exportTableToExcel('compra-table-panel', 'Compras')}
                     className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                     title="Exportar a Excel"
                   >
-                    📊
+                    <FileSpreadsheet className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -351,17 +352,17 @@ export default function ComprasSection() {
                         <td className="px-6 py-4 text-right space-x-2">
                           <button
                             onClick={() => handleEdit(cmp)}
-                            className="text-slate-400 hover:text-blue-500 transition-colors cursor-pointer"
+                            className="text-slate-400 hover:text-blue-500 transition-colors cursor-pointer inline-flex items-center"
                             title="Editar Compra"
                           >
-                            ✏️
+                            <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => confirmDeleteCompra(cmp)}
-                            className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer"
+                            className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
                             title="Eliminar Compra"
                           >
-                            🗑️
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </td>
                       </tr>

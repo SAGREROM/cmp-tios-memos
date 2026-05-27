@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
+import { Printer } from 'lucide-react'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -368,7 +369,7 @@ export default function Dashboard() {
             onClick={handlePrintReport}
             className="bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-slate-800 transition-colors shadow-sm flex items-center gap-2 cursor-pointer"
           >
-            🖨️ IMPRIMIR REPORTE
+            <Printer className="w-3.5 h-3.5" /> IMPRIMIR REPORTE
           </button>
           <div className="bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200 text-xs font-bold text-slate-700 flex flex-wrap items-center gap-2">
             <select

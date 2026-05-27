@@ -4,6 +4,7 @@ import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DateFilter, { filterByDate } from '../common/DateFilter'
 import DeleteModal from '../common/DeleteModal'
+import { Printer, FileSpreadsheet, Pencil, Trash2 } from 'lucide-react'
 
 export default function GastosSection() {
   const {
@@ -224,14 +225,14 @@ export default function GastosSection() {
                     className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                     title="Imprimir Tabla"
                   >
-                    🖨️
+                    <Printer className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => exportTableToExcel('gasto-table-panel', 'Gastos')}
                     className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                     title="Exportar a Excel"
                   >
-                    📊
+                    <FileSpreadsheet className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -282,14 +283,14 @@ export default function GastosSection() {
                             className="text-slate-400 hover:text-blue-500 transition-colors cursor-pointer"
                             title="Editar Gasto"
                           >
-                            ✏️
+                            <Pencil className="w-4 h-4 inline" />
                           </button>
                           <button
                             onClick={() => confirmDeleteGasto(g)}
                             className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer"
                             title="Eliminar Gasto"
                           >
-                            🗑️
+                            <Trash2 className="w-4 h-4 inline" />
                           </button>
                         </td>
                       </tr>

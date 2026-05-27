@@ -1,4 +1,5 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/layout/Sidebar'
 import Toast from './components/common/Toast'
 import Dashboard from './components/dashboard/Dashboard'
@@ -13,16 +14,31 @@ import GastosSection from './components/gastos/GastosSection'
 import VentasSection from './components/ventas/VentasSection'
 import PerfilSection from './components/perfil/PerfilSection'
 import EventosSection from './components/eventos/EventosSection'
+import ChatbotSection from './components/chatbot/ChatbotSection'
 import ConfirmDeleteModal from './components/common/ConfirmDeleteModal'
 import { useApp } from './context/AppContext'
 
 export default function App() {
   const { toasts } = useApp()
+  const location = useLocation()
+  const mainRef = useRef(null)
+
+  useEffect(() => {
+    // Reset scroll positions at window level (mobile layout)
+    window.scrollTo(0, 0)
+    document.body.scrollTop = 0
+    document.documentElement.scrollTop = 0
+
+    // Reset scroll position at container level (desktop layout)
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0
+    }
+  }, [location.pathname])
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen">
+    <div className="flex flex-col lg:flex-row min-h-screen lg:h-screen lg:overflow-hidden">
       <Sidebar />
-      <main className="flex-1 p-6 lg:p-10 max-h-screen overflow-y-auto bg-slate-50 relative">
+      <main ref={mainRef} className="flex-1 p-6 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative">
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
@@ -37,6 +53,7 @@ export default function App() {
           <Route path="/gastos" element={<GastosSection />} />
           <Route path="/ventas" element={<VentasSection />} />
           <Route path="/eventos" element={<EventosSection />} />
+          <Route path="/chatbot" element={<ChatbotSection />} />
         </Routes>
       </main>
       <Toast toasts={toasts} />

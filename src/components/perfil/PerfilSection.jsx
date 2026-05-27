@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
+import { Pencil, Camera, Download, Upload, AlertTriangle } from 'lucide-react'
 
 export default function PerfilSection() {
   const {
@@ -92,7 +93,7 @@ export default function PerfilSection() {
             onClick={handleEdit}
             className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-md flex items-center gap-2 cursor-pointer"
           >
-            ✏️ EDITAR INFORMACIÓN
+            <Pencil className="w-4 h-4" /> EDITAR INFORMACIÓN
           </button>
         )}
       </div>
@@ -194,9 +195,9 @@ export default function PerfilSection() {
                 {logo ? (
                   <img src={logo} alt="Logo" className="absolute inset-0 w-full h-full object-contain p-2 bg-white" />
                 ) : (
-                  <div className="text-slate-400 group-hover:text-blue-500 flex flex-col items-center transition-colors">
-                    <span className="text-3xl mb-2">📸</span>
-                    <span className="text-xs font-bold uppercase tracking-widest">Subir Imagen</span>
+                  <div className="flex flex-col items-center justify-center">
+                    <Camera className="w-8 h-8 mb-2 text-slate-400 group-hover:text-blue-500 transition-colors" />
+                    <span className="text-xs font-bold uppercase tracking-widest text-slate-400 group-hover:text-blue-500 transition-colors">Subir Imagen</span>
                   </div>
                 )}
                 <input
@@ -251,7 +252,7 @@ export default function PerfilSection() {
                   onClick={exportarDatos}
                   className="bg-slate-900 text-white font-bold px-8 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-md flex items-center gap-2 cursor-pointer"
                 >
-                  📥 DESCARGAR RESPALDO
+                  <Download className="w-4 h-4" /> DESCARGAR RESPALDO
                 </button>
                 <button
                   type="button"
@@ -262,7 +263,7 @@ export default function PerfilSection() {
                   }}
                   className="bg-white border border-slate-300 text-slate-700 font-bold px-8 py-3 rounded-xl hover:bg-slate-50 transition-all shadow-sm flex items-center gap-2 cursor-pointer"
                 >
-                  📤 CARGAR RESPALDO (.json)
+                  <Upload className="w-4 h-4" /> CARGAR RESPALDO (.json)
                 </button>
                 <input
                   type="file"
@@ -272,8 +273,8 @@ export default function PerfilSection() {
                   onChange={handleImport}
                 />
               </div>
-              <p className="text-xs text-amber-700 bg-amber-50 p-3 rounded-lg border border-amber-200 inline-block font-medium">
-                ⚠️ <b>Cuidado:</b> Importar reescribe su memoria actual local al instante.
+              <p className="text-xs text-amber-700 bg-amber-50 p-3 rounded-lg border border-amber-200 inline-flex items-center font-medium">
+                <AlertTriangle className="w-4 h-4 mr-2 text-amber-600 flex-shrink-0" /> <span><b>Cuidado:</b> Importar reescribe su memoria actual local al instante.</span>
               </p>
             </div>
           </div>

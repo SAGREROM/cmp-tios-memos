@@ -1,22 +1,39 @@
 import { NavLink, useLocation } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
+import {
+  LayoutDashboard,
+  Wheat,
+  Package,
+  Soup,
+  Utensils,
+  Wrench,
+  Building2,
+  Truck,
+  ShoppingCart,
+  Receipt,
+  TrendingUp,
+  Calculator,
+  Bot
+} from 'lucide-react'
 
 const navItems = [
-  { path: '/dashboard', label: 'Dashboard Operativo', icon: '📊' },
+  { path: '/dashboard', label: 'Dashboard Operativo', icon: LayoutDashboard },
   { type: 'divider', label: 'Configuracion Base' },
-  { path: '/insumos', label: 'Insumos Base', icon: '🌾' },
-  { path: '/presentaciones', label: 'Presentaciones', icon: '📦' },
+  { path: '/insumos', label: 'Insumos Base', icon: Wheat },
+  { path: '/presentaciones', label: 'Presentaciones', icon: Package },
   { type: 'divider', label: 'Produccion' },
-  { path: '/subrecetas', label: 'Sub-Recetas', icon: '🥣' },
-  { path: '/productos', label: 'Catalogo Productos', icon: '🍽️' },
-  { path: '/servicios', label: 'Servicios', icon: '🛠️' },
+  { path: '/subrecetas', label: 'Sub-Recetas', icon: Soup },
+  { path: '/productos', label: 'Catalogo Productos', icon: Utensils },
+  { path: '/servicios', label: 'Servicios', icon: Wrench },
   { type: 'divider', label: 'Administracion' },
-  { path: '/perfil', label: 'Perfil Negocio', icon: '🏢' },
-  { path: '/proveedores', label: 'Proveedores', icon: '🚚' },
-  { path: '/compras', label: 'Compras', icon: '🛒' },
-  { path: '/gastos', label: 'Gastos Operativos', icon: '💸' },
-  { path: '/ventas', label: 'Ventas Reales', icon: '📈' },
-  { path: '/eventos', label: 'Cotizaciones', icon: '🎉', badge: true },
+  { path: '/perfil', label: 'Perfil Negocio', icon: Building2 },
+  { path: '/proveedores', label: 'Proveedores', icon: Truck },
+  { path: '/compras', label: 'Compras', icon: ShoppingCart },
+  { path: '/gastos', label: 'Gastos Operativos', icon: Receipt },
+  { path: '/ventas', label: 'Ventas Reales', icon: TrendingUp },
+  { path: '/eventos', label: 'Cotizaciones', icon: Calculator, badge: true },
+  { type: 'divider', label: 'Herramientas IA' },
+  { path: '/chatbot', label: 'Chatbot IA', icon: Bot },
 ]
 
 export default function Sidebar() {
@@ -49,6 +66,7 @@ export default function Sidebar() {
             return <div key={idx} className="py-2 text-[10px] text-slate-500 font-bold uppercase px-4 mt-2">{item.label}</div>
           }
           const isActive = location.pathname === item.path
+          const IconComponent = item.icon
           return (
             <NavLink
               key={item.path}
@@ -57,7 +75,10 @@ export default function Sidebar() {
                 isActive ? 'nav-item-active' : 'hover:bg-slate-800'
               }`}
             >
-              <span className="flex items-center gap-3">{item.icon} {item.label}</span>
+              <span className="flex items-center gap-3">
+                {IconComponent && <IconComponent className={`w-4 h-4 ${isActive ? 'text-amber-500' : 'text-slate-400'}`} />}
+                <span>{item.label}</span>
+              </span>
               {item.badge && pendientes > 0 && (
                 <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm">{pendientes}</span>
               )}

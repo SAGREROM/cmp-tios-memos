@@ -4,6 +4,7 @@ import { GRUPOS, UNIDADES, formatCurrency, formatDateES, TIPOS_EVENTO } from '..
 import { printCotizacion, printListaCompras } from '../../utils/printUtils'
 import { calcEventoNeeded, calcEventoTotals } from '../../utils/calculations'
 import DeleteModal from '../common/DeleteModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil, ShoppingCart, DollarSign } from 'lucide-react'
 
 export default function EventosSection() {
   const {
@@ -355,9 +356,9 @@ export default function EventosSection() {
               {selectedEventIds.length > 0 && (
                 <button
                   onClick={() => setShowConsolidated(true)}
-                  className="bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-emerald-700 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
+                  className="bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-emerald-700 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs"
                 >
-                  🛒 INFORME CONSOLIDADO ({selectedEventIds.length})
+                  <ShoppingCart className="w-4 h-4" /> INFORME CONSOLIDADO ({selectedEventIds.length})
                 </button>
               )}
               <button
@@ -381,14 +382,14 @@ export default function EventosSection() {
                     className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                     title="Imprimir Tabla"
                   >
-                    🖨️
+                    <Printer className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => exportTableToExcel('evento-table-panel', 'Cotizaciones')}
                     className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                     title="Exportar a Excel"
                   >
-                    📊
+                    <FileSpreadsheet className="w-4 h-4" />
                   </button>
                 </div>
                 <input
@@ -497,12 +498,12 @@ export default function EventosSection() {
                             >
                               VER / EDITAR
                             </button>
-                            <button
+                             <button
                               onClick={() => confirmDeleteEvento(ev)}
-                              className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer"
+                              className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
                               title="Eliminar Evento"
                             >
-                              🗑️
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </td>
                         </tr>
@@ -527,17 +528,17 @@ export default function EventosSection() {
               <div className="flex gap-2">
                 {viewOnly && (
                   <>
-                    <button
+                     <button
                       onClick={() => printCotizacion(currentEventoId ? eventos.find(e => e.id === currentEventoId) : null, productos, servicios, perfilNegocio)}
                       className="text-xs bg-slate-900 text-white px-4 py-2 rounded-xl font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
                     >
-                      🖨️ PREVIEW COTIZACION OFICIAL
+                      <Printer className="w-3.5 h-3.5" /> PREVIEW COTIZACION OFICIAL
                     </button>
                     <button
                       onClick={handleEdit}
-                      className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors cursor-pointer"
+                      className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors flex items-center gap-1 cursor-pointer"
                     >
-                      ✏️ EDITAR
+                      <Pencil className="w-3.5 h-3.5" /> EDITAR
                     </button>
                   </>
                 )}
@@ -966,7 +967,7 @@ export default function EventosSection() {
                 <div className="glass-card p-8 rounded-3xl border-l-4 border-emerald-500 bg-emerald-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                   <div>
                     <h3 className="font-bold text-lg text-emerald-900 flex items-center gap-2 mb-2">
-                      🛒 Inteligencia De Compras Proyectadas
+                      <ShoppingCart className="w-5 h-5 text-emerald-800" /> Inteligencia De Compras Proyectadas
                     </h3>
                     <p className="text-xs text-emerald-700 max-w-2xl font-medium leading-relaxed">
                       CostMaster extrae los ingredientes primitivos de todas las recetas incluidas en este banquete y
@@ -978,7 +979,7 @@ export default function EventosSection() {
                     onClick={() => printListaCompras(neededIngredients, totalIngredientsCost, 'LISTA DE COMPRAS', `Evento: <strong>${nombre}</strong> | Folio: ${folio}`, insumos, perfilNegocio)}
                     className="bg-emerald-600 text-white text-xs font-bold px-6 py-3 rounded-xl hover:bg-emerald-700 transition-colors shadow flex-shrink-0 flex items-center gap-2 cursor-pointer"
                   >
-                    🖨️ BAJAR LISTA PAPEL
+                    <Printer className="w-4 h-4" /> BAJAR LISTA PAPEL
                   </button>
                 </div>
 
@@ -1089,7 +1090,9 @@ export default function EventosSection() {
         <div className="space-y-6 animate-in">
           <div className="flex justify-between items-center">
             <div>
-              <h2 className="text-3xl font-bold text-emerald-800">🛒 Inteligencia Consolidada</h2>
+              <h2 className="text-3xl font-bold text-emerald-800 flex items-center gap-2">
+                <ShoppingCart className="w-6 h-6 text-emerald-700" /> Inteligencia Consolidada
+              </h2>
               <p className="text-slate-500">
                 Resumen consolidado de ingredientes requeridos para los {selectedEventIds.length} eventos seleccionados.
               </p>
@@ -1099,7 +1102,7 @@ export default function EventosSection() {
                 onClick={() => printListaCompras(consolidatedIngredients, consolidatedTotalCost, 'LISTA DE COMPRAS CONSOLIDADA', `Eventos incluidos: <strong>${consolidatedEvents.map(e => e.nombre).join(', ')}</strong>`, insumos, perfilNegocio)}
                 className="bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-emerald-700 transition-colors shadow flex items-center gap-2 cursor-pointer text-xs"
               >
-                🖨️ BAJAR MERGE PDF
+                <Printer className="w-4 h-4" /> BAJAR MERGE PDF
               </button>
               <button
                 onClick={() => setShowConsolidated(false)}
@@ -1182,8 +1185,10 @@ export default function EventosSection() {
       {/* Fusion / Payment Confirmation Modal */}
       {showFusionModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[110] flex items-center justify-center animate-in no-print">
-          <div className="bg-white p-8 rounded-3xl w-full max-w-sm shadow-2xl m-4 text-center border-t-4 border-emerald-500">
-            <div className="text-emerald-500 text-5xl mb-4">💰</div>
+          <div className="bg-white p-8 rounded-3xl w-full max-w-sm shadow-2xl m-4 text-center border-t-4 border-emerald-500 flex flex-col items-center">
+            <div className="text-emerald-500 mb-4 bg-emerald-50 p-3 rounded-full">
+              <DollarSign className="w-8 h-8" />
+            </div>
             <h3 className="font-bold text-xl mb-2">Cobro Exitoso Traspaso a BCG</h3>
             <p className="text-sm text-slate-500 mb-6 font-semibold leading-relaxed">
               Si procesas y guardas con "Pagado 100%", todo el desglose de productos inyectará directo a tu Módulo Central de Ventas y alterará al instante su Matriz Analítica Financiera.

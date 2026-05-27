@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil } from 'lucide-react'
 
 export default function ServiciosSection() {
   const {
@@ -136,9 +137,9 @@ export default function ServiciosSection() {
                 {viewOnly && (
                   <button
                     onClick={handleEdit}
-                    className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors"
+                    className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors flex items-center gap-1"
                   >
-                    ✏️ EDITAR
+                    <Pencil className="w-3 h-3" /> EDITAR
                   </button>
                 )}
               </div>
@@ -251,14 +252,14 @@ export default function ServiciosSection() {
                     className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                     title="Imprimir Tabla"
                   >
-                    🖨️
+                    <Printer className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => exportTableToExcel('serv-table-panel', 'Servicios')}
                     className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                     title="Exportar a Excel"
                   >
-                    📊
+                    <FileSpreadsheet className="w-4 h-4" />
                   </button>
                 </div>
                 <input
@@ -309,10 +310,10 @@ export default function ServiciosSection() {
                           </button>
                           <button
                             onClick={() => confirmDeleteServ(serv)}
-                            className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer"
+                            className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
                             title="Eliminar"
                           >
-                            🗑️
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </td>
                       </tr>
