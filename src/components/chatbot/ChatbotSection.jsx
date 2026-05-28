@@ -14,8 +14,16 @@ export default function ChatbotSection() {
   const {
     insumos, productos, subRecetas, gastos, compras, ventasLog,
     perfilNegocio, proveedores, presentaciones, servicios, eventos,
-    showMessage
+    showMessage,
+    fetchVentasLog, fetchCompras, fetchGastos,
   } = appCtx
+
+  // Load transactional data needed for chatbot analysis
+  useEffect(() => {
+    fetchVentasLog()
+    fetchCompras()
+    fetchGastos()
+  }, [fetchVentasLog, fetchCompras, fetchGastos])
 
   const [messages, setMessages] = useState([
     {

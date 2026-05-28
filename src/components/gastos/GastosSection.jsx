@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -12,8 +12,12 @@ export default function GastosSection() {
     addGasto,
     updateGasto,
     deleteItem,
-    showMessage
+    showMessage,
+    fetchGastos,
   } = useApp()
+
+  // Load gastos on mount
+  useEffect(() => { fetchGastos() }, [fetchGastos])
 
   // Form states
   const [showForm, setShowForm] = useState(false)

@@ -74,9 +74,9 @@ export default function InsumosSection() {
   function handleView(ins) {
     setEditingId(ins.id)
     setViewOnly(true)
-    setNombre(ins.nombre)
-    setGrupo(ins.grupo || 'Proteinas')
-    setUnidad(ins.unidad)
+    setNombre(ins.nombre || '')
+    setGrupo(ins.grupo || ins.categoria || 'Proteinas')
+    setUnidad(ins.unidad || ins.unidadBase || 'kg')
     setCostoBase(ins.costoBase !== undefined ? ins.costoBase : ins.costo)
     setMerma(ins.merma || 0)
     setIva(ins.iva !== undefined ? ins.iva : 16)
@@ -124,7 +124,7 @@ export default function InsumosSection() {
   }
 
   function confirmDeleteInsumo(ins) {
-    setDeleteModal({ open: true, id: ins.id, name: ins.nombre })
+    setDeleteModal({ open: true, id: ins.id, name: ins.nombre || '' })
   }
 
   function handleDeleteConfirm() {
@@ -137,8 +137,8 @@ export default function InsumosSection() {
 
   // Filter insumos list
   const filteredInsumos = insumos.filter(ins => {
-    const matchesSearch = ins.nombre.toLowerCase().includes(search.toLowerCase())
-    const matchesGrupo = !filterGrupo || ins.grupo === filterGrupo
+    const matchesSearch = (ins.nombre || '').toLowerCase().includes(search.toLowerCase())
+    const matchesGrupo = !filterGrupo || ins.grupo === filterGrupo || ins.categoria === filterGrupo
     return matchesSearch && matchesGrupo
   })
 
@@ -388,23 +388,27 @@ export default function InsumosSection() {
                   ) : (
                     filteredInsumos.map(ins => {
                       // Get group badge color style
+                      const grp = ins.grupo || ins.categoria || ''
+                      const unit = ins.unidad || ins.unidadBase || ''
                       let badgeColor = 'bg-slate-100 text-slate-700'
-                      if (ins.grupo === 'Proteinas') badgeColor = 'bg-red-100 text-red-700'
-                      else if (ins.grupo === 'Mariscos') badgeColor = 'bg-cyan-100 text-cyan-700'
-                      else if (ins.grupo === 'Abarrotes') badgeColor = 'bg-amber-100 text-amber-700'
-                      else if (ins.grupo === 'Lacteos') badgeColor = 'bg-blue-100 text-blue-700'
-                      else if (ins.grupo === 'Vegetales') badgeColor = 'bg-emerald-100 text-emerald-700'
-                      else if (ins.grupo === 'Bebidas') badgeColor = 'bg-purple-100 text-purple-700'
+                      if (grp === 'Proteinas') badgeColor = 'bg-red-100 text-red-700'
+                      else if (grp === 'Mariscos') badgeColor = 'bg-cyan-100 text-cyan-700'
+                      else if (grp === 'Abarrotes') badgeColor = 'bg-amber-100 text-amber-700'
+                      else if (grp === 'Lacteos') badgeColor = 'bg-blue-100 text-blue-700'
+                      else if (grp === 'Vegetales' || grp === 'Frutas y Verduras' || grp === 'Especialidades') badgeColor = 'bg-emerald-100 text-emerald-700'
+                      else if (grp === 'Bebidas' || grp === 'Tequila' || grp === 'Brandy' || grp === 'Whisky' || grp === 'Ron' || grp === 'Vodka' || grp === 'Mezcal' || grp === 'Ginebra' || grp === 'Vino' || grp === 'Cerveza' || grp === 'Licor' || grp === 'Bebidas Alcohólicas') badgeColor = 'bg-purple-100 text-purple-700'
+                      else if (grp === 'Especias' || grp === 'Chiles Secos') badgeColor = 'bg-orange-100 text-orange-700'
+                      else if (grp === 'Quesos') badgeColor = 'bg-yellow-100 text-yellow-700'
 
                       return (
                         <tr key={ins.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-4 font-bold text-slate-800">{ins.nombre}</td>
+                          <td className="px-6 py-4 font-bold text-slate-800">{ins.nombre || ''}</td>
                           <td className="px-6 py-4 text-xs font-semibold">
                             <span className={`px-2 py-1 rounded-md text-[10px] font-bold mr-2 ${badgeColor}`}>
-                              {ins.grupo || 'S/G'}
+                              {grp || 'S/G'}
                             </span>
                             <span className="text-slate-400 font-bold text-[10px] uppercase">
-                              {ins.unidad}
+                              {unit}
                             </span>
                           </td>
                           <td className="px-6 py-4 text-slate-500 font-medium">

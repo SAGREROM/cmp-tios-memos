@@ -44,9 +44,18 @@ export default function PresentacionesSection() {
   const parsedIva = parseFloat(iva) || 0
   const totalConIva = parsedCostoCompra * (1 + parsedIva / 100)
 
+  // Helper to safely get presentacion display name
+  const getPresNombre = (p) => p.nombre || p.nombrePresentacion || ''
+  const getPresProv = (p) => p.prov || p.proveedorId || ''
+  const getPresGrupo = (p) => p.grupo || ''
+  const getPresCosto = (p) => p.costo ?? p.precioCompra ?? 0
+  const getPresRend = (p) => p.rend ?? p.rendimiento ?? 1
+  const getPresIva = (p) => p.iva ?? 0
+  const getPresTotal = (p) => p.total ?? p.costoUnitario ?? (getPresCosto(p) * (1 + getPresIva(p) / 100))
+
   // Autocomplete filter for base insumos
   const filteredInsumosDropdown = insumos.filter(ins =>
-    ins.nombre.toLowerCase().includes(insumoSearch.toLowerCase())
+    (ins.nombre || '').toLowerCase().includes(insumoSearch.toLowerCase())
   )
 
   function handleNew() {
@@ -67,16 +76,18 @@ export default function PresentacionesSection() {
   function handleView(pres) {
     setEditingId(pres.id)
     setViewOnly(true)
-    setNombre(pres.nombre)
-    setProvHabitual(pres.prov || '')
-    setInsumoId(pres.insumoId)
+    setNombre(getPresNombre(pres))
+    const provVal = getPresProv(pres)
+    const provObj = proveedores.find(p => p.id === provVal)
+    setProvHabitual(provObj ? provObj.nombre : provVal)
+    setInsumoId(pres.insumoId || '')
     const ins = insumos.find(i => i.id === pres.insumoId)
     setInsumoSearch(ins ? ins.nombre : '')
-    setGrupo(pres.grupo || 'Proteinas')
+    setGrupo(getPresGrupo(pres) || 'Proteinas')
     setUnidad(pres.unidad || 'kg')
-    setRendimiento(pres.rend || '')
-    setCostoCompra(pres.costo || '')
-    setIva(pres.iva !== undefined ? pres.iva : 16)
+    setRendimiento(getPresRend(pres) || '')
+    setCostoCompra(getPresCosto(pres) || '')
+    setIva(getPresIva(pres))
     setShowForm(true)
   }
 
@@ -137,7 +148,7 @@ export default function PresentacionesSection() {
   }
 
   function confirmDeletePres(pres) {
-    setDeleteModal({ open: true, id: pres.id, name: pres.nombre })
+    setDeleteModal({ open: true, id: pres.id, name: getPresNombre(pres) })
   }
 
   function handleDeleteConfirm() {
@@ -151,10 +162,14 @@ export default function PresentacionesSection() {
   // Filter presentations list
   const filteredPresentaciones = presentaciones.filter(p => {
     const ins = insumos.find(i => i.id === p.insumoId)
-    const insName = ins ? ins.nombre : ''
-    const matchesSearch = p.nombre.toLowerCase().includes(search.toLowerCase()) || insName.toLowerCase().includes(search.toLowerCase())
-    const matchesProv = !filterProv || p.prov === filterProv
-    const matchesGrupo = !filterGrupo || p.grupo === filterGrupo
+    const insName = ins ? (ins.nombre || '') : ''
+    const pName = getPresNombre(p)
+    const pProv = getPresProv(p)
+    const matchesSearch = pName.toLowerCase().includes(search.toLowerCase()) || insName.toLowerCase().includes(search.toLowerCase())
+    const provObj = proveedores.find(pr => pr.id === pProv)
+    const provName = provObj ? provObj.nombre : pProv
+    const matchesProv = !filterProv || pProv === filterProv || provName === filterProv
+    const matchesGrupo = !filterGrupo || getPresGrupo(p) === filterGrupo
     return matchesSearch && matchesProv && matchesGrupo
   })
 
@@ -450,8 +465,8 @@ export default function PresentacionesSection() {
                       return (
                         <tr key={pres.id} className="hover:bg-slate-50/50 transition-colors">
                           <td className="px-6 py-4">
-                            <div className="font-bold text-slate-800">{pres.nombre}</div>
-                            {pres.prov && <div className="text-[10px] text-slate-400 font-semibold">{pres.prov}</div>}
+                            <div className="font-bold text-slate-800">{getPresNombre(pres)}</div>
+                            {getPresProv(pres) && <div className="text-[10px] text-slate-400 font-semibold">{(() => { const pv = getPresProv(pres); const provObj = proveedores.find(p => p.id === pv); return provObj ? provObj.nombre : pv; })()}</div>}
                           </td>
                           <td className="px-6 py-4">
                             <span className="font-semibold text-slate-700 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded text-[10px]">
@@ -459,11 +474,11 @@ export default function PresentacionesSection() {
                             </span>
                           </td>
                           <td className="px-6 py-4 font-bold text-slate-800">
-                            {pres.rend} <span className="text-[10px] text-slate-400 uppercase font-normal">{pres.unidad}</span>
+                            {getPresRend(pres)} <span className="text-[10px] text-slate-400 uppercase font-normal">{pres.unidad || ''}</span>
                           </td>
                           <td className="px-6 py-4">
-                            <div className="font-black text-blue-600">${formatCurrency(pres.costo)}</div>
-                            <div className="text-[10px] text-slate-400">c/ IVA: ${formatCurrency(pres.total)}</div>
+                            <div className="font-black text-blue-600">${formatCurrency(getPresCosto(pres))}</div>
+                            <div className="text-[10px] text-slate-400">c/ IVA: ${formatCurrency(getPresTotal(pres))}</div>
                           </td>
                           <td className="px-6 py-4 text-right space-x-2">
                             <button

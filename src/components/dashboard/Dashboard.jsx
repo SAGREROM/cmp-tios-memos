@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { Printer } from 'lucide-react'
@@ -37,7 +37,10 @@ export default function Dashboard() {
     gastos,
     ventasLog,
     eventos,
-    perfilNegocio
+    perfilNegocio,
+    fetchCompras,
+    fetchGastos,
+    fetchVentasLog,
   } = useApp()
 
   // Date filters states
@@ -54,6 +57,25 @@ export default function Dashboard() {
     const d = new Date(now.getFullYear(), now.getMonth() + 1, 0)
     return d.toISOString().split('T')[0]
   })
+
+  // Fetch on-demand data when date range changes
+  useEffect(() => {
+    let sd = '2000-01-01', ed = '2100-12-31'
+    if (filterType === 'month' && filterMonth) {
+      const [y, m] = filterMonth.split('-')
+      sd = `${y}-${m}-01`
+      ed = new Date(parseInt(y), parseInt(m), 0).toISOString().split('T')[0]
+    } else if (filterType === 'year' && filterYear && filterYear.length === 4) {
+      sd = `${filterYear}-01-01`
+      ed = `${filterYear}-12-31`
+    } else if (filterType === 'range') {
+      sd = filterStart || '2000-01-01'
+      ed = filterEnd || '2100-12-31'
+    }
+    fetchVentasLog(sd, ed)
+    fetchCompras(sd, ed)
+    fetchGastos(sd, ed)
+  }, [filterType, filterMonth, filterYear, filterStart, filterEnd, fetchVentasLog, fetchCompras, fetchGastos])
 
   // Determine date ranges based on selection
   let startDate = '2000-01-01'

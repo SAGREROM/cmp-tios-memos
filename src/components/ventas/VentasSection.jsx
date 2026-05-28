@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -13,8 +13,12 @@ export default function VentasSection() {
     addVenta,
     updateVenta,
     deleteItem,
-    showMessage
+    showMessage,
+    fetchVentasLog,
   } = useApp()
+
+  // Load ventas on mount (current month)
+  useEffect(() => { fetchVentasLog() }, [fetchVentasLog])
 
   // Form states
   const [showForm, setShowForm] = useState(false)

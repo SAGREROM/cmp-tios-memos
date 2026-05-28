@@ -1,74 +1,141 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { recalcularCostosInsumo, recalcularCascada } from '../utils/calculations';
 import { db } from '../firebase';
-import { collection, doc, setDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDoc } from 'firebase/firestore';
 
 const AppContext = createContext();
 
+// ── Cache to avoid redundant fetches within the same session ──
+const fetchCache = {};
+function cacheKey(collName, dateFrom, dateTo) {
+  return `${collName}|${dateFrom || ''}|${dateTo || ''}`;
+}
+
 export function AppProvider({ children }) {
+  // ── CORE CATALOG (onSnapshot - small, always needed) ──
   const [insumos, setInsumos] = useState([]);
   const [presentaciones, setPresentaciones] = useState([]);
   const [subRecetas, setSubRecetas] = useState([]);
   const [productos, setProductos] = useState([]);
   const [proveedores, setProveedores] = useState([]);
+  const [servicios, setServicios] = useState([]);
   const [eventos, setEventos] = useState([]);
+  const [empleados, setEmpleados] = useState([]);
+  const [descuentos, setDescuentos] = useState([]);
   const [perfilNegocio, setPerfilNegocio] = useState({});
+  const [configMermas, setConfigMermas] = useState({});
+  const [configFinanzas, setConfigFinanzas] = useState({});
+  const [configPiso, setConfigPiso] = useState({});
+
+  // ── ON-DEMAND DATA (getDocs - large/transactional, loaded lazily) ──
   const [compras, setCompras] = useState([]);
   const [gastos, setGastos] = useState([]);
   const [ventasLog, setVentasLog] = useState([]);
-  const [servicios, setServicios] = useState([]);
+  const [inventarios, setInventarios] = useState([]);
+  const [formatosInventario, setFormatosInventario] = useState([]);
+  const [mermas, setMermas] = useState([]);
+  const [descuentosAplicados, setDescuentosAplicados] = useState([]);
+  const [comandas, setComandas] = useState([]);
+  const [turnos, setTurnos] = useState([]);
+  const [nominas, setNominas] = useState([]);
 
   const [toasts, setToasts] = useState([]);
 
-  // Real-time synchronization with Firestore
+  // ═══════════════════════════════════════════════════════════════
+  // CORE: Real-time listeners ONLY for small catalog collections
+  // (12 listeners instead of 22 — saves ~10 collection-wide reads
+  //  on every single document change)
+  // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
-    const unsubInsumos = onSnapshot(collection(db, 'insumos'), (snap) => {
-      setInsumos(snap.docs.map(d => d.data()));
-    });
-    const unsubPresentaciones = onSnapshot(collection(db, 'presentaciones'), (snap) => {
-      setPresentaciones(snap.docs.map(d => d.data()));
-    });
-    const unsubSubRecetas = onSnapshot(collection(db, 'subRecetas'), (snap) => {
-      setSubRecetas(snap.docs.map(d => d.data()));
-    });
-    const unsubProductos = onSnapshot(collection(db, 'productos'), (snap) => {
-      setProductos(snap.docs.map(d => d.data()));
-    });
-    const unsubProveedores = onSnapshot(collection(db, 'proveedores'), (snap) => {
-      setProveedores(snap.docs.map(d => d.data()));
-    });
-    const unsubEventos = onSnapshot(collection(db, 'eventos'), (snap) => {
-      setEventos(snap.docs.map(d => d.data()));
-    });
-    const unsubCompras = onSnapshot(collection(db, 'compras'), (snap) => {
-      setCompras(snap.docs.map(d => d.data()));
-    });
-    const unsubGastos = onSnapshot(collection(db, 'gastos'), (snap) => {
-      setGastos(snap.docs.map(d => d.data()));
-    });
-    const unsubVentasLog = onSnapshot(collection(db, 'ventasLog'), (snap) => {
-      setVentasLog(snap.docs.map(d => d.data()));
-    });
-    const unsubServicios = onSnapshot(collection(db, 'servicios'), (snap) => {
-      setServicios(snap.docs.map(d => d.data()));
-    });
-    const unsubPerfil = onSnapshot(doc(db, 'perfil', 'negocio'), (docSnap) => {
-      setPerfilNegocio(docSnap.exists() ? docSnap.data() : {});
-    });
+    const unsubs = [
+      onSnapshot(collection(db, 'insumos'), (snap) => setInsumos(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'presentaciones'), (snap) => setPresentaciones(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'subRecetas'), (snap) => setSubRecetas(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'productos'), (snap) => setProductos(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'proveedores'), (snap) => setProveedores(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'servicios'), (snap) => setServicios(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
+      // Single-doc listeners (1 read each, negligible)
+      onSnapshot(doc(db, 'config', 'mermas'), (docSnap) => setConfigMermas(docSnap.exists() ? docSnap.data() : {})),
+      onSnapshot(doc(db, 'config', 'finanzas'), (docSnap) => setConfigFinanzas(docSnap.exists() ? docSnap.data() : {})),
+      onSnapshot(doc(db, 'config', 'piso'), (docSnap) => setConfigPiso(docSnap.exists() ? docSnap.data() : {})),
+      onSnapshot(doc(db, 'perfil', 'negocio'), (docSnap) => setPerfilNegocio(docSnap.exists() ? docSnap.data() : {})),
+    ];
+    return () => unsubs.forEach(fn => fn());
+  }, []);
 
-    return () => {
-      unsubInsumos();
-      unsubPresentaciones();
-      unsubSubRecetas();
-      unsubProductos();
-      unsubProveedores();
-      unsubEventos();
-      unsubCompras();
-      unsubGastos();
-      unsubVentasLog();
-      unsubServicios();
-      unsubPerfil();
-    };
+  // ═══════════════════════════════════════════════════════════════
+  // ON-DEMAND: Fetch functions for transactional/historical data.
+  // Called by components when they mount or when date filters change.
+  // Each fetch replaces the previous state (no accumulation).
+  // Uses getDocs (single read) instead of onSnapshot (continuous).
+  // ═══════════════════════════════════════════════════════════════
+
+  // Generic fetcher with optional date-range filter and in-memory cache
+  const fetchCollection = useCallback(async (collName, setter, dateField, dateFrom, dateTo, maxDocs) => {
+    const key = cacheKey(collName, dateFrom, dateTo);
+    // Return cached if fetched within the last 30 seconds
+    if (fetchCache[key] && (Date.now() - fetchCache[key].ts < 30000)) {
+      setter(fetchCache[key].data);
+      return fetchCache[key].data;
+    }
+
+    let q;
+    const constraints = [];
+    if (dateField && dateFrom) constraints.push(where(dateField, '>=', dateFrom));
+    if (dateField && dateTo) constraints.push(where(dateField, '<=', dateTo));
+    if (dateField) constraints.push(orderBy(dateField, 'desc'));
+    if (maxDocs) constraints.push(limit(maxDocs));
+
+    q = constraints.length > 0
+      ? query(collection(db, collName), ...constraints)
+      : query(collection(db, collName));
+
+    const snap = await getDocs(q);
+    const data = snap.docs.map(d => d.data());
+    fetchCache[key] = { data, ts: Date.now() };
+    setter(data);
+    return data;
+  }, []);
+
+  // Specific fetch helpers that components call
+  const fetchCompras = useCallback((dateFrom, dateTo) =>
+    fetchCollection('compras', setCompras, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchGastos = useCallback((dateFrom, dateTo) =>
+    fetchCollection('gastos', setGastos, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchVentasLog = useCallback((dateFrom, dateTo) =>
+    fetchCollection('ventasLog', setVentasLog, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchInventarios = useCallback(() =>
+    fetchCollection('inventarios', setInventarios), [fetchCollection]);
+
+  const fetchFormatosInventario = useCallback(() =>
+    fetchCollection('formatosInventario', setFormatosInventario), [fetchCollection]);
+
+  const fetchMermas = useCallback((dateFrom, dateTo) =>
+    fetchCollection('mermas', setMermas, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchDescuentosAplicados = useCallback((dateFrom, dateTo) =>
+    fetchCollection('descuentosAplicados', setDescuentosAplicados, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchComandas = useCallback((dateFrom, dateTo) =>
+    fetchCollection('comandas', setComandas, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchTurnos = useCallback((dateFrom, dateTo) =>
+    fetchCollection('turnos', setTurnos, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchNominas = useCallback((dateFrom, dateTo) =>
+    fetchCollection('nominas', setNominas, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  // Invalidate cache for a collection (called after add/update/delete)
+  const invalidateCache = useCallback((collName) => {
+    Object.keys(fetchCache).forEach(key => {
+      if (key.startsWith(collName + '|')) delete fetchCache[key];
+    });
   }, []);
 
   const showMessage = useCallback((msg) => {
@@ -172,40 +239,52 @@ export function AppProvider({ children }) {
     const id = 'comp_' + Date.now();
     const newItem = { ...data, id };
     await setDoc(doc(db, 'compras', id), newItem);
+    invalidateCache('compras');
+    setCompras(prev => [newItem, ...prev]);
     showMessage('Compra registrada.');
     return newItem;
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const updateCompra = useCallback(async (id, data) => {
     await setDoc(doc(db, 'compras', id), { ...data, id });
+    invalidateCache('compras');
+    setCompras(prev => prev.map(c => c.id === id ? { ...data, id } : c));
     showMessage('Compra actualizada.');
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const addGasto = useCallback(async (data) => {
     const id = 'gasto_' + Date.now();
     const newItem = { ...data, id };
     await setDoc(doc(db, 'gastos', id), newItem);
+    invalidateCache('gastos');
+    setGastos(prev => [newItem, ...prev]);
     showMessage('Gasto guardado.');
     return newItem;
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const updateGasto = useCallback(async (id, data) => {
     await setDoc(doc(db, 'gastos', id), { ...data, id });
+    invalidateCache('gastos');
+    setGastos(prev => prev.map(g => g.id === id ? { ...data, id } : g));
     showMessage('Gasto actualizado.');
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const addVenta = useCallback(async (data) => {
     const id = 'vlog_' + Date.now();
     const newItem = { ...data, id };
     await setDoc(doc(db, 'ventasLog', id), newItem);
+    invalidateCache('ventasLog');
+    setVentasLog(prev => [newItem, ...prev]);
     showMessage('Venta registrada.');
     return newItem;
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const updateVenta = useCallback(async (id, data) => {
     await setDoc(doc(db, 'ventasLog', id), { ...data, id });
+    invalidateCache('ventasLog');
+    setVentasLog(prev => prev.map(v => v.id === id ? { ...data, id } : v));
     showMessage('Venta actualizada.');
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const addServicio = useCallback(async (data) => {
     const id = 'serv_' + Date.now();
@@ -218,6 +297,165 @@ export function AppProvider({ children }) {
   const updateServicio = useCallback(async (id, data) => {
     await setDoc(doc(db, 'servicios', id), { ...data, id });
     showMessage('Servicio actualizado.');
+  }, [showMessage]);
+
+  const addInventario = useCallback(async (data) => {
+    const id = 'inv_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'inventarios', id), newItem);
+    invalidateCache('inventarios');
+    setInventarios(prev => [newItem, ...prev]);
+    showMessage('Inventario guardado.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateInventario = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'inventarios', id), { ...data, id });
+    invalidateCache('inventarios');
+    setInventarios(prev => prev.map(i => i.id === id ? { ...data, id } : i));
+    showMessage('Inventario actualizado.');
+  }, [showMessage, invalidateCache]);
+
+  const addFormatoInventario = useCallback(async (data) => {
+    const id = 'fmt_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'formatosInventario', id), newItem);
+    invalidateCache('formatosInventario');
+    setFormatosInventario(prev => [newItem, ...prev]);
+    showMessage('Formato de inventario guardado.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateFormatoInventario = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'formatosInventario', id), { ...data, id });
+    invalidateCache('formatosInventario');
+    setFormatosInventario(prev => prev.map(f => f.id === id ? { ...data, id } : f));
+    showMessage('Formato actualizado.');
+  }, [showMessage, invalidateCache]);
+
+  const addMerma = useCallback(async (data) => {
+    const id = 'merma_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'mermas', id), newItem);
+    invalidateCache('mermas');
+    setMermas(prev => [newItem, ...prev]);
+    showMessage('Merma registrada.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateMerma = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'mermas', id), { ...data, id });
+    invalidateCache('mermas');
+    setMermas(prev => prev.map(m => m.id === id ? { ...data, id } : m));
+    showMessage('Merma actualizada.');
+  }, [showMessage, invalidateCache]);
+
+  const addDescuento = useCallback(async (data) => {
+    const id = 'desc_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'descuentos', id), newItem);
+    showMessage('Descuento guardado.');
+    return newItem;
+  }, [showMessage]);
+
+  const updateDescuento = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'descuentos', id), { ...data, id });
+    showMessage('Descuento actualizado.');
+  }, [showMessage]);
+
+  const addDescuentoAplicado = useCallback(async (data) => {
+    const id = 'dapp_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'descuentosAplicados', id), newItem);
+    invalidateCache('descuentosAplicados');
+    setDescuentosAplicados(prev => [newItem, ...prev]);
+    showMessage('Descuento aplicado registrado.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateDescuentoAplicado = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'descuentosAplicados', id), { ...data, id });
+    invalidateCache('descuentosAplicados');
+    setDescuentosAplicados(prev => prev.map(d => d.id === id ? { ...data, id } : d));
+    showMessage('Registro actualizado.');
+  }, [showMessage, invalidateCache]);
+
+  const setConfigMermasWrapper = useCallback(async (data) => {
+    await setDoc(doc(db, 'config', 'mermas'), data);
+    showMessage('Configuración de mermas guardada.');
+  }, [showMessage]);
+
+  const addComanda = useCallback(async (data) => {
+    const id = 'cmd_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'comandas', id), newItem);
+    invalidateCache('comandas');
+    setComandas(prev => [newItem, ...prev]);
+    showMessage('Comanda creada.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateComanda = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'comandas', id), { ...data, id });
+    invalidateCache('comandas');
+    setComandas(prev => prev.map(c => c.id === id ? { ...data, id } : c));
+  }, [invalidateCache]);
+
+  const setConfigPisoWrapper = useCallback(async (data) => {
+    await setDoc(doc(db, 'config', 'piso'), data);
+    showMessage('Configuración de piso guardada.');
+  }, [showMessage]);
+
+  const addEmpleado = useCallback(async (data) => {
+    const id = 'emp_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'empleados', id), newItem);
+    showMessage('Empleado guardado.');
+    return newItem;
+  }, [showMessage]);
+
+  const updateEmpleado = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'empleados', id), { ...data, id });
+    showMessage('Empleado actualizado.');
+  }, [showMessage]);
+
+  const addTurno = useCallback(async (data) => {
+    const id = 'turno_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'turnos', id), newItem);
+    invalidateCache('turnos');
+    setTurnos(prev => [newItem, ...prev]);
+    showMessage('Turno registrado.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateTurno = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'turnos', id), { ...data, id });
+    invalidateCache('turnos');
+    setTurnos(prev => prev.map(t => t.id === id ? { ...data, id } : t));
+    showMessage('Turno actualizado.');
+  }, [showMessage, invalidateCache]);
+
+  const addNomina = useCallback(async (data) => {
+    const id = 'nom_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'nominas', id), newItem);
+    invalidateCache('nominas');
+    setNominas(prev => [newItem, ...prev]);
+    showMessage('Nómina registrada.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateNomina = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'nominas', id), { ...data, id });
+    invalidateCache('nominas');
+    setNominas(prev => prev.map(n => n.id === id ? { ...data, id } : n));
+    showMessage('Nómina actualizada.');
+  }, [showMessage, invalidateCache]);
+
+  const setConfigFinanzasWrapper = useCallback(async (data) => {
+    await setDoc(doc(db, 'config', 'finanzas'), data);
+    showMessage('Configuración financiera guardada.');
   }, [showMessage]);
 
   const addEvento = useCallback(async (data) => {
@@ -245,6 +483,23 @@ export function AppProvider({ children }) {
       gasto: 'gastos',
       venta: 'ventasLog',
       servicio: 'servicios',
+      inventario: 'inventarios',
+      formatoInventario: 'formatosInventario',
+      merma: 'mermas',
+      descuento: 'descuentos',
+      descuentoAplicado: 'descuentosAplicados',
+      comanda: 'comandas',
+      empleado: 'empleados',
+      turno: 'turnos',
+      nomina: 'nominas',
+    };
+
+    // Map type → local state setter for on-demand collections
+    const onDemandSetters = {
+      compra: setCompras, gasto: setGastos, venta: setVentasLog,
+      inventario: setInventarios, formatoInventario: setFormatosInventario,
+      merma: setMermas, descuentoAplicado: setDescuentosAplicados,
+      comanda: setComandas, turno: setTurnos, nomina: setNominas,
     };
 
     const collName = collectionMap[type];
@@ -256,7 +511,7 @@ export function AppProvider({ children }) {
         const updatedPres = presentacionesRef.current.filter(p => p.id !== id);
         const updatedInsumos = recalcularCostosInsumo(pres.insumoId, insumosRef.current, updatedPres);
         const updatedInsumoItem = updatedInsumos.find(i => i.id === pres.insumoId);
-        
+
         await deleteDoc(doc(db, 'presentaciones', id));
         if (updatedInsumoItem) {
           await setDoc(doc(db, 'insumos', pres.insumoId), updatedInsumoItem);
@@ -266,8 +521,14 @@ export function AppProvider({ children }) {
       await deleteDoc(doc(db, collName, id));
     }
 
+    // Invalidate cache & update local state for on-demand collections
+    if (onDemandSetters[type]) {
+      invalidateCache(collName);
+      onDemandSetters[type](prev => prev.filter(item => item.id !== id));
+    }
+
     showMessage('Elemento eliminado.');
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const setPerfilNegocioWrapper = useCallback(async (data) => {
     await setDoc(doc(db, 'perfil', 'negocio'), data);
@@ -275,7 +536,7 @@ export function AppProvider({ children }) {
   }, [showMessage]);
 
   const exportarDatos = useCallback(() => {
-    const data = { insumos, presentaciones, subRecetas, productos, proveedores, eventos, gastos, compras, ventasLog, perfilNegocio, servicios };
+    const data = { insumos, presentaciones, subRecetas, productos, proveedores, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas };
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(data));
     const a = document.createElement('a');
     a.href = dataStr;
@@ -284,7 +545,7 @@ export function AppProvider({ children }) {
     a.click();
     a.remove();
     showMessage('Datos exportados.');
-  }, [insumos, presentaciones, subRecetas, productos, proveedores, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, showMessage]);
+  }, [insumos, presentaciones, subRecetas, productos, proveedores, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas, showMessage]);
 
   const importarDatos = useCallback(async (file) => {
     const reader = new FileReader();
@@ -304,9 +565,23 @@ export function AppProvider({ children }) {
           if (imp.gastos) imp.gastos.forEach(g => promises.push(setDoc(doc(db, 'gastos', g.id), g)));
           if (imp.ventasLog) imp.ventasLog.forEach(v => promises.push(setDoc(doc(db, 'ventasLog', v.id), v)));
           if (imp.servicios) imp.servicios.forEach(s => promises.push(setDoc(doc(db, 'servicios', s.id), s)));
+          if (imp.inventarios) imp.inventarios.forEach(i => promises.push(setDoc(doc(db, 'inventarios', i.id), i)));
+          if (imp.formatosInventario) imp.formatosInventario.forEach(f => promises.push(setDoc(doc(db, 'formatosInventario', f.id), f)));
+          if (imp.mermas) imp.mermas.forEach(m => promises.push(setDoc(doc(db, 'mermas', m.id), m)));
+          if (imp.configMermas) promises.push(setDoc(doc(db, 'config', 'mermas'), imp.configMermas));
+          if (imp.descuentos) imp.descuentos.forEach(d => promises.push(setDoc(doc(db, 'descuentos', d.id), d)));
+          if (imp.descuentosAplicados) imp.descuentosAplicados.forEach(d => promises.push(setDoc(doc(db, 'descuentosAplicados', d.id), d)));
+          if (imp.configFinanzas) promises.push(setDoc(doc(db, 'config', 'finanzas'), imp.configFinanzas));
+          if (imp.comandas) imp.comandas.forEach(c => promises.push(setDoc(doc(db, 'comandas', c.id), c)));
+          if (imp.configPiso) promises.push(setDoc(doc(db, 'config', 'piso'), imp.configPiso));
+          if (imp.empleados) imp.empleados.forEach(e => promises.push(setDoc(doc(db, 'empleados', e.id), e)));
+          if (imp.turnos) imp.turnos.forEach(t => promises.push(setDoc(doc(db, 'turnos', t.id), t)));
+          if (imp.nominas) imp.nominas.forEach(n => promises.push(setDoc(doc(db, 'nominas', n.id), n)));
           if (imp.perfilNegocio) promises.push(setDoc(doc(db, 'perfil', 'negocio'), imp.perfilNegocio));
 
           await Promise.all(promises);
+          // Invalidate all on-demand caches after bulk import
+          ['compras','gastos','ventasLog','inventarios','formatosInventario','mermas','descuentosAplicados','comandas','turnos','nominas'].forEach(c => invalidateCache(c));
           showMessage('Datos importados exitosamente.');
         } else {
           showMessage('El archivo no tiene el formato correcto.');
@@ -316,22 +591,34 @@ export function AppProvider({ children }) {
       }
     };
     reader.readAsText(file);
-  }, [showMessage]);
+  }, [showMessage, invalidateCache]);
 
   const value = {
     // State
     insumos, presentaciones, subRecetas: activeSubRecetas, productos: activeProductos, proveedores, eventos,
-    perfilNegocio, compras, gastos, ventasLog, servicios, toasts,
+    perfilNegocio, compras, gastos, ventasLog, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas, toasts,
     // Setters
     setInsumos, setPresentaciones, setSubRecetas, setProductos, setProveedores,
     setEventos, setPerfilNegocio: setPerfilNegocioWrapper, setCompras, setGastos, setVentasLog, setServicios,
+    setInventarios, setFormatosInventario, setMermas, setConfigMermas: setConfigMermasWrapper,
+    setDescuentos, setDescuentosAplicados, setConfigFinanzas: setConfigFinanzasWrapper,
+    setComandas, setConfigPiso: setConfigPisoWrapper,
+    setEmpleados, setTurnos, setNominas,
     // CRUD
     addInsumo, updateInsumo, addPresentacion, updatePresentacion,
     addSubReceta, updateSubReceta, addProducto, updateProducto,
     addProveedor, updateProveedor, addCompra, updateCompra,
     addGasto, updateGasto, addVenta, updateVenta,
     addServicio, updateServicio, addEvento, updateEvento,
+    addInventario, updateInventario, addFormatoInventario, updateFormatoInventario,
+    addMerma, updateMerma,
+    addDescuento, updateDescuento, addDescuentoAplicado, updateDescuentoAplicado,
+    addComanda, updateComanda,
+    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina,
     deleteItem, showMessage,
+    // On-demand fetch functions (call these when entering a section)
+    fetchCompras, fetchGastos, fetchVentasLog, fetchInventarios, fetchFormatosInventario,
+    fetchMermas, fetchDescuentosAplicados, fetchComandas, fetchTurnos, fetchNominas,
     // System
     exportarDatos, importarDatos, doRecalcInsumo: (insumoId) => recalcularCostosInsumo(insumoId, insumosRef.current, presentacionesRef.current)
   };

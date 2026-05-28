@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -13,8 +13,12 @@ export default function ComprasSection() {
     addCompra,
     updateCompra,
     deleteItem,
-    showMessage
+    showMessage,
+    fetchCompras,
   } = useApp()
+
+  // Load compras on mount
+  useEffect(() => { fetchCompras() }, [fetchCompras])
 
   // Form states
   const [showForm, setShowForm] = useState(false)

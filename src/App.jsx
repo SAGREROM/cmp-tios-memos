@@ -15,6 +15,12 @@ import VentasSection from './components/ventas/VentasSection'
 import PerfilSection from './components/perfil/PerfilSection'
 import EventosSection from './components/eventos/EventosSection'
 import ChatbotSection from './components/chatbot/ChatbotSection'
+import InventariosSection from './components/inventarios/InventariosSection'
+import MermasSection from './components/mermas/MermasSection'
+import DescuentosSection from './components/descuentos/DescuentosSection'
+import FinanzasSection from './components/finanzas/FinanzasSection'
+import PisoCocinaSection from './components/piso/PisoCocinaSection'
+import RecursosHumanosSection from './components/rh/RecursosHumanosSection'
 import ConfirmDeleteModal from './components/common/ConfirmDeleteModal'
 import { useApp } from './context/AppContext'
 
@@ -53,6 +59,12 @@ export default function App() {
           <Route path="/gastos" element={<GastosSection />} />
           <Route path="/ventas" element={<VentasSection />} />
           <Route path="/eventos" element={<EventosSection />} />
+          <Route path="/inventarios" element={<InventariosSection />} />
+          <Route path="/mermas" element={<MermasSection />} />
+          <Route path="/descuentos" element={<DescuentosSection />} />
+          <Route path="/finanzas" element={<FinanzasSection />} />
+          <Route path="/piso" element={<PisoCocinaSection />} />
+          <Route path="/rh" element={<RecursosHumanosSection />} />
           <Route path="/chatbot" element={<ChatbotSection />} />
         </Routes>
       </main>
