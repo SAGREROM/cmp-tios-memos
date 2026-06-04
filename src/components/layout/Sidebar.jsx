@@ -21,34 +21,47 @@ import {
   DollarSign,
   ChefHat,
   Users,
+  Boxes,
+  Tablet,
+  ExternalLink,
   Menu,
   X
 } from 'lucide-react'
 
 const navItems = [
+  { type: 'divider', label: 'Direccion' },
   { path: '/dashboard', label: 'Dashboard Operativo', icon: LayoutDashboard },
-  { type: 'divider', label: 'Configuracion Base' },
+  { path: '/finanzas', label: 'Finanzas & Food Cost', icon: DollarSign },
+  { path: '/eventos', label: 'Cotizaciones', icon: Calculator, badge: true },
+  { path: '/perfil', label: 'Perfil Negocio', icon: Building2 },
+
+  { type: 'divider', label: 'Catalogo & Costos' },
   { path: '/insumos', label: 'Insumos Base', icon: Wheat },
   { path: '/presentaciones', label: 'Presentaciones', icon: Package },
-  { type: 'divider', label: 'Produccion' },
   { path: '/subrecetas', label: 'Sub-Recetas', icon: Soup },
   { path: '/productos', label: 'Catalogo Productos', icon: Utensils },
   { path: '/servicios', label: 'Servicios', icon: Wrench },
-  { path: '/piso', label: 'Piso / Cocina / Barra', icon: ChefHat },
-  { type: 'divider', label: 'Administracion' },
-  { path: '/perfil', label: 'Perfil Negocio', icon: Building2 },
+  { path: '/descuentos', label: 'Descuentos', icon: Tags },
+
+  { type: 'divider', label: 'Abastecimiento' },
   { path: '/proveedores', label: 'Proveedores', icon: Truck },
-  { path: '/compras', label: 'Compras', icon: ShoppingCart },
+  { path: '/compras', label: 'Compras (Portal B2B)', icon: ShoppingCart },
+  { path: '/almacen', label: 'Almacen / WMS', icon: Boxes },
   { path: '/gastos', label: 'Gastos Operativos', icon: Receipt },
+
+  { type: 'divider', label: 'Operacion & Control' },
   { path: '/ventas', label: 'Ventas Reales', icon: TrendingUp },
   { path: '/inventarios', label: 'Inventarios', icon: ClipboardList },
   { path: '/mermas', label: 'Mermas', icon: Flame },
-  { path: '/descuentos', label: 'Descuentos', icon: Tags },
-  { path: '/finanzas', label: 'Finanzas & Food Cost', icon: DollarSign },
+  { path: '/piso', label: 'Piso / Cocina / Barra', icon: ChefHat },
   { path: '/rh', label: 'Recursos Humanos', icon: Users },
-  { path: '/eventos', label: 'Cotizaciones', icon: Calculator, badge: true },
+
   { type: 'divider', label: 'Herramientas IA' },
   { path: '/chatbot', label: 'Chatbot IA', icon: Bot },
+
+  { type: 'divider', label: 'Apps de Piso' },
+  { launch: '/apps/pos/index.html', label: 'POS / Comandero', icon: Tablet },
+  { launch: '/apps/kds/index.html', label: 'KDS / Cocina', icon: ChefHat },
 ]
 
 export default function Sidebar() {
@@ -144,6 +157,24 @@ export default function Sidebar() {
           {navItems.map((item, idx) => {
             if (item.type === 'divider') {
               return <div key={idx} className="py-2 text-[10px] text-slate-500 font-bold uppercase px-4 mt-2">{item.label}</div>
+            }
+            if (item.launch) {
+              const LaunchIcon = item.icon
+              return (
+                <a
+                  key={item.launch}
+                  href={item.launch}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold rounded-xl transition-all hover:bg-slate-800"
+                >
+                  <span className="flex items-center gap-3">
+                    {LaunchIcon && <LaunchIcon className="w-4 h-4 text-emerald-400" />}
+                    <span>{item.label}</span>
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+                </a>
+              )
             }
             const isActive = location.pathname === item.path
             const IconComponent = item.icon

@@ -38,6 +38,11 @@ export function AppProvider({ children }) {
   const [comandas, setComandas] = useState([]);
   const [turnos, setTurnos] = useState([]);
   const [nominas, setNominas] = useState([]);
+  // ── WMS / Almacén (nuevas colecciones) ──
+  const [ordenesCompra, setOrdenesCompra] = useState([]);
+  const [lotes, setLotes] = useState([]);
+  const [recepciones, setRecepciones] = useState([]);
+  const [requisiciones, setRequisiciones] = useState([]);
 
   const [toasts, setToasts] = useState([]);
 
@@ -130,6 +135,19 @@ export function AppProvider({ children }) {
 
   const fetchNominas = useCallback((dateFrom, dateTo) =>
     fetchCollection('nominas', setNominas, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  // ── WMS / Almacén fetchers ──
+  const fetchOrdenesCompra = useCallback(() =>
+    fetchCollection('ordenesCompra', setOrdenesCompra), [fetchCollection]);
+
+  const fetchLotes = useCallback(() =>
+    fetchCollection('lotes', setLotes), [fetchCollection]);
+
+  const fetchRecepciones = useCallback((dateFrom, dateTo) =>
+    fetchCollection('recepciones', setRecepciones, 'fecha', dateFrom, dateTo), [fetchCollection]);
+
+  const fetchRequisiciones = useCallback(() =>
+    fetchCollection('requisiciones', setRequisiciones), [fetchCollection]);
 
   // Invalidate cache for a collection (called after add/update/delete)
   const invalidateCache = useCallback((collName) => {
@@ -458,6 +476,102 @@ export function AppProvider({ children }) {
     showMessage('Configuración financiera guardada.');
   }, [showMessage]);
 
+  // ═══════════════════════════════════════════════════════════════
+  // WMS / ALMACÉN: CRUD para órdenes de compra, lotes, recepciones
+  // y requisiciones (surtido interno).
+  // ═══════════════════════════════════════════════════════════════
+  const addOrdenCompra = useCallback(async (data) => {
+    const id = data.id || 'oc_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'ordenesCompra', id), newItem);
+    invalidateCache('ordenesCompra');
+    setOrdenesCompra(prev => [newItem, ...prev.filter(o => o.id !== id)]);
+    showMessage('Orden de compra registrada.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateOrdenCompra = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'ordenesCompra', id), { ...data, id });
+    invalidateCache('ordenesCompra');
+    setOrdenesCompra(prev => prev.map(o => o.id === id ? { ...data, id } : o));
+  }, [invalidateCache]);
+
+  const addLote = useCallback(async (data) => {
+    const id = data.id || 'lot_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'lotes', id), newItem);
+    invalidateCache('lotes');
+    setLotes(prev => [newItem, ...prev]);
+    return newItem;
+  }, [invalidateCache]);
+
+  const updateLote = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'lotes', id), { ...data, id });
+    invalidateCache('lotes');
+    setLotes(prev => prev.map(l => l.id === id ? { ...data, id } : l));
+  }, [invalidateCache]);
+
+  const addRecepcion = useCallback(async (data) => {
+    const id = 'rec_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'recepciones', id), newItem);
+    invalidateCache('recepciones');
+    setRecepciones(prev => [newItem, ...prev]);
+    return newItem;
+  }, [invalidateCache]);
+
+  const addRequisicion = useCallback(async (data) => {
+    const id = data.id || 'req_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'requisiciones', id), newItem);
+    invalidateCache('requisiciones');
+    setRequisiciones(prev => [newItem, ...prev.filter(r => r.id !== id)]);
+    showMessage('Requisición registrada.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateRequisicion = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'requisiciones', id), { ...data, id });
+    invalidateCache('requisiciones');
+    setRequisiciones(prev => prev.map(r => r.id === id ? { ...data, id } : r));
+  }, [invalidateCache]);
+
+  // Recibe una OC: crea lotes, registra recepción valorizada y cierra la OC.
+  const recibirOrdenCompra = useCallback(async (oc, lineas) => {
+    let valorEntrada = 0;
+    for (const ln of lineas) {
+      const qty = parseFloat(ln.qty) || 0;
+      if (qty <= 0) continue;
+      const ins = insumosRef.current.find(i => i.id === ln.insumoId);
+      const costoUnit = (ins && (ins.costo || ins.costoBase)) || parseFloat(ln.precio) || 0;
+      valorEntrada += qty * costoUnit;
+      const id = 'lot_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
+      const lote = {
+        id, insumoId: ln.insumoId || '', insumo: ln.name, qty,
+        unidad: ln.unit, zona: ln.zona || '', expDate: ln.expDate || '',
+        costoUnit,
+        code: 'L-' + Math.floor(1000 + Math.random() * 9000),
+        ocId: oc.id, fecha: new Date().toISOString().split('T')[0],
+      };
+      await setDoc(doc(db, 'lotes', id), lote);
+      setLotes(prev => [lote, ...prev]);
+    }
+    const rec = {
+      id: 'rec_' + Date.now(), ocId: oc.id, prov: oc.prov,
+      fecha: new Date().toISOString().split('T')[0],
+      timestamp: new Date().toISOString(), valor: valorEntrada,
+    };
+    await setDoc(doc(db, 'recepciones', rec.id), rec);
+    setRecepciones(prev => [rec, ...prev]);
+    if (oc.id) {
+      await setDoc(doc(db, 'ordenesCompra', oc.id), { ...oc, status: 'Recibida', recibidaEn: rec.timestamp });
+      setOrdenesCompra(prev => prev.map(o => o.id === oc.id ? { ...o, status: 'Recibida' } : o));
+    }
+    invalidateCache('lotes'); invalidateCache('recepciones'); invalidateCache('ordenesCompra');
+    showMessage('📦 Mercancía ingresada y loteada correctamente.');
+    return rec;
+  }, [showMessage, invalidateCache]);
+
   const addEvento = useCallback(async (data) => {
     const id = 'ev_' + Date.now();
     const newItem = { ...data, id };
@@ -492,6 +606,10 @@ export function AppProvider({ children }) {
       empleado: 'empleados',
       turno: 'turnos',
       nomina: 'nominas',
+      ordenCompra: 'ordenesCompra',
+      lote: 'lotes',
+      recepcion: 'recepciones',
+      requisicion: 'requisiciones',
     };
 
     // Map type → local state setter for on-demand collections
@@ -500,6 +618,8 @@ export function AppProvider({ children }) {
       inventario: setInventarios, formatoInventario: setFormatosInventario,
       merma: setMermas, descuentoAplicado: setDescuentosAplicados,
       comanda: setComandas, turno: setTurnos, nomina: setNominas,
+      ordenCompra: setOrdenesCompra, lote: setLotes,
+      recepcion: setRecepciones, requisicion: setRequisiciones,
     };
 
     const collName = collectionMap[type];
@@ -596,7 +716,8 @@ export function AppProvider({ children }) {
   const value = {
     // State
     insumos, presentaciones, subRecetas: activeSubRecetas, productos: activeProductos, proveedores, eventos,
-    perfilNegocio, compras, gastos, ventasLog, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas, toasts,
+    perfilNegocio, compras, gastos, ventasLog, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas,
+    ordenesCompra, lotes, recepciones, requisiciones, toasts,
     // Setters
     setInsumos, setPresentaciones, setSubRecetas, setProductos, setProveedores,
     setEventos, setPerfilNegocio: setPerfilNegocioWrapper, setCompras, setGastos, setVentasLog, setServicios,
@@ -615,10 +736,14 @@ export function AppProvider({ children }) {
     addDescuento, updateDescuento, addDescuentoAplicado, updateDescuentoAplicado,
     addComanda, updateComanda,
     addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina,
+    // WMS / Almacén CRUD
+    addOrdenCompra, updateOrdenCompra, addLote, updateLote, addRecepcion,
+    addRequisicion, updateRequisicion, recibirOrdenCompra,
     deleteItem, showMessage,
     // On-demand fetch functions (call these when entering a section)
     fetchCompras, fetchGastos, fetchVentasLog, fetchInventarios, fetchFormatosInventario,
     fetchMermas, fetchDescuentosAplicados, fetchComandas, fetchTurnos, fetchNominas,
+    fetchOrdenesCompra, fetchLotes, fetchRecepciones, fetchRequisiciones,
     // System
     exportarDatos, importarDatos, doRecalcInsumo: (insumoId) => recalcularCostosInsumo(insumoId, insumosRef.current, presentacionesRef.current)
   };

@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CostMaster Pro - POS (Punto de Venta)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; color: #0f172a; user-select: none; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slide-in-from-bottom-5 { from { transform: translateY(1.25rem); } to { transform: translateY(0); } }
+        .animate-in { animation: fade-in 0.3s ease-out, slide-in-from-bottom-5 0.3s ease-out; }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex bg-slate-50 relative">
+
+    <!-- ==========================================
+         VISTA 1: MAPA DE MESAS E INICIO
+         ========================================== -->
+    <div id="view-initial" class="absolute inset-0 z-50 bg-slate-100 flex flex-col h-full w-full animate-in">
+        <!-- Header -->
+        <header class="p-6 bg-slate-900 text-white flex justify-between items-center shadow-md">
+            <div>
+                <h1 class="text-2xl font-bold flex items-center gap-2"><span class="text-amber-500">◈</span> CostMaster <span class="font-light">POS</span></h1>
+                <p class="text-xs text-slate-400 mt-1 uppercase font-bold tracking-widest">Recepción y Mapa de Mesas</p>
+            </div>
+            <div class="text-right">
+                <p class="font-bold text-sm" id="live-time">00:00:00</p>
+                <p class="text-xs text-slate-400 uppercase">Turno Actual</p>
+            </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto p-8">
+            <!-- Acciones Rápidas -->
+            <div class="mb-8">
+                <h2 class="text-sm font-bold text-slate-500 uppercase tracking-widest mb-4">Órdenes Especiales</h2>
+                <div class="flex gap-4">
+                    <button onclick="startSpecialOrder('rapido')" class="flex-1 bg-amber-500 hover:bg-amber-600 active:scale-95 transition-all text-white p-6 rounded-3xl shadow-lg shadow-amber-200 flex flex-col items-center justify-center gap-2">
+                        <span class="text-4xl">⚡</span>
+                        <span class="font-bold text-lg">Cobro Rápido</span>
+                        <span class="text-xs text-amber-100 font-medium">Para llevar / Mostrador</span>
+                    </button>
+                    <button onclick="startSpecialOrder('domicilio')" class="flex-1 bg-indigo-500 hover:bg-indigo-600 active:scale-95 transition-all text-white p-6 rounded-3xl shadow-lg shadow-indigo-200 flex flex-col items-center justify-center gap-2">
+                        <span class="text-4xl">🛵</span>
+                        <span class="font-bold text-lg">A Domicilio</span>
+                        <span class="text-xs text-indigo-100 font-medium">Delivery / Apps</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grid de Mesas -->
+            <div>
+                <h2 class="text-sm font-bold text-slate-500 uppercase tracking-widest mb-4">Mapa de Salón</h2>
+                <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6" id="initial-tables-grid">
+                    <!-- Mesas renderizadas dinámicamente -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ==========================================
+         VISTA 2: COMANDERO (POS)
+         ========================================== -->
+    <div id="view-pos" class="hidden flex-col lg:flex-row h-full w-full absolute inset-0 z-40">
+        
+        <!-- PANEL IZQUIERDO: NAVEGACIÓN RÁPIDA -->
+        <aside class="w-full lg:w-1/4 bg-white border-r border-slate-200 flex flex-col h-full shadow-sm z-10">
+            <div class="p-6 bg-slate-900 text-white flex justify-between items-center">
+                <div>
+                    <h1 class="text-xl font-bold flex items-center gap-2"><span class="text-amber-500">◈</span> Terminal</h1>
+                </div>
+                <button onclick="backToTables()" class="bg-slate-800 hover:bg-slate-700 text-xs font-bold px-3 py-2 rounded-lg transition-colors">
+                    ⬅️ Volver
+                </button>
+            </div>
+            <div class="p-4 border-b border-slate-100 bg-slate-50">
+                <h2 class="font-bold text-slate-700 uppercase tracking-wide text-xs">Cuentas Activas</h2>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4 flex flex-col gap-3 hide-scrollbar" id="sidebar-accounts-list">
+                <!-- Cuentas activas en la barra lateral -->
+            </div>
+        </aside>
+
+        <!-- PANEL CENTRAL: MENÚ DE PRODUCTOS Y BUSCADOR -->
+        <main class="w-full lg:w-2/4 flex flex-col h-full bg-slate-50 relative border-r border-slate-200">
+            
+            <!-- Buscador -->
+            <div class="p-4 bg-white border-b border-slate-200">
+                <div class="relative">
+                    <span class="absolute inset-y-0 left-0 flex items-center pl-4 text-slate-400 text-lg">🔍</span>
+                    <input type="text" id="menu-search" oninput="renderMenu()" placeholder="Buscar platillo, bebida, postre..." class="w-full bg-slate-100 text-slate-800 font-medium px-4 py-3 pl-12 rounded-xl outline-none focus:ring-2 focus:ring-amber-400 transition-all">
+                </div>
+            </div>
+
+            <!-- Filtros de Categoría -->
+            <div class="p-4 bg-white shadow-sm z-10 flex gap-2 overflow-x-auto hide-scrollbar border-b border-slate-100" id="category-filters">
+                <!-- Renderizados por JS -->
+            </div>
+            
+            <!-- Grid de Productos -->
+            <div class="flex-1 overflow-y-auto p-6 grid grid-cols-2 md:grid-cols-3 gap-4 hide-scrollbar content-start" id="menu-grid">
+                <!-- Productos renderizados por JS -->
+            </div>
+
+            <!-- Overlay si no hay cuenta seleccionada (Fallback de seguridad) -->
+            <div id="no-table-overlay" class="absolute inset-0 bg-slate-50/90 backdrop-blur-sm z-20 flex flex-col items-center justify-center hidden">
+                <div class="text-6xl mb-4">👈</div>
+                <h2 class="text-2xl font-bold text-slate-800">Selecciona una cuenta</h2>
+                <p class="text-slate-500 font-medium mt-2">Vuelve al mapa o selecciona una cuenta en la barra lateral.</p>
+                <button onclick="backToTables()" class="mt-6 bg-slate-900 text-white font-bold px-6 py-3 rounded-xl shadow-lg">Ir al Mapa</button>
+            </div>
+        </main>
+
+        <!-- PANEL DERECHO: TICKET Y COBRO -->
+        <aside class="w-full lg:w-1/4 bg-white flex flex-col h-full shadow-2xl z-20 relative">
+            <div class="p-6 bg-amber-50 border-b border-amber-200">
+                <h2 class="text-lg font-bold text-amber-900" id="current-table-label">Sin Selección</h2>
+                <div class="flex justify-between items-center mt-1">
+                    <p class="text-xs font-bold text-amber-700 uppercase tracking-widest" id="current-table-status">Estado: --</p>
+                    <p class="text-xs font-bold text-amber-800 bg-amber-200/50 px-2 py-1 rounded" id="current-table-info"></p>
+                </div>
+            </div>
+            
+            <!-- Lista de Pedido -->
+            <div class="flex-1 overflow-y-auto p-4 flex flex-col gap-3 hide-scrollbar" id="order-list">
+                <!-- Ítems del pedido -->
+            </div>
+
+            <!-- Totales y Acciones -->
+            <div class="p-6 bg-white border-t border-slate-200 shadow-[0_-10px_15px_-3px_rgba(0,0,0,0.05)]">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-slate-500 font-bold uppercase text-xs">Subtotal</span>
+                    <span class="text-slate-700 font-bold" id="order-subtotal">$0.00</span>
+                </div>
+                <div class="flex justify-between items-center mb-6">
+                    <span class="text-slate-500 font-bold uppercase text-sm tracking-widest">Total a Pagar</span>
+                    <span class="text-3xl font-black text-slate-900" id="order-total">$0.00</span>
+                </div>
+                
+                <div class="flex flex-col gap-3">
+                    <button id="btn-send-kitchen" onclick="sendToKitchen()" disabled class="w-full bg-slate-900 text-white font-bold py-4 rounded-xl shadow-lg hover:bg-slate-800 active:scale-95 transition-all disabled:opacity-50 disabled:active:scale-100 flex justify-center items-center gap-2">
+                        <span>🔥</span> ENVIAR A COCINA
+                    </button>
+                    <button id="btn-checkout" onclick="checkoutTable()" disabled class="w-full bg-emerald-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-emerald-200 hover:bg-emerald-600 active:scale-95 transition-all disabled:opacity-50 disabled:active:scale-100 flex justify-center items-center gap-2">
+                        <span>💰</span> COBRAR MESA
+                    </button>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+
+    <!-- ==========================================
+         MODALES
+         ========================================== -->
+
+    <!-- Modal: Información de Apertura de Mesa -->
+    <div id="table-info-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] hidden flex-col items-center justify-center animate-in">
+        <div class="bg-white p-8 rounded-3xl w-full max-w-sm shadow-2xl m-4 border-t-4 border-slate-900">
+            <h3 class="font-bold text-2xl mb-1 text-slate-800" id="table-info-title">Abrir Mesa</h3>
+            <p class="text-sm text-slate-500 mb-6">Registra los datos para la comanda.</p>
+            
+            <div class="space-y-4 mb-6">
+                <div>
+                    <label class="text-xs font-bold text-slate-400 uppercase block mb-2">Cantidad de Personas (Pax)</label>
+                    <div class="flex items-center gap-2">
+                        <button onclick="adjPax(-1)" class="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xl flex items-center justify-center">-</button>
+                        <input type="number" id="input-pax" value="2" min="1" class="flex-1 h-12 bg-slate-50 border border-slate-200 rounded-xl text-center font-bold text-xl outline-none focus:border-amber-400">
+                        <button onclick="adjPax(1)" class="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xl flex items-center justify-center">+</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-slate-400 uppercase block mb-2">Mesero que atiende</label>
+                    <input type="text" id="input-waiter" placeholder="Ej. Carlos G." class="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:border-amber-400 font-medium">
+                </div>
+            </div>
+
+            <div class="flex gap-4">
+                <button onclick="closeTableModal()" class="flex-1 bg-slate-100 text-slate-700 font-bold py-4 rounded-xl hover:bg-slate-200 transition-all">Cancelar</button>
+                <button onclick="confirmTableInfo()" class="flex-[2] bg-slate-900 text-white font-bold py-4 rounded-xl hover:bg-slate-800 transition-all shadow-lg">Abrir Comandero</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Confirmar Cobro -->
+    <div id="checkout-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] hidden flex-col items-center justify-center animate-in">
+        <div class="bg-white p-8 rounded-3xl w-full max-w-sm shadow-2xl m-4 text-center border-t-4 border-emerald-500">
+            <div class="text-emerald-500 text-5xl mb-4">💰</div>
+            <h3 class="font-bold text-2xl mb-2 text-slate-800">Cobrar Cuenta</h3>
+            <p class="text-sm text-slate-500 mb-6" id="checkout-modal-text">¿Deseas cerrar y cobrar esta cuenta?</p>
+            <div class="flex gap-4">
+                <button onclick="closeCheckoutModal()" class="flex-1 bg-slate-100 text-slate-700 font-bold py-4 rounded-xl hover:bg-slate-200 transition-all">Cancelar</button>
+                <button onclick="confirmCheckout()" class="flex-1 bg-emerald-500 text-white font-bold py-4 rounded-xl hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-200">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Opciones de Platillo (Extras y Comentarios) -->
+    <div id="item-options-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] hidden flex-col items-center justify-center animate-in">
+        <div class="bg-white p-6 rounded-3xl w-full max-w-md shadow-2xl m-4 border-t-4 border-slate-900 flex flex-col max-h-[90vh]">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="font-bold text-xl text-slate-800" id="options-modal-title">Opciones</h3>
+                <button onclick="closeItemOptions()" class="text-slate-400 hover:text-red-500 text-xl font-bold transition-colors">✕</button>
+            </div>
+            
+            <div class="overflow-y-auto hide-scrollbar flex-1 -mx-2 px-2">
+                <!-- Tiempos -->
+                <div class="mb-6">
+                    <label class="text-xs font-bold text-slate-400 uppercase block mb-2">Tiempos de salida</label>
+                    <div class="flex gap-2 overflow-x-auto hide-scrollbar pb-1" id="course-selector">
+                        <!-- Renderizado por JS -->
+                    </div>
+                </div>
+
+                <!-- Notas -->
+                <div class="mb-6">
+                    <label class="text-xs font-bold text-slate-400 uppercase block mb-2">Comentarios para Cocina</label>
+                    <textarea id="item-notes" rows="2" placeholder="Ej. Sin cebolla, aderezo aparte..." class="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:border-amber-400 resize-none font-medium text-sm"></textarea>
+                    <div class="flex gap-2 mt-2 overflow-x-auto hide-scrollbar pb-1">
+                        <button onclick="addQuickNote('Sin cebolla')" class="bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 whitespace-nowrap transition-colors">Sin cebolla</button>
+                        <button onclick="addQuickNote('Aderezo aparte')" class="bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 whitespace-nowrap transition-colors">Aderezo aparte</button>
+                        <button onclick="addQuickNote('Bien cocido')" class="bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 whitespace-nowrap transition-colors">Bien cocido</button>
+                    </div>
+                </div>
+
+                <!-- Extras -->
+                <div>
+                    <label class="text-xs font-bold text-slate-400 uppercase block mb-2">Agregar Extras (Costo Extra)</label>
+                    <div class="space-y-2" id="extras-list">
+                        <!-- Extras renderizados dinámicamente -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-slate-100">
+                <button onclick="saveItemOptions()" class="w-full bg-slate-900 text-white font-bold py-4 rounded-xl hover:bg-slate-800 transition-all shadow-lg">Guardar Opciones</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI CHATBOT (NUEVO) -->
+    <button onclick="toggleAIChat()" class="fixed bottom-6 left-6 w-16 h-16 bg-purple-600 text-white rounded-full shadow-2xl flex items-center justify-center text-3xl hover:bg-purple-700 transition-transform active:scale-95 z-[90]">
+        ✨
+    </button>
+
+    <div id="ai-chat-panel" class="fixed bottom-28 left-6 w-80 lg:w-96 bg-white rounded-3xl shadow-2xl border border-slate-200 flex-col hidden z-[90] overflow-hidden h-[450px] animate-in">
+        <div class="p-4 bg-purple-600 text-white flex justify-between items-center shadow-md z-10 relative">
+            <div class="flex items-center gap-3">
+                <span class="text-2xl">✨</span>
+                <div>
+                    <h3 class="font-bold text-sm">Mesero IA</h3>
+                    <p class="text-[10px] text-purple-200">Asistente de Comandas</p>
+                </div>
+            </div>
+            <button onclick="toggleAIChat()" class="text-white hover:text-red-300 font-bold px-2 py-1 transition-colors">✕</button>
+        </div>
+        
+        <div id="ai-chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50 hide-scrollbar scroll-smooth">
+            <div class="flex gap-2 items-start">
+                <div class="bg-purple-100 text-purple-900 px-4 py-3 rounded-2xl rounded-tl-sm text-sm font-medium w-[90%] shadow-sm">
+                    ¡Hola! Soy tu asistente IA. Puedes dictarme una orden o hacerme preguntas operativas. Ej: <em>"¿Quién atiende la Mesa 2?"</em>, <em>"¿Cuánto cuesta el Tomahawk?"</em> o <em>"Agrega 2 cervezas a la cuenta"</em>.
+                </div>
+            </div>
+        </div>
+
+        <div class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+            <button onclick="startVoiceRecognition()" id="btn-mic" title="Hablar" class="w-10 h-10 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 flex justify-center items-center text-lg transition-colors shadow-sm">
+                🎤
+            </button>
+            <input type="text" id="ai-chat-input" placeholder="Escribe el pedido o tu duda..." class="flex-1 bg-slate-100 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-purple-400 transition-all" onkeypress="if(event.key === 'Enter') sendChatMessage()">
+            <button onclick="sendChatMessage()" title="Enviar" class="w-10 h-10 rounded-full bg-purple-600 text-white hover:bg-purple-700 flex justify-center items-center font-bold transition-colors shadow-sm">
+                ➤
+            </button>
+        </div>
+    </div>
+
+    <!-- Toast Notificaciones -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-[120] flex flex-col gap-2"></div>
+
+    <script>
+        // --- RELOJ ---
+        setInterval(() => {
+            const now = new Date();
+            document.getElementById('live-time').textContent = now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+        }, 1000);
+
+        // --- BASE DE DATOS MOCK ---
+        const menuItems = [
+            { id: 'p1', nombre: 'Tacos de Ribeye (3)', precio: 180, categoria: 'Alimentos', color: 'bg-orange-100 text-orange-700' },
+            { id: 'p2', nombre: 'Hamburguesa Clásica', precio: 150, categoria: 'Alimentos', color: 'bg-orange-100 text-orange-700' },
+            { id: 'p3', nombre: 'Ensalada César', precio: 120, categoria: 'Alimentos', color: 'bg-green-100 text-green-700' },
+            { id: 'p4', nombre: 'Corte Tomahawk 400g', precio: 650, categoria: 'Alimentos', color: 'bg-red-100 text-red-700' },
+            { id: 'p5', nombre: 'Refresco Cola', precio: 45, categoria: 'Bebidas', color: 'bg-blue-100 text-blue-700' },
+            { id: 'p6', nombre: 'Limonada Mineral', precio: 55, categoria: 'Bebidas', color: 'bg-blue-100 text-blue-700' },
+            { id: 'p7', nombre: 'Cerveza Artesanal', precio: 85, categoria: 'Bebidas', color: 'bg-amber-100 text-amber-700' },
+            { id: 'p8', nombre: 'Pastel de Chocolate', precio: 95, categoria: 'Postres', color: 'bg-purple-100 text-purple-700' },
+            { id: 'p9', nombre: 'Cheesecake Moka', precio: 90, categoria: 'Postres', color: 'bg-purple-100 text-purple-700' }
+        ];
+
+        const categorias = ['Todos', 'Alimentos', 'Bebidas', 'Postres'];
+
+        // --- EXTRAS MOCK ---
+        const mockExtras = [
+            { id: 'ext1', name: 'Queso Extra', price: 15 },
+            { id: 'ext2', name: 'Tocino', price: 20 },
+            { id: 'ext3', name: 'Aguacate', price: 25 },
+            { id: 'ext4', name: 'Papas Fritas', price: 40 }
+        ];
+
+        // Estado Global
+        let tables = Array.from({ length: 15 }, (_, i) => ({
+            id: `M${i + 1}`,
+            name: `Mesa ${i + 1}`,
+            status: 'libre', // libre, abierta, ocupada
+            pax: null,
+            waiter: null,
+            type: 'local',
+            order: []
+        }));
+
+        let specialOrders = []; // Almacena Cobros Rápidos y Domicilios
+        let orderCounter = 1;   // Contador para IDs especiales
+
+        let currentAccountId = null; // Puede ser un ID de mesa o de orden especial
+        let currentCategory = 'Todos';
+        let pendingTableId = null;
+
+        let currentEditingCartItemId = null;
+        let tempExtras = [];
+        let tempCourse = 1;
+        const courseNames = {1: '1er Tiempo', 2: '2do Tiempo', 3: '3er Tiempo', 4: 'Al Centro', 5: 'Con Postre'};
+
+        // --- UTILIDADES ---
+        window.showMessage = function(msg) {
+            let container = document.getElementById('toast-container');
+            const toast = document.createElement('div'); 
+            toast.className = 'bg-slate-900 text-white px-6 py-3 rounded-xl shadow-2xl text-sm font-bold animate-in fade-in slide-in-from-bottom-5 duration-300 border-l-4 border-amber-400'; 
+            toast.textContent = msg; 
+            container.appendChild(toast);
+            setTimeout(() => { 
+                toast.classList.remove('slide-in-from-bottom-5'); 
+                toast.classList.add('fade-out', 'slide-out-to-bottom-5', 'opacity-0', 'transition-opacity'); 
+                setTimeout(() => toast.remove(), 300); 
+            }, 3000);
+        }
+
+        function getAccount(id) {
+            let acc = tables.find(t => t.id === id);
+            if (acc) return acc;
+            return specialOrders.find(o => o.id === id);
+        }
+
+        function getAllActiveAccounts() {
+            const activeTables = tables.filter(t => t.status !== 'libre');
+            return [...activeTables, ...specialOrders];
+        }
+
+        // --- VISTA 1: INICIAL (MAPA DE MESAS) ---
+        function renderInitialTables() {
+            const grid = document.getElementById('initial-tables-grid');
+            grid.innerHTML = '';
+            
+            tables.forEach(table => {
+                const isOccupied = table.status !== 'libre';
+                let bgClass = isOccupied ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200 hover:border-slate-400 hover:shadow-md';
+                
+                let infoHtml = isOccupied 
+                    ? `<div class="text-[10px] text-amber-700 font-bold bg-amber-200/50 px-2 py-1 rounded mt-2">👤 ${table.pax} Pax | 🧑‍🍳 ${table.waiter}</div>`
+                    : `<div class="text-xs text-slate-400 mt-2 font-medium uppercase tracking-widest">Libre</div>`;
+
+                // Color rojo si ya se envió a cocina
+                if(table.status === 'ocupada') {
+                    bgClass = 'bg-red-50 border-red-200';
+                    infoHtml = `<div class="text-[10px] text-red-700 font-bold bg-red-200/50 px-2 py-1 rounded mt-2">🔥 EN PREPARACIÓN</div>`;
+                }
+
+                grid.innerHTML += `
+                    <button onclick="handleTableClick('${table.id}')" class="flex flex-col items-center justify-center p-6 rounded-3xl border-2 shadow-sm transition-all active:scale-95 ${bgClass} h-36">
+                        <span class="text-2xl font-black ${isOccupied ? 'text-slate-800' : 'text-slate-600'}">${table.name}</span>
+                        ${infoHtml}
+                    </button>
+                `;
+            });
+        }
+
+        function handleTableClick(id) {
+            const table = tables.find(t => t.id === id);
+            if (table.status === 'libre') {
+                pendingTableId = id;
+                document.getElementById('table-info-title').textContent = `Abrir ${table.name}`;
+                document.getElementById('input-pax').value = '2';
+                document.getElementById('input-waiter').value = '';
+                document.getElementById('table-info-modal').classList.remove('hidden');
+                document.getElementById('table-info-modal').classList.add('flex');
+            } else {
+                openPosView(id);
+            }
+        }
+
+        // --- MODAL DE APERTURA DE MESA ---
+        window.adjPax = function(delta) {
+            const el = document.getElementById('input-pax');
+            let val = parseInt(el.value) + delta;
+            if(val < 1) val = 1;
+            el.value = val;
+        }
+
+        window.closeTableModal = function() {
+            document.getElementById('table-info-modal').classList.add('hidden');
+            document.getElementById('table-info-modal').classList.remove('flex');
+            pendingTableId = null;
+        }
+
+        window.confirmTableInfo = function() {
+            const pax = document.getElementById('input-pax').value;
+            let waiter = document.getElementById('input-waiter').value.trim();
+            if(!waiter) waiter = 'General';
+
+            const table = tables.find(t => t.id === pendingTableId);
+            table.pax = pax;
+            table.waiter = waiter;
+            table.status = 'abierta'; // Abierta pero sin pedir
+            
+            closeTableModal();
+            openPosView(table.id);
+        }
+
+        // --- ÓRDENES ESPECIALES (RÁPIDO Y DOMICILIO) ---
+        window.startSpecialOrder = function(type) {
+            const id = type === 'rapido' ? `CR-${orderCounter}` : `DOM-${orderCounter}`;
+            const name = type === 'rapido' ? `⚡ Rápido #${orderCounter}` : `🛵 Domicilio #${orderCounter}`;
+            orderCounter++;
+
+            const newOrder = {
+                id: id,
+                name: name,
+                status: 'abierta',
+                pax: '-',
+                waiter: type === 'rapido' ? 'Mostrador' : 'Repartidor',
+                type: type,
+                order: []
+            };
+
+            specialOrders.push(newOrder);
+            openPosView(id);
+        }
+
+        // --- TRANSICIONES DE VISTA ---
+        function openPosView(accountId) {
+            currentAccountId = accountId;
+            document.getElementById('view-initial').classList.add('hidden');
+            document.getElementById('view-pos').classList.remove('hidden');
+            document.getElementById('view-pos').classList.add('flex');
+            
+            // Limpiar buscador al entrar
+            document.getElementById('menu-search').value = '';
+            
+            renderCategoryFilters();
+            renderMenu();
+            renderSidebarAccounts();
+            renderOrder();
+        }
+
+        window.backToTables = function() {
+            currentAccountId = null;
+            document.getElementById('view-pos').classList.add('hidden');
+            document.getElementById('view-pos').classList.remove('flex');
+            document.getElementById('view-initial').classList.remove('hidden');
+            renderInitialTables();
+        }
+
+        // --- VISTA 2: POS (SIDEBAR) ---
+        function renderSidebarAccounts() {
+            const list = document.getElementById('sidebar-accounts-list');
+            list.innerHTML = '';
+            
+            const activeAccounts = getAllActiveAccounts();
+            
+            if (activeAccounts.length === 0) {
+                list.innerHTML = `<p class="text-xs text-slate-400 text-center italic mt-4">No hay cuentas activas.</p>`;
+                return;
+            }
+
+            activeAccounts.forEach(acc => {
+                const isSelected = acc.id === currentAccountId;
+                let bgClass = isSelected ? 'bg-amber-100 border-amber-400' : 'bg-white border-slate-200 hover:border-amber-300';
+                
+                // Calcula el total sumando el precio del producto + el costo de los extras configurados
+                const total = acc.order.reduce((sum, o) => {
+                    const extTot = (o.extras || []).reduce((es, e) => es + e.price, 0);
+                    return sum + ((o.item.precio + extTot) * o.qty);
+                }, 0);
+                
+                let icon = '🍽️';
+                if(acc.type === 'rapido') icon = '⚡';
+                if(acc.type === 'domicilio') icon = '🛵';
+
+                list.innerHTML += `
+                    <button onclick="switchAccount('${acc.id}')" class="p-3 rounded-xl border ${bgClass} shadow-sm text-left transition-all active:scale-95">
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="font-bold text-slate-800 text-sm flex items-center gap-1">${icon} ${acc.name}</span>
+                            ${acc.status === 'ocupada' ? '<span class="w-2 h-2 rounded-full bg-red-500"></span>' : ''}
+                        </div>
+                        <div class="flex justify-between items-end">
+                            <span class="text-[10px] text-slate-500 font-bold uppercase">${acc.waiter}</span>
+                            <span class="font-black text-slate-900">$${total.toFixed(2)}</span>
+                        </div>
+                    </button>
+                `;
+            });
+        }
+
+        window.switchAccount = function(id) {
+            currentAccountId = id;
+            renderSidebarAccounts();
+            renderOrder();
+        }
+
+        // --- VISTA 2: POS (MENÚ CENTRAL) ---
+        function renderCategoryFilters() {
+            const container = document.getElementById('category-filters');
+            container.innerHTML = '';
+            
+            categorias.forEach(cat => {
+                const isActive = cat === currentCategory;
+                const activeClass = isActive ? 'bg-slate-900 text-white shadow-md' : 'bg-slate-100 text-slate-700 hover:bg-slate-200';
+                
+                let emoji = '';
+                if(cat === 'Alimentos') emoji = '🍔';
+                if(cat === 'Bebidas') emoji = '🥤';
+                if(cat === 'Postres') emoji = '🍰';
+
+                container.innerHTML += `
+                    <button onclick="filterMenu('${cat}')" class="px-5 py-2.5 rounded-xl font-bold transition-transform active:scale-95 whitespace-nowrap text-sm ${activeClass}">
+                        ${cat} ${emoji}
+                    </button>
+                `;
+            });
+        }
+
+        window.filterMenu = function(category) {
+            currentCategory = category;
+            renderCategoryFilters();
+            renderMenu();
+        }
+
+        window.renderMenu = function() {
+            const grid = document.getElementById('menu-grid');
+            grid.innerHTML = '';
+            
+            const searchTerm = document.getElementById('menu-search').value.toLowerCase().trim();
+
+            const filteredMenu = menuItems.filter(item => {
+                const matchCategory = currentCategory === 'Todos' || item.categoria === currentCategory;
+                const matchSearch = item.nombre.toLowerCase().includes(searchTerm);
+                return matchCategory && matchSearch;
+            });
+
+            if (filteredMenu.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center text-slate-400 font-medium py-10">No se encontraron productos.</div>`;
+                return;
+            }
+
+            filteredMenu.forEach(item => {
+                grid.innerHTML += `
+                    <button onclick="addToOrder('${item.id}')" class="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm hover:shadow-md hover:border-amber-400 active:scale-95 transition-all text-left flex flex-col justify-between h-32 relative overflow-hidden">
+                        <span class="text-sm font-bold text-slate-800 leading-tight pr-4">${item.nombre}</span>
+                        <div class="mt-auto flex justify-between items-end w-full">
+                            <span class="${item.color} text-[9px] px-2 py-1 rounded font-bold uppercase tracking-wider">${item.categoria}</span>
+                            <span class="text-lg font-black text-slate-900">$${item.precio}</span>
+                        </div>
+                        <div class="absolute top-3 right-3 text-slate-200 hover:text-amber-500 opacity-50 text-xl">➕</div>
+                    </button>
+                `;
+            });
+        }
+
+        // --- VISTA 2: POS (COMANDERO DERECHO) ---
+        function renderOrder() {
+            const list = document.getElementById('order-list');
+            const totalEl = document.getElementById('order-total');
+            const subtotalEl = document.getElementById('order-subtotal');
+            const labelEl = document.getElementById('current-table-label');
+            const statusEl = document.getElementById('current-table-status');
+            const infoEl = document.getElementById('current-table-info');
+            const overlay = document.getElementById('no-table-overlay');
+            const btnKitchen = document.getElementById('btn-send-kitchen');
+            const btnCheckout = document.getElementById('btn-checkout');
+
+            if (!currentAccountId) {
+                overlay.classList.remove('hidden');
+                return;
+            }
+
+            overlay.classList.add('hidden');
+            const account = getAccount(currentAccountId);
+            
+            let icon = '🍽️';
+            if(account.type === 'rapido') icon = '⚡';
+            if(account.type === 'domicilio') icon = '🛵';
+
+            labelEl.textContent = `${icon} ${account.name}`;
+            
+            let statusText = '';
+            if (account.status === 'abierta') statusText = 'Tomando Orden...';
+            if (account.status === 'ocupada') statusText = 'En Cocina / Consumiendo';
+            statusEl.textContent = `Estado: ${statusText}`;
+            
+            infoEl.textContent = `🤵 ${account.waiter} ${account.pax !== '-' ? `| 👥 ${account.pax}` : ''}`;
+
+            list.innerHTML = '';
+            let total = 0;
+
+            if (account.order.length === 0) {
+                list.innerHTML = `<div class="flex-1 flex flex-col items-center justify-center text-slate-400 text-sm font-medium text-center px-4"><span class="text-4xl mb-2">🍽️</span><p>Cuenta en blanco.<br>Selecciona productos del menú.</p></div>`;
+            } else {
+                // ORDENAMIENTO AUTOMÁTICO POR TIEMPOS
+                account.order.sort((a, b) => (a.course || 1) - (b.course || 1));
+                
+                let currentCourseGroup = 0;
+
+                account.order.forEach(o => {
+                    // Calculo de subtotal considerando los Extras
+                    const extrasTotal = (o.extras || []).reduce((sum, ext) => sum + ext.price, 0);
+                    const unitPrice = o.item.precio + extrasTotal;
+                    const subtotal = unitPrice * o.qty;
+                    total += subtotal;
+
+                    // Agrupador visual por Tiempo
+                    const courseVal = o.course || 1;
+                    if (courseVal !== currentCourseGroup) {
+                        currentCourseGroup = courseVal;
+                        list.innerHTML += `<div class="bg-slate-200 text-slate-600 font-black text-[10px] uppercase tracking-widest px-3 py-1.5 rounded-lg mt-2 mb-1 shadow-inner flex items-center"><span>⏱️ ${courseNames[currentCourseGroup]}</span></div>`;
+                    }
+
+                    // Construcción visual de Notas y Extras
+                    let extrasHtml = '';
+                    if (o.extras && o.extras.length > 0) {
+                        extrasHtml = `<div class="text-[10px] font-bold text-amber-600 mt-1 uppercase">Extras: ${o.extras.map(e => e.name).join(', ')}</div>`;
+                    }
+                    let notesHtml = '';
+                    if (o.notes) {
+                        notesHtml = `<div class="text-[10px] font-bold text-indigo-600 mt-0.5 uppercase">🗒️ ${o.notes}</div>`;
+                    }
+
+                    list.innerHTML += `
+                        <div class="relative mb-2 overflow-hidden rounded-xl bg-red-500 shadow-sm">
+                            <!-- Botón de Eliminar (Oculto atrás) -->
+                            <div class="absolute inset-y-0 right-0 w-20 flex flex-col items-center justify-center text-white cursor-pointer hover:bg-red-600 transition-colors" onclick="removeFromOrder('${o.cartItemId}')">
+                                <span class="text-xl mb-1">🗑️</span>
+                                <span class="text-[10px] font-bold uppercase tracking-widest">Borrar</span>
+                            </div>
+                            
+                            <!-- Tarjeta del Producto (Deslizable) -->
+                            <div class="relative bg-slate-50 border border-slate-100 p-3 rounded-xl flex justify-between items-center w-full z-10 touch-pan-y"
+                                 onmousedown="handleSwipeStart(event, this)" ontouchstart="handleSwipeStart(event, this)"
+                                 onmousemove="handleSwipeMove(event, this)" ontouchmove="handleSwipeMove(event, this)"
+                                 onmouseup="handleSwipeEnd(event, this)" ontouchend="handleSwipeEnd(event, this)"
+                                 onmouseleave="handleSwipeEnd(event, this)" data-id="${o.cartItemId}" style="transform: translateX(0px);">
+                                 
+                                <div class="flex-1 pr-2 item-clickable cursor-pointer">
+                                    <h4 class="text-sm font-bold text-slate-800 line-clamp-2 leading-tight hover:text-amber-500 transition-colors">
+                                        ${o.item.nombre} <span class="text-xs ml-1">✏️</span>
+                                    </h4>
+                                    ${extrasHtml}
+                                    ${notesHtml}
+                                    <div class="text-[10px] font-bold text-slate-400 mt-1 uppercase">$${unitPrice.toFixed(2)} c/u</div>
+                                </div>
+                                
+                                <div class="flex items-center gap-2" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()">
+                                    <div class="flex items-center bg-white border border-slate-200 rounded-lg shadow-sm">
+                                        <button onclick="changeQty('${o.cartItemId}', -1)" class="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-l-lg font-bold transition-colors">-</button>
+                                        <span class="w-6 text-center text-sm font-bold text-slate-800">${o.qty}</span>
+                                        <button onclick="changeQty('${o.cartItemId}', 1)" class="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-100 rounded-r-lg font-bold transition-colors">+</button>
+                                    </div>
+                                    <div class="w-16 text-right font-black text-slate-900">$${subtotal.toFixed(2)}</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+
+            totalEl.textContent = `$${total.toFixed(2)}`;
+            subtotalEl.textContent = `$${(total / 1.16).toFixed(2)}`; 
+            
+            // Reglas de botones
+            const hasItems = account.order.length > 0;
+            btnKitchen.disabled = !hasItems;
+            btnCheckout.disabled = !hasItems; 
+
+            // Estilos del botón de cocina si ya se envió
+            if(account.status === 'ocupada') {
+                btnKitchen.innerHTML = '<span>✔️</span> ACTUALIZAR COMANDA';
+                btnKitchen.classList.replace('bg-slate-900', 'bg-blue-600');
+                btnKitchen.classList.replace('hover:bg-slate-800', 'hover:bg-blue-700');
+            } else {
+                btnKitchen.innerHTML = '<span>🔥</span> ENVIAR A COCINA';
+                btnKitchen.classList.replace('bg-blue-600', 'bg-slate-900');
+                btnKitchen.classList.replace('hover:bg-blue-700', 'hover:bg-slate-800');
+            }
+        }
+
+        window.addToOrder = function(itemId) {
+            if (!currentAccountId) return showMessage("Por favor, abre una cuenta primero.");
+            
+            const account = getAccount(currentAccountId);
+            const product = menuItems.find(i => i.id === itemId);
+            
+            // Solo agrupa productos si no tienen notas ni extras especiales y pertenecen al mismo tiempo
+            const existingOrder = account.order.find(o => o.item.id === itemId && !o.notes && (!o.extras || o.extras.length === 0) && (o.course === 1 || !o.course));
+            if (existingOrder) {
+                existingOrder.qty += 1;
+            } else {
+                account.order.push({ 
+                    cartItemId: 'ci_' + Date.now() + Math.random(), 
+                    item: product, 
+                    qty: 1,
+                    notes: '',
+                    extras: [],
+                    course: 1
+                });
+            }
+            
+            // Si la orden ya estaba enviada y agregas algo, vuelve a estado "abierta" para re-enviar
+            if(account.status === 'ocupada') account.status = 'abierta';
+
+            renderSidebarAccounts();
+            renderOrder();
+        }
+
+        window.changeQty = function(cartItemId, delta) {
+            if (!currentAccountId) return;
+            const account = getAccount(currentAccountId);
+            const orderIndex = account.order.findIndex(o => o.cartItemId === cartItemId);
+            
+            if (orderIndex > -1) {
+                account.order[orderIndex].qty += delta;
+                if (account.order[orderIndex].qty <= 0) {
+                    account.order.splice(orderIndex, 1);
+                }
+                if(account.status === 'ocupada') account.status = 'abierta';
+            }
+            
+            renderSidebarAccounts();
+            renderOrder();
+        }
+
+        // --- LÓGICA DE OPCIONES DE PLATILLO (EXTRAS Y NOTAS) ---
+        window.openItemOptions = function(cartItemId) {
+            if (!currentAccountId) return;
+            const account = getAccount(currentAccountId);
+            const orderItem = account.order.find(o => o.cartItemId === cartItemId);
+            if (!orderItem) return;
+
+            currentEditingCartItemId = cartItemId;
+            document.getElementById('options-modal-title').textContent = orderItem.item.nombre;
+            document.getElementById('item-notes').value = orderItem.notes || '';
+            
+            // Clona el arreglo temporal para no alterar hasta que de click en "Guardar"
+            tempExtras = [...(orderItem.extras || [])];
+            tempCourse = orderItem.course || 1;
+            
+            renderExtrasList();
+            renderCourseSelector();
+
+            document.getElementById('item-options-modal').classList.remove('hidden');
+            document.getElementById('item-options-modal').classList.add('flex');
+        }
+
+        window.closeItemOptions = function() {
+            document.getElementById('item-options-modal').classList.add('hidden');
+            document.getElementById('item-options-modal').classList.remove('flex');
+            currentEditingCartItemId = null;
+        }
+
+        window.renderCourseSelector = function() {
+            const container = document.getElementById('course-selector');
+            container.innerHTML = '';
+            const options = [
+                {val: 1, label: '1er Tiempo'},
+                {val: 2, label: '2do Tiempo'},
+                {val: 3, label: '3er Tiempo'},
+                {val: 4, label: 'Al Centro'},
+                {val: 5, label: 'Postre'}
+            ];
+            options.forEach(opt => {
+                const isActive = tempCourse === opt.val;
+                const bgClass = isActive ? 'bg-amber-500 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200';
+                container.innerHTML += `<button onclick="setTempCourse(${opt.val})" class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${bgClass}">${opt.label}</button>`;
+            });
+        }
+
+        window.setTempCourse = function(val) {
+            tempCourse = val;
+            renderCourseSelector();
+        }
+
+        window.renderExtrasList = function() {
+            const container = document.getElementById('extras-list');
+            container.innerHTML = '';
+            mockExtras.forEach(ext => {
+                const isSelected = tempExtras.some(e => e.id === ext.id);
+                const bgClass = isSelected ? 'bg-amber-100 border-amber-400' : 'bg-white border-slate-200';
+                const icon = isSelected ? '✅' : '➕';
+                
+                container.innerHTML += `
+                    <button onclick="toggleExtra('${ext.id}')" class="w-full flex justify-between items-center p-3 rounded-xl border ${bgClass} transition-colors active:scale-95">
+                        <span class="font-bold text-slate-700 text-sm">${icon} ${ext.name}</span>
+                        <span class="font-bold text-amber-600 text-sm">+$${ext.price}</span>
+                    </button>
+                `;
+            });
+        }
+
+        window.toggleExtra = function(extId) {
+            const index = tempExtras.findIndex(e => e.id === extId);
+            if (index > -1) {
+                tempExtras.splice(index, 1);
+            } else {
+                const ext = mockExtras.find(e => e.id === extId);
+                if (ext) tempExtras.push(ext);
+            }
+            renderExtrasList();
+        }
+
+        window.addQuickNote = function(note) {
+            const textarea = document.getElementById('item-notes');
+            textarea.value = textarea.value ? textarea.value + ', ' + note : note;
+        }
+
+        window.saveItemOptions = function() {
+            if (!currentAccountId || !currentEditingCartItemId) return;
+            const account = getAccount(currentAccountId);
+            const orderItem = account.order.find(o => o.cartItemId === currentEditingCartItemId);
+            
+            if (orderItem) {
+                orderItem.notes = document.getElementById('item-notes').value.trim();
+                orderItem.extras = [...tempExtras];
+                orderItem.course = tempCourse;
+                
+                if(account.status === 'ocupada') account.status = 'abierta'; // Hay que re-enviar la comanda si hubo un cambio
+            }
+            closeItemOptions();
+            renderSidebarAccounts();
+            renderOrder();
+        }
+
+        window.sendToKitchen = function() {
+            if (!currentAccountId) return;
+            const account = getAccount(currentAccountId);
+            account.status = 'ocupada'; 
+            
+            const btn = document.getElementById('btn-send-kitchen');
+            btn.innerHTML = '✅ ¡IMPRIMIENDO...!';
+            btn.classList.replace('bg-slate-900', 'bg-emerald-500');
+            btn.classList.replace('bg-blue-600', 'bg-emerald-500');
+            
+            setTimeout(() => {
+                showMessage(`Comanda enviada a cocina (${account.name})`);
+                renderSidebarAccounts();
+                renderOrder();
+            }, 800);
+        }
+
+        // --- COBRO ---
+        window.checkoutTable = function() {
+            if (!currentAccountId) return;
+            const account = getAccount(currentAccountId);
+            document.getElementById('checkout-modal-text').textContent = `¿Deseas procesar el pago y cerrar: ${account.name}?`;
+            document.getElementById('checkout-modal').classList.remove('hidden');
+            document.getElementById('checkout-modal').classList.add('flex');
+        }
+
+        window.closeCheckoutModal = function() {
+            document.getElementById('checkout-modal').classList.add('hidden');
+            document.getElementById('checkout-modal').classList.remove('flex');
+        }
+
+        window.confirmCheckout = function() {
+            if (!currentAccountId) return;
+            const account = getAccount(currentAccountId);
+            
+            if (account.type === 'local') {
+                // Reiniciar mesa física
+                account.status = 'libre';
+                account.pax = null;
+                account.waiter = null;
+                account.order = [];
+            } else {
+                // Eliminar orden especial del array
+                specialOrders = specialOrders.filter(o => o.id !== currentAccountId);
+            }
+            
+            closeCheckoutModal();
+            showMessage('✅ Pago procesado exitosamente.');
+            
+            // Volver al mapa de mesas
+            backToTables();
+        }
+
+        // --- LÓGICA DE SWIPE (DESLIZAR PARA ELIMINAR) ---
+        let swipeStartX = 0;
+        let isSwiping = false;
+
+        window.handleSwipeStart = function(e, el) {
+            swipeStartX = e.type.includes('mouse') ? e.pageX : e.touches[0].clientX;
+            isSwiping = false;
+            el.style.transition = 'none'; // Desactivar animación durante el arrastre
+        };
+
+        window.handleSwipeMove = function(e, el) {
+            if (!swipeStartX) return;
+            let currentX = e.type.includes('mouse') ? e.pageX : e.touches[0].clientX;
+            let diff = currentX - swipeStartX;
+            
+            if (Math.abs(diff) > 10) isSwiping = true;
+
+            // Solo permitir deslizar hacia la izquierda (hasta -80px)
+            if (diff < 0) {
+                el.style.transform = `translateX(${Math.max(diff, -80)}px)`;
+            }
+        };
+
+        window.handleSwipeEnd = function(e, el) {
+            if (!swipeStartX) return;
+            let currentX = e.type.includes('mouse') ? e.pageX : e.changedTouches[0].clientX;
+            let diff = currentX - swipeStartX;
+            swipeStartX = 0;
+            
+            el.style.transition = 'transform 0.2s ease-out';
+            if (diff < -40) {
+                el.style.transform = 'translateX(-80px)'; // Mantener abierto
+            } else {
+                el.style.transform = 'translateX(0px)'; // Regresar a su lugar
+                
+                // Si el toque fue rápido y no se deslizó, interpretarlo como un clic para abrir opciones
+                if (!isSwiping && e.target.closest('.item-clickable')) {
+                    openItemOptions(el.dataset.id);
+                }
+            }
+            setTimeout(() => isSwiping = false, 50);
+        };
+
+        window.removeFromOrder = function(cartItemId) {
+            if (!currentAccountId) return;
+            const account = getAccount(currentAccountId);
+            account.order = account.order.filter(o => o.cartItemId !== cartItemId);
+            
+            if(account.status === 'ocupada') account.status = 'abierta'; // Re-enviar a cocina
+            renderSidebarAccounts();
+            renderOrder();
+            showMessage("Platillo eliminado del pedido.");
+        }
+
+        // --- LÓGICA DEL CHATBOT AI ---
+        let isChatOpen = false;
+
+        window.toggleAIChat = function() {
+            isChatOpen = !isChatOpen;
+            const panel = document.getElementById('ai-chat-panel');
+            if (isChatOpen) {
+                panel.classList.remove('hidden');
+                panel.classList.add('flex');
+            } else {
+                panel.classList.add('hidden');
+                panel.classList.remove('flex');
+            }
+        };
+
+        function addChatMessage(text, isUser = false) {
+            const container = document.getElementById('ai-chat-messages');
+            const align = isUser ? 'justify-end' : 'justify-start';
+            const bg = isUser ? 'bg-slate-900 text-white rounded-tr-sm shadow-sm' : 'bg-purple-100 text-purple-900 rounded-tl-sm shadow-sm';
+            
+            container.innerHTML += `
+                <div class="flex w-full ${align}">
+                    <div class="${bg} px-4 py-3 rounded-2xl text-sm font-medium max-w-[90%]">
+                        ${text}
+                    </div>
+                </div>
+            `;
+            container.scrollTop = container.scrollHeight; // Auto-scroll
+        }
+
+        window.sendChatMessage = async function() {
+            const input = document.getElementById('ai-chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            addChatMessage(text, true);
+            input.value = '';
+
+            addChatMessage("Procesando tu solicitud... ⏳");
+            await processAIOrder(text);
+        };
+
+        const apiKey = ""; 
+
+        async function processAIOrder(query) {
+            // Construimos el contexto en tiempo real para la IA (Usando Mock Data)
+            const menuContext = menuItems.map(m => `ID: ${m.id} | ${m.nombre} ($${m.precio})`).join('\n');
+            const extrasContext = mockExtras.map(e => `${e.name} (+$${e.price})`).join(', ');
+            
+            const activeTables = tables.filter(t => t.status !== 'libre').map(t => `${t.name}: Atendida por ${t.waiter}, ${t.pax} personas.`).join('\n');
+            const activeSpecials = specialOrders.map(o => `${o.name}: Creada por ${o.waiter}`).join('\n');
+            const allActiveContext = [activeTables, activeSpecials].filter(Boolean).join('\n') || 'No hay cuentas ni mesas activas en este momento.';
+            
+            const currentAccName = currentAccountId ? getAccount(currentAccountId).name : 'Ninguna (El usuario debe seleccionar una para agregar platillos)';
+
+            const systemPrompt = `Eres el asistente virtual con IA del Punto de Venta (POS) CostMaster Pro. Tu tarea es responder preguntas operativas del mesero y capturar pedidos.
+            
+CONTEXTO ACTUAL DEL SISTEMA:
+Menú y Precios:
+${menuContext}
+
+Extras disponibles: ${extrasContext}
+
+Cuentas y Mesas Activas en el Salón:
+${allActiveContext}
+
+Mesa seleccionada actualmente en la pantalla: ${currentAccName}
+
+REGLAS ESTRICTAS DE RESPUESTA (Debes devolver SOLO un JSON estructurado):
+1. 'answer': Usa este campo de texto para responder la duda del usuario basándote en el contexto. Sé amable, conversacional y breve. Si el usuario te está dictando una orden, confirma aquí brevemente (ej. "Enseguida lo agrego").
+2. 'orderItems': Si el usuario está pidiendo que agregues comida o bebida a la cuenta, extrae los platillos en este array. Si solo está haciendo una pregunta, devuelve un array vacío [].
+3. Cada objeto en 'orderItems' debe tener:
+   - 'id' (string, el ID exacto del platillo según el menú, ej. "p1").
+   - 'qty' (number, la cantidad).
+   - 'notes' (string, cualquier comentario extra como "sin cebolla" o extras solicitados).`;
+
+            const payload = {
+                contents: [{ parts: [{ text: query }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                generationConfig: { 
+                    responseMimeType: "application/json", 
+                    responseSchema: { 
+                        type: "OBJECT", 
+                        properties: { 
+                            answer: { type: "STRING" },
+                            orderItems: {
+                                type: "ARRAY",
+                                items: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        id: {type: "STRING"}, 
+                                        qty: {type: "NUMBER"}, 
+                                        notes: {type: "STRING"} 
+                                    },
+                                    required: ["id", "qty"]
+                                }
+                            }
+                        },
+                        required: ["answer", "orderItems"]
+                    } 
+                }
+            };
+
+            let retries = 0;
+            const maxRetries = 5;
+            const delays = [1000, 2000, 4000, 8000, 16000];
+            let resultJson = null;
+
+            // Retries con Backoff Exponencial
+            while (retries < maxRetries) {
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if (!response.ok) throw new Error('API Error');
+                    
+                    const data = await response.json();
+                    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    resultJson = JSON.parse(text);
+                    break;
+                } catch (error) {
+                    retries++;
+                    if (retries >= maxRetries) {
+                        addChatMessage("❌ Me falló la conexión con el cerebro central. ¿Me lo repites?");
+                        return;
+                    }
+                    await new Promise(r => setTimeout(r, delays[retries - 1]));
+                }
+            }
+
+            if (!resultJson) return;
+
+            // 1. Mostrar la respuesta conversacional de la IA
+            if (resultJson.answer) {
+                addChatMessage(resultJson.answer);
+            }
+
+            // 2. Procesar los platillos si el usuario dictó una orden
+            if (resultJson.orderItems && resultJson.orderItems.length > 0) {
+                if (!currentAccountId) {
+                    addChatMessage("⚠️ Detecté que quieres ordenar platillos, pero no tienes ninguna mesa seleccionada en pantalla. Selecciona una en el mapa para que pueda agregarlos.");
+                    return;
+                }
+
+                let addedNames = [];
+                const account = getAccount(currentAccountId);
+
+                resultJson.orderItems.forEach(item => {
+                    const product = menuItems.find(m => m.id === item.id);
+                    if (product) {
+                        account.order.push({
+                            cartItemId: 'ci_ai_' + Date.now() + Math.random(),
+                            item: product,
+                            qty: item.qty || 1,
+                            notes: item.notes || '',
+                            extras: [],
+                            course: 1
+                        });
+                        addedNames.push(`<b>${item.qty}x</b> ${product.nombre}`);
+                    }
+                });
+
+                if (addedNames.length > 0) {
+                    addChatMessage(`✅ ¡Listo! Agregado a ${account.name}:<br><br>${addedNames.join('<br>')}`);
+                    if (account.status === 'ocupada') account.status = 'abierta'; // Reset para re-enviar a cocina
+                    renderSidebarAccounts();
+                    renderOrder();
+                } else {
+                    addChatMessage("Mencionaste cosas que no tengo en el menú actual. Revisa el catálogo e intenta de nuevo.");
+                }
+            }
+        }
+
+        // --- LÓGICA DE DICTADO POR VOZ ---
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition;
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'es-MX';
+            recognition.continuous = false;
+            recognition.interimResults = false;
+
+            recognition.onresult = function(event) {
+                const transcript = event.results[0][0].transcript;
+                document.getElementById('ai-chat-input').value = transcript;
+                const micBtn = document.getElementById('btn-mic');
+                micBtn.classList.remove('bg-red-500', 'text-white', 'animate-pulse');
+                sendChatMessage(); // Envía automáticamente al terminar de hablar
+            };
+
+            recognition.onerror = function() {
+                const micBtn = document.getElementById('btn-mic');
+                micBtn.classList.remove('bg-red-500', 'text-white', 'animate-pulse');
+                addChatMessage("❌ Tuve un problema al escucharte. Intenta de nuevo.");
+            };
+            
+            recognition.onend = function() {
+                const micBtn = document.getElementById('btn-mic');
+                micBtn.classList.remove('bg-red-500', 'text-white', 'animate-pulse');
+            };
+        }
+
+        window.startVoiceRecognition = function() {
+            if (!recognition) {
+                addChatMessage("⚠️ Tu navegador no soporta el reconocimiento de voz. Usa Chrome o Safari.");
+                return;
+            }
+            const micBtn = document.getElementById('btn-mic');
+            micBtn.classList.add('bg-red-500', 'text-white', 'animate-pulse');
+            recognition.start();
+        };
+
+        // --- INICIALIZACIÓN ---
+        window.onload = () => {
+            renderInitialTables();
+            renderCategoryFilters();
+            renderMenu();
+        };
+    </script>
+</body>
+</html>

@@ -21,6 +21,7 @@ import DescuentosSection from './components/descuentos/DescuentosSection'
 import FinanzasSection from './components/finanzas/FinanzasSection'
 import PisoCocinaSection from './components/piso/PisoCocinaSection'
 import RecursosHumanosSection from './components/rh/RecursosHumanosSection'
+import AlmacenSection from './components/almacen/AlmacenSection'
 import ConfirmDeleteModal from './components/common/ConfirmDeleteModal'
 import { useApp } from './context/AppContext'
 
@@ -65,6 +66,7 @@ export default function App() {
           <Route path="/finanzas" element={<FinanzasSection />} />
           <Route path="/piso" element={<PisoCocinaSection />} />
           <Route path="/rh" element={<RecursosHumanosSection />} />
+          <Route path="/almacen" element={<AlmacenSection />} />
           <Route path="/chatbot" element={<ChatbotSection />} />
         </Routes>
       </main>
