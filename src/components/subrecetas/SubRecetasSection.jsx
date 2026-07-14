@@ -3,12 +3,13 @@ import { useApp } from '../../context/AppContext'
 import { UNIDADES, formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, Search } from 'lucide-react'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Search, Copy } from 'lucide-react'
 
 export default function SubRecetasSection() {
   const {
     subRecetas,
     insumos,
+    areas,
     addSubReceta,
     updateSubReceta,
     deleteItem,
@@ -57,7 +58,7 @@ export default function SubRecetasSection() {
     setNombre('')
     setRendimiento(1000)
     setUnidad('gr')
-    setArea('Cocina')
+    setArea(areas[0]?.nombre || 'Cocina')
     setProcedimiento('')
     setItems([])
     setShowForm(true)
@@ -143,6 +144,15 @@ export default function SubRecetasSection() {
 
     setShowForm(false)
     setEditingId(null)
+  }
+
+  function handleDuplicate(sub) {
+    const duplicated = {
+      ...sub,
+      id: undefined,
+      nombre: `${sub.nombre} (Copia)`
+    }
+    addSubReceta(duplicated)
   }
 
   function confirmDeleteSub(sub) {
@@ -242,14 +252,10 @@ export default function SubRecetasSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-3xl font-bold">Sub-Recetas / Mezclas</h2>
-          <p className="text-slate-500">Preparaciones base (salsas, masas) que componen sus platos finales.</p>
-        </div>
+      <div className="flex justify-end">
         <button
           onClick={handleNew}
-          className="bg-amber-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-amber-600 transition-all shadow-lg flex items-center gap-2"
+          className="bg-amber-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-amber-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
         >
           <span>+</span> NUEVA SUB-RECETA
         </button>
@@ -318,11 +324,9 @@ export default function SubRecetasSection() {
                       disabled={viewOnly}
                       className="w-full text-lg font-bold py-1 border-b-2 border-slate-200 bg-transparent focus:border-amber-500 outline-none disabled:text-slate-500"
                     >
-                      <option value="kg">kg</option>
-                      <option value="gr">gr</option>
-                      <option value="lt">lt</option>
-                      <option value="ml">ml</option>
-                      <option value="oz">oz</option>
+                      {UNIDADES.map(u => (
+                        <option key={u} value={u}>{u}</option>
+                      ))}
                     </select>
                   </div>
                   <div className="w-full md:w-32">
@@ -333,8 +337,15 @@ export default function SubRecetasSection() {
                       disabled={viewOnly}
                       className="w-full text-lg font-bold py-1 border-b-2 border-slate-200 bg-transparent focus:border-amber-500 outline-none disabled:text-slate-500"
                     >
-                      <option value="Cocina">Cocina</option>
-                      <option value="Barra">Barra</option>
+                      {areas.map(a => (
+                        <option key={a.id} value={a.nombre}>{a.nombre}</option>
+                      ))}
+                      {areas.length === 0 && (
+                        <>
+                          <option value="Cocina">Cocina</option>
+                          <option value="Barra">Barra</option>
+                        </>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -544,6 +555,13 @@ export default function SubRecetasSection() {
                         className="bg-amber-50 text-amber-700 hover:bg-amber-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                       >
                         VER / EDITAR
+                      </button>
+                      <button
+                        onClick={() => handleDuplicate(sub)}
+                        className="text-slate-400 hover:text-blue-600 transition-colors ml-2 cursor-pointer inline-flex items-center"
+                        title="Duplicar Receta"
+                      >
+                        <Copy className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => confirmDeleteSub(sub)}

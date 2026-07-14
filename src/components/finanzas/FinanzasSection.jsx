@@ -34,8 +34,9 @@ const FOOD_COST_CRITICO = 35
 export default function FinanzasSection() {
   const {
     ventasLog, productos, compras, gastos, mermas, descuentosAplicados, descuentos,
-    perfilNegocio, insumos, presentaciones, configFinanzas, setConfigFinanzas, showMessage,
-    fetchVentasLog, fetchCompras, fetchGastos, fetchMermas, fetchDescuentosAplicados,
+    perfilNegocio, insumos, presentaciones, configFinanzas, setConfigFinanzas, showMessage, nominas,
+    areas,
+    fetchVentasLog, fetchCompras, fetchGastos, fetchMermas, fetchDescuentosAplicados, fetchNominas,
   } = useApp()
 
   // Load on-demand data on mount
@@ -45,7 +46,8 @@ export default function FinanzasSection() {
     fetchGastos()
     fetchMermas()
     fetchDescuentosAplicados()
-  }, [fetchVentasLog, fetchCompras, fetchGastos, fetchMermas, fetchDescuentosAplicados])
+    fetchNominas()
+  }, [fetchVentasLog, fetchCompras, fetchGastos, fetchMermas, fetchDescuentosAplicados, fetchNominas])
 
   const [tab, setTab] = useState('foodcost')
   const [dateFilter, setDateFilter] = useState(null)
@@ -80,6 +82,33 @@ export default function FinanzasSection() {
     return filterByDate(descuentosAplicados, dateFilter, 'fecha')
   }, [descuentosAplicados, dateFilter])
 
+  const nominasFiltradas = useMemo(() => {
+    return filterByDate(nominas, dateFilter, 'fecha')
+  }, [nominas, dateFilter])
+
+  const areaEgresos = useMemo(() => {
+    const areaMap = {}
+    areas.forEach(a => {
+      areaMap[a.nombre] = { compras: 0, gastos: 0, total: 0 }
+    })
+
+    comprasFiltradas.forEach(c => {
+      const aName = c.area || 'Cocina'
+      if (!areaMap[aName]) areaMap[aName] = { compras: 0, gastos: 0, total: 0 }
+      areaMap[aName].compras += c.total || 0
+      areaMap[aName].total += c.total || 0
+    })
+
+    gastosFiltrados.forEach(g => {
+      const aName = g.area || 'Cocina'
+      if (!areaMap[aName]) areaMap[aName] = { compras: 0, gastos: 0, total: 0 }
+      areaMap[aName].gastos += g.total || g.monto || 0
+      areaMap[aName].total += g.total || g.monto || 0
+    })
+
+    return areaMap
+  }, [areas, comprasFiltradas, gastosFiltrados])
+
   // ============ FINANCIAL CALCULATIONS ============
   const finanzas = useMemo(() => {
     // INGRESOS
@@ -98,7 +127,24 @@ export default function FinanzasSection() {
     // GASTOS OPERATIVOS
     const gastosFijos = gastosFiltrados.filter(g => g.tipo === 'Fijo').reduce((s, g) => s + (g.monto || 0), 0)
     const gastosVariables = gastosFiltrados.filter(g => g.tipo !== 'Fijo').reduce((s, g) => s + (g.monto || 0), 0)
-    const totalGastos = gastosFijos + gastosVariables
+    
+    // BANK CARD COMMISSIONS
+    const totalTarjetaVentas = ventasFiltradas.reduce((s, v) => {
+      let cardPay = 0
+      if (v.pagoTarjeta !== undefined && v.pagoTarjeta !== null) {
+        cardPay = parseFloat(v.pagoTarjeta) || 0
+      } else if (v.metodoPago === 'tarjeta') {
+        cardPay = parseFloat(v.total) || 0
+      }
+      return s + cardPay
+    }, 0)
+    const comisionPct = parseFloat(perfilNegocio.comisionBancaria || 0) / 100
+    const totalComisionesBancarias = totalTarjetaVentas * comisionPct
+
+    // EMPLOYER TAXES LFT
+    const totalPatronal = nominasFiltradas.reduce((s, n) => s + (n.costoPatronalTotal || 0), 0)
+
+    const totalGastos = gastosFijos + gastosVariables + totalComisionesBancarias + totalPatronal
 
     // FOOD COST
     const foodCostTeorico = ventasNetas > 0 ? (costoVentasTeorico / ventasNetas) * 100 : 0
@@ -132,8 +178,9 @@ export default function FinanzasSection() {
       puntoEquilibrioUnidades, puntoEquilibrioPesos, ticketPromedio,
       costoVariableUnitarioPromedio, margenContribucion,
       unidadesVendidas, avancePE,
+      totalComisionesBancarias, totalPatronal
     }
-  }, [ventasFiltradas, comprasFiltradas, gastosFiltrados, mermasFiltradas, descuentosFiltrados])
+  }, [ventasFiltradas, comprasFiltradas, gastosFiltrados, mermasFiltradas, descuentosFiltrados, nominasFiltradas, perfilNegocio])
 
   // ============ FOOD COST POR PRODUCTO ============
   const foodCostPorProducto = useMemo(() => {
@@ -284,14 +331,7 @@ export default function FinanzasSection() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <DollarSign className="w-7 h-7 text-emerald-600" />
-            Finanzas & Food Cost
-          </h2>
-          <p className="text-slate-500 text-sm mt-1">Análisis financiero integral del negocio</p>
-        </div>
+      <div className="flex justify-end gap-4">
         <DateFilter value={dateFilter} onChange={setDateFilter} />
       </div>
 
@@ -583,6 +623,16 @@ export default function FinanzasSection() {
                   <td className="px-6 py-2.5 text-right text-slate-700 font-medium">{formatCurrency(finanzas.gastosVariables)}</td>
                   <td className="px-6 py-2.5 text-right text-slate-500">{finanzas.ventasNetas > 0 ? (finanzas.gastosVariables / finanzas.ventasNetas * 100).toFixed(1) : '0.0'}%</td>
                 </tr>
+                <tr className="border-t border-slate-100">
+                  <td className="px-6 py-2.5 pl-10 text-slate-600 font-sans font-medium text-amber-700">Comisiones Bancarias (Tarjetas)</td>
+                  <td className="px-6 py-2.5 text-right text-amber-700 font-semibold">{formatCurrency(finanzas.totalComisionesBancarias)}</td>
+                  <td className="px-6 py-2.5 text-right text-amber-600">{finanzas.ventasNetas > 0 ? (finanzas.totalComisionesBancarias / finanzas.ventasNetas * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="border-t border-slate-100">
+                  <td className="px-6 py-2.5 pl-10 text-slate-600 font-sans font-medium text-rose-700">Costo Laboral Patronal (IMSS/ISN)</td>
+                  <td className="px-6 py-2.5 text-right text-rose-700 font-semibold">{formatCurrency(finanzas.totalPatronal)}</td>
+                  <td className="px-6 py-2.5 text-right text-rose-600">{finanzas.ventasNetas > 0 ? (finanzas.totalPatronal / finanzas.ventasNetas * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
                 <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold">
                   <td className="px-6 py-3 text-slate-700">= Total Gastos</td>
                   <td className="px-6 py-3 text-right text-slate-700">{formatCurrency(finanzas.totalGastos)}</td>
@@ -667,6 +717,38 @@ export default function FinanzasSection() {
               ) : (
                 <p className="text-slate-400 text-sm text-center py-8">Sin datos históricos</p>
               )}
+            </div>
+          </div>
+
+          {/* Desglose de Egresos por Área */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm mt-6">
+            <h4 className="text-sm font-bold text-slate-700 mb-4">Egresos por Área Operativa</h4>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-500 text-xs uppercase border-b border-slate-200">
+                    <th className="px-6 py-3 text-left font-semibold">Área</th>
+                    <th className="px-6 py-3 text-right font-semibold">Compras</th>
+                    <th className="px-6 py-3 text-right font-semibold">Gastos Operativos</th>
+                    <th className="px-6 py-3 text-right font-semibold">Total Egresos</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {Object.keys(areaEgresos).map(aName => (
+                    <tr key={aName} className="hover:bg-slate-50/50">
+                      <td className="px-6 py-3 font-semibold">{aName}</td>
+                      <td className="px-6 py-3 text-right text-slate-500">${formatCurrency(areaEgresos[aName].compras)}</td>
+                      <td className="px-6 py-3 text-right text-slate-500">${formatCurrency(areaEgresos[aName].gastos)}</td>
+                      <td className="px-6 py-3 text-right font-bold text-slate-900">${formatCurrency(areaEgresos[aName].total)}</td>
+                    </tr>
+                  ))}
+                  {Object.keys(areaEgresos).length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-6 py-4 text-center text-slate-400 italic">No hay áreas registradas.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

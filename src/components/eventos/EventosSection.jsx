@@ -13,6 +13,8 @@ export default function EventosSection() {
     servicios,
     insumos,
     subRecetas,
+    clientes,
+    addCliente,
     perfilNegocio,
     addVenta,
     addEvento,
@@ -34,10 +36,14 @@ export default function EventosSection() {
   const [tipo, setTipo] = useState('')
   const [pax, setPax] = useState('')
   const [cliente, setCliente] = useState('')
+  const [clienteId, setClienteId] = useState('')
+  const [montoPagado, setMontoPagado] = useState('')
+  const [showClienteDropdown, setShowClienteDropdown] = useState(false)
   const [tel, setTel] = useState('')
   const [email, setEmail] = useState('')
   const [direccion, setDireccion] = useState('')
   const [estadoPago, setEstadoPago] = useState('Pendiente')
+  const [metodoPago, setMetodoPago] = useState('efectivo')
   const [servicioPct, setServicioPct] = useState(0)
   const [impuestoPct, setImpuestoPct] = useState(0)
   const [descuentoPct, setDescuentoPct] = useState(0)
@@ -89,10 +95,13 @@ export default function EventosSection() {
     setTipo('')
     setPax('')
     setCliente('')
+    setClienteId('')
+    setMontoPagado('')
     setTel('')
     setEmail('')
     setDireccion('')
     setEstadoPago('Pendiente')
+    setMetodoPago('efectivo')
     setServicioPct(0)
     setImpuestoPct(0)
     setDescuentoPct(0)
@@ -111,10 +120,13 @@ export default function EventosSection() {
     setTipo(ev.tipo || '')
     setPax(ev.pax || '')
     setCliente(ev.cliente || '')
+    setClienteId(ev.clienteId || '')
+    setMontoPagado(ev.montoPagado !== undefined ? ev.montoPagado.toString() : '')
     setTel(ev.tel || '')
     setEmail(ev.email || '')
     setDireccion(ev.direccion || '')
     setEstadoPago(ev.estadoPago || 'Pendiente')
+    setMetodoPago(ev.metodoPago || 'efectivo')
     setServicioPct(ev.servicio || 0)
     setImpuestoPct(ev.impuesto || 0)
     setDescuentoPct(ev.descuento || 0)
@@ -162,7 +174,7 @@ export default function EventosSection() {
     } else {
       setItems(prev => [
         ...prev,
-        { prodId: selectedItemId, qty, itemType: selectedItemType, id: 'evit_' + Date.now() }
+        { prodId: selectedItemId, qty, itemType: selectedItemType, descuento: 0, id: 'evit_' + Date.now() }
       ])
     }
 
@@ -179,6 +191,13 @@ export default function EventosSection() {
     const qty = parseFloat(val) || 0
     setItems(prev => prev.map(item =>
       item.id === itemId ? { ...item, qty } : item
+    ))
+  }
+
+  function handleItemDiscountChange(itemId, val) {
+    const descuento = Math.min(100, Math.max(0, parseFloat(val) || 0))
+    setItems(prev => prev.map(item =>
+      item.id === itemId ? { ...item, descuento } : item
     ))
   }
 
@@ -205,10 +224,13 @@ export default function EventosSection() {
       tipo,
       pax: parseInt(pax) || '',
       cliente,
+      clienteId,
       tel,
       email,
       direccion,
       estadoPago,
+      metodoPago,
+      montoPagado: estadoPago === 'Anticipo' ? (parseFloat(montoPagado) || 0) : (estadoPago === 'Pagado 100%' ? totals.totalGeneral : 0),
       servicio: servicioPct,
       impuesto: impuestoPct,
       descuento: descuentoPct,
@@ -232,15 +254,21 @@ export default function EventosSection() {
       if (item.itemType !== 'prod') return
       const prod = productos.find(p => p.id === item.prodId)
       if (prod) {
+        const itemDesc = item.descuento || 0
+        const itemSubtotalOriginal = prod.precio * item.qty
+        const itemSubtotalConDesc = itemSubtotalOriginal * (1 - itemDesc / 100)
         addVenta({
           fecha,
           prodId: item.prodId,
           prodNombre: prod.nombre,
           cantidad: item.qty,
-          precioUnitario: prod.precio,
+          precioUnitario: prod.precio * (1 - itemDesc / 100),
           costoUnitario: prod.costoReceta || 0,
           iva: prod.iva || 0,
-          total: prod.precio * item.qty
+          total: itemSubtotalConDesc,
+          metodoPago: metodoPago,
+          pagoTarjeta: metodoPago === 'tarjeta' ? itemSubtotalConDesc : 0,
+          pagoEfectivo: metodoPago === 'efectivo' ? itemSubtotalConDesc : 0
         })
       }
     })
@@ -257,10 +285,13 @@ export default function EventosSection() {
       tipo,
       pax: parseInt(pax) || '',
       cliente,
+      clienteId,
       tel,
       email,
       direccion,
       estadoPago,
+      metodoPago,
+      montoPagado: estadoPago === 'Anticipo' ? (parseFloat(montoPagado) || 0) : (estadoPago === 'Pagado 100%' ? totals.totalGeneral : 0),
       servicio: servicioPct,
       impuesto: impuestoPct,
       descuento: descuentoPct,
@@ -437,13 +468,16 @@ export default function EventosSection() {
                       // Total Final of the event
                       let evSubtotal = 0
                       ;(ev.items || []).forEach(item => {
+                        let price = 0
                         if (item.itemType === 'serv') {
                           const s = servicios.find(x => x.id === item.prodId)
-                          if (s) evSubtotal += (s.precio || 0) * item.qty
+                          if (s) price = s.precio || 0
                         } else {
                           const p = productos.find(x => x.id === item.prodId)
-                          if (p) evSubtotal += (p.precio || 0) * item.qty
+                          if (p) price = p.precio || 0
                         }
+                        const itemDesc = item.descuento || 0
+                        evSubtotal += (price * item.qty) * (1 - itemDesc / 100)
                       })
 
                       const evDesc = evSubtotal * ((ev.descuento || 0) / 100)
@@ -475,9 +509,14 @@ export default function EventosSection() {
                               <span className={`inline-block w-2.5 h-2.5 rounded-full ${statusDotColor}`}></span>
                               <span className="text-slate-800 text-sm font-bold">{ev.nombre}</span>
                             </div>
-                            <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${badgeClass} mt-1.5 inline-block`}>
-                              {ev.estadoPago || 'Pendiente'}
-                            </span>
+                            <div className="flex flex-wrap gap-1 mt-1.5">
+                              <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${badgeClass} inline-block`}>
+                                {ev.estadoPago || 'Pendiente'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-slate-100 text-slate-600 inline-block">
+                                {ev.metodoPago === 'efectivo' ? '💵 Efectivo' : ev.metodoPago === 'tarjeta' ? '💳 Tarjeta' : '🔄 Transferencia'}
+                              </span>
+                            </div>
                           </td>
                           <td className="px-6 py-4 text-slate-500 font-bold">
                             {ev.fecha ? formatDateES(ev.fecha) : '-'}
@@ -529,7 +568,7 @@ export default function EventosSection() {
                 {viewOnly && (
                   <>
                      <button
-                      onClick={() => printCotizacion(currentEventoId ? eventos.find(e => e.id === currentEventoId) : null, productos, servicios, perfilNegocio)}
+                      onClick={() => printCotizacion(editingId ? eventos.find(e => e.id === editingId) : null, productos, servicios, perfilNegocio)}
                       className="text-xs bg-slate-900 text-white px-4 py-2 rounded-xl font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" /> PREVIEW COTIZACION OFICIAL
@@ -625,16 +664,71 @@ export default function EventosSection() {
                         className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
                       />
                     </div>
-                    <div>
+                    <div className="relative">
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Cliente</label>
                       <input
                         type="text"
                         value={cliente}
-                        onChange={e => setCliente(e.target.value)}
+                        onChange={e => {
+                          setCliente(e.target.value)
+                          setClienteId('')
+                          setShowClienteDropdown(true)
+                        }}
+                        onFocus={() => setShowClienteDropdown(true)}
+                        onBlur={() => setTimeout(() => setShowClienteDropdown(false), 200)}
                         disabled={viewOnly}
                         placeholder="Nombre completo"
                         className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
                       />
+                      {showClienteDropdown && !viewOnly && (
+                        <div className="absolute z-30 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
+                          {clientes.filter(c => c.nombre.toLowerCase().includes(cliente.toLowerCase())).length === 0 ? (
+                            <div className="px-4 py-3 text-xs text-slate-500 italic flex justify-between items-center">
+                              <span>No registrado</span>
+                              {cliente.trim() && (
+                                <button
+                                  type="button"
+                                  onMouseDown={async () => {
+                                    const newCli = await addCliente({
+                                      nombre: cliente,
+                                      telefono: tel,
+                                      correo: email,
+                                      direccion: direccion,
+                                      rfc: ''
+                                    })
+                                    if (newCli) {
+                                      setClienteId(newCli.id)
+                                    }
+                                  }}
+                                  className="text-[10px] bg-amber-500 text-white font-bold px-2 py-1 rounded hover:bg-amber-600 cursor-pointer"
+                                >
+                                  REGISTRAR
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            clientes
+                              .filter(c => c.nombre.toLowerCase().includes(cliente.toLowerCase()))
+                              .map(c => (
+                                <div
+                                  key={c.id}
+                                  onMouseDown={() => {
+                                    setCliente(c.nombre)
+                                    setClienteId(c.id)
+                                    setTel(c.telefono || '')
+                                    setEmail(c.correo || '')
+                                    setDireccion(c.direccion || '')
+                                    setShowClienteDropdown(false)
+                                  }}
+                                  className="px-4 py-2.5 hover:bg-amber-50 cursor-pointer text-xs font-semibold text-slate-700 border-b border-slate-50 flex justify-between"
+                                >
+                                  <span>{c.nombre}</span>
+                                  {c.rfc && <span className="text-[10px] text-slate-400 font-normal">{c.rfc}</span>}
+                                </div>
+                              ))
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div>
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Teléfono</label>
@@ -661,7 +755,7 @@ export default function EventosSection() {
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
-                    <div className="md:col-span-3">
+                    <div className="md:col-span-2">
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Lugar / Dirección</label>
                       <input
                         type="text"
@@ -676,7 +770,15 @@ export default function EventosSection() {
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Estatus Pago</label>
                       <select
                         value={estadoPago}
-                        onChange={e => setEstadoPago(e.target.value)}
+                        onChange={e => {
+                          const val = e.target.value
+                          setEstadoPago(val)
+                          if (val === 'Pagado 100%') {
+                            setMontoPagado(totals.totalGeneral.toFixed(2))
+                          } else if (val === 'Pendiente') {
+                            setMontoPagado('0')
+                          }
+                        }}
                         disabled={viewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
                       >
@@ -685,6 +787,33 @@ export default function EventosSection() {
                         <option value="Pagado 100%">Pagado 100% (Liquidado)</option>
                       </select>
                     </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Método de Pago</label>
+                      <select
+                        value={metodoPago}
+                        onChange={e => setMetodoPago(e.target.value)}
+                        disabled={viewOnly}
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none font-bold text-slate-700"
+                      >
+                        <option value="efectivo">💵 Efectivo</option>
+                        <option value="tarjeta">💳 Tarjeta</option>
+                        <option value="transferencia">🔄 Transferencia Bancaria</option>
+                      </select>
+                    </div>
+                    {estadoPago === 'Anticipo' && (
+                      <div className="animate-in">
+                        <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Monto Cobrado (Anticipo)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={montoPagado}
+                          onChange={e => setMontoPagado(e.target.value)}
+                          disabled={viewOnly}
+                          placeholder="Monto abonado"
+                          className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none font-bold text-amber-600"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -771,6 +900,7 @@ export default function EventosSection() {
                           <th className="px-8 py-4">Ítem Comercial</th>
                           <th className="px-8 py-4 text-center w-36">Cuota Multiplicador</th>
                           <th className="px-8 py-4 text-right">Precio Base Cata.</th>
+                          <th className="px-8 py-4 text-center w-28">Descuento %</th>
                           <th className="px-8 py-4 text-right">Neto Carga</th>
                           {!viewOnly && <th className="px-8 py-4 text-right">Remover</th>}
                         </tr>
@@ -778,7 +908,7 @@ export default function EventosSection() {
                       <tbody className="divide-y divide-slate-100">
                         {items.length === 0 ? (
                           <tr>
-                            <td colSpan={viewOnly ? 4 : 5} className="px-8 py-10 text-center text-slate-400 italic">
+                            <td colSpan={viewOnly ? 5 : 6} className="px-8 py-10 text-center text-slate-400 italic">
                               No se han añadido productos a la cotización.
                             </td>
                           </tr>
@@ -803,7 +933,9 @@ export default function EventosSection() {
                               }
                             }
 
-                            const subtotal = price * item.qty
+                            const itemDesc = item.descuento || 0
+                            const subtotalOriginal = price * item.qty
+                            const subtotal = subtotalOriginal * (1 - itemDesc / 100)
 
                             return (
                               <tr key={item.id} className="hover:bg-slate-50/50 transition-colors">
@@ -833,7 +965,26 @@ export default function EventosSection() {
                                 <td className="px-8 py-4 text-slate-500 font-medium text-right">
                                   ${formatCurrency(price)}
                                 </td>
+                                <td className="px-8 py-4 text-center">
+                                  {viewOnly ? (
+                                    <span className={`font-bold ${itemDesc > 0 ? 'text-red-500' : 'text-slate-700'}`}>{itemDesc}%</span>
+                                  ) : (
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max="100"
+                                      value={itemDesc}
+                                      onChange={e => handleItemDiscountChange(item.id, e.target.value)}
+                                      className="w-16 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg text-center font-bold outline-none focus:border-purple-400 mx-auto block text-red-500"
+                                    />
+                                  )}
+                                </td>
                                 <td className="px-8 py-4 font-bold text-slate-755 text-right">
+                                  {itemDesc > 0 && (
+                                    <span className="text-xs text-slate-400 line-through mr-2 font-normal">
+                                      ${formatCurrency(subtotalOriginal)}
+                                    </span>
+                                  )}
                                   ${formatCurrency(subtotal)}
                                 </td>
                                 {!viewOnly && (
@@ -854,7 +1005,7 @@ export default function EventosSection() {
                       </tbody>
                       <tfoot className="bg-slate-50">
                         <tr>
-                          <td colSpan="3" className="px-8 py-4 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
+                          <td colSpan="4" className="px-8 py-4 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
                             Acomulado Inicial:
                           </td>
                           <td className="px-8 py-4 text-right font-bold text-lg text-slate-700">
@@ -863,7 +1014,7 @@ export default function EventosSection() {
                           {!viewOnly && <td></td>}
                         </tr>
                         <tr>
-                          <td colSpan="3" className="px-8 py-4 text-right">
+                          <td colSpan="4" className="px-8 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
                               <span className="text-xs font-bold text-red-500 uppercase tracking-widest mr-2">
                                 Cortesía o Negociación Comercial %:
@@ -889,7 +1040,7 @@ export default function EventosSection() {
                           {!viewOnly && <td></td>}
                         </tr>
                         <tr>
-                          <td colSpan="3" className="px-8 py-4 text-right">
+                          <td colSpan="4" className="px-8 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
                               <span className="text-xs font-bold text-slate-500 uppercase tracking-widest mr-2">
                                 Base Impositiva Aplicable IVA %:
@@ -914,7 +1065,7 @@ export default function EventosSection() {
                           {!viewOnly && <td></td>}
                         </tr>
                         <tr>
-                          <td colSpan="3" className="px-8 py-4 text-right">
+                          <td colSpan="4" className="px-8 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
                               <span className="text-xs font-bold text-slate-500 uppercase tracking-widest mr-2">
                                 Honorarios Servicio de Meseros %:
@@ -947,7 +1098,7 @@ export default function EventosSection() {
                           {!viewOnly && <td></td>}
                         </tr>
                         <tr className="border-t border-slate-200">
-                          <td colSpan="3" className="px-8 py-6 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
+                          <td colSpan="4" className="px-8 py-6 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
                             Impacto Total Final Balance:
                           </td>
                           <td className="px-8 py-6 text-right font-black text-2xl text-purple-600">

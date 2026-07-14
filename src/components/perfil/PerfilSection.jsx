@@ -20,6 +20,8 @@ export default function PerfilSection() {
   const [tel, setTel] = useState('')
   const [email, setEmail] = useState('')
   const [logo, setLogo] = useState('')
+  const [banco, setBanco] = useState('')
+  const [comisionBancaria, setComisionBancaria] = useState('0')
 
   const fileInputRef = useRef(null)
   const importInputRef = useRef(null)
@@ -32,6 +34,8 @@ export default function PerfilSection() {
     setTel(perfilNegocio.tel || '')
     setEmail(perfilNegocio.email || '')
     setLogo(perfilNegocio.logo || '')
+    setBanco(perfilNegocio.banco || '')
+    setComisionBancaria((perfilNegocio.comisionBancaria || 0).toString())
   }, [perfilNegocio, viewOnly])
 
   function handleEdit() {
@@ -67,7 +71,9 @@ export default function PerfilSection() {
       direccion: dir,
       tel,
       email,
-      logo
+      logo,
+      banco,
+      comisionBancaria: parseFloat(comisionBancaria) || 0
     }
     setPerfilNegocio(data)
     showMessage('Perfil guardado.')
@@ -162,7 +168,7 @@ export default function PerfilSection() {
                     className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 transition-colors"
                   />
                 </div>
-                <div>
+                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Mail de Ventas</label>
                   <input
                     type="email"
@@ -171,6 +177,31 @@ export default function PerfilSection() {
                     disabled={viewOnly}
                     placeholder="correo@negocio.com"
                     className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Banco Principal</label>
+                  <input
+                    type="text"
+                    value={banco}
+                    onChange={e => setBanco(e.target.value)}
+                    disabled={viewOnly}
+                    placeholder="Ej. BBVA, Banorte"
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-semibold transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Comisión Bancaria Tarjeta (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    value={comisionBancaria}
+                    onChange={e => setComisionBancaria(e.target.value)}
+                    disabled={viewOnly}
+                    placeholder="Ej. 2.5"
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-semibold transition-colors"
                   />
                 </div>
               </div>

@@ -23,6 +23,10 @@ export default function ServiciosSection() {
   const [desc, setDesc] = useState('')
   const [costo, setCosto] = useState('0')
   const [precio, setPrecio] = useState('0')
+  const [compuesto, setCompuesto] = useState(false)
+  const [extras, setExtras] = useState([]) // [{ nombre: '', precio: 0 }]
+  const [cambios, setCambios] = useState([]) // ['']
+  const [preferencias, setPreferencias] = useState([]) // ['']
 
   // Search filter
   const [search, setSearch] = useState('')
@@ -41,6 +45,10 @@ export default function ServiciosSection() {
     setDesc('')
     setCosto('0')
     setPrecio('0')
+    setCompuesto(false)
+    setExtras([])
+    setCambios([])
+    setPreferencias([])
     setShowForm(true)
   }
 
@@ -51,6 +59,10 @@ export default function ServiciosSection() {
     setDesc(serv.desc || '')
     setCosto(serv.costo || '0')
     setPrecio(serv.precio || '0')
+    setCompuesto(serv.compuesto || false)
+    setExtras(serv.extras || [])
+    setCambios(serv.cambios || [])
+    setPreferencias(serv.preferencias || [])
     setShowForm(true)
   }
 
@@ -62,6 +74,10 @@ export default function ServiciosSection() {
     setShowForm(false)
     setEditingId(null)
     setViewOnly(false)
+    setCompuesto(false)
+    setExtras([])
+    setCambios([])
+    setPreferencias([])
   }
 
   function handleSubmit(e) {
@@ -79,7 +95,11 @@ export default function ServiciosSection() {
       nombre,
       desc,
       costo: parsedCosto,
-      precio: parsedPrecio
+      precio: parsedPrecio,
+      compuesto,
+      extras,
+      cambios,
+      preferencias
     }
 
     if (editingId) {
@@ -112,14 +132,10 @@ export default function ServiciosSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-3xl font-bold">Servicios Extras</h2>
-          <p className="text-slate-500">Registre fletes, renta de equipo, descorche, montaje u otros.</p>
-        </div>
+      <div className="flex justify-end">
         <button
           onClick={handleNew}
-          className="bg-teal-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-teal-600 transition-all shadow-lg flex items-center gap-2"
+          className="bg-teal-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-teal-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
         >
           <span>+</span> NUEVO SERVICIO
         </button>
@@ -206,6 +222,170 @@ export default function ServiciosSection() {
                     </span>
                   </div>
                 )}
+
+                {/* PERSONALIZACIÓN */}
+                <div className="border-t border-slate-100 pt-4 space-y-3">
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="text-xs font-bold text-slate-500 uppercase">¿Servicio Compuesto?</span>
+                    <input
+                      type="checkbox"
+                      checked={compuesto}
+                      disabled={viewOnly}
+                      onChange={e => setCompuesto(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                    />
+                  </label>
+
+                  {compuesto && (
+                    <div className="space-y-4 pt-2">
+                      {/* EXTRAS */}
+                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-1">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase">Extras</span>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setExtras(prev => [...prev, { nombre: '', precio: 0 }])}
+                              className="text-[9px] bg-teal-600 text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
+                            >
+                              +
+                            </button>
+                          )}
+                        </div>
+                        {extras.length === 0 ? (
+                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin extras.</p>
+                        ) : extras.map((extra, idx) => (
+                          <div key={idx} className="flex gap-1 items-center">
+                            <input
+                              type="text"
+                              value={extra.nombre}
+                              disabled={viewOnly}
+                              onChange={e => {
+                                  const next = [...extras]
+                                  next[idx] = { ...next[idx], nombre: e.target.value }
+                                  setExtras(next)
+                                }}
+                              placeholder="Extra"
+                              className="w-2/3 bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs"
+                              required
+                            />
+                            <input
+                              type="number"
+                              value={extra.precio || ''}
+                              disabled={viewOnly}
+                              onChange={e => {
+                                  const next = [...extras]
+                                  next[idx] = { ...next[idx], precio: parseFloat(e.target.value) || 0 }
+                                  setExtras(next)
+                                }}
+                              placeholder="$0"
+                              className="w-1/3 bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs text-right font-semibold"
+                              min="0"
+                              step="0.01"
+                            />
+                            {!viewOnly && (
+                              <button
+                                type="button"
+                                onClick={() => setExtras(prev => prev.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700 text-xs font-bold px-1 cursor-pointer"
+                              >
+                                &times;
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* CAMBIOS */}
+                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-1">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase">Cambios</span>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setCambios(prev => [...prev, ''])}
+                              className="text-[9px] bg-teal-600 text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
+                            >
+                              +
+                            </button>
+                          )}
+                        </div>
+                        {cambios.length === 0 ? (
+                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin cambios.</p>
+                        ) : cambios.map((cambio, idx) => (
+                          <div key={idx} className="flex gap-1 items-center">
+                            <input
+                              type="text"
+                              value={cambio}
+                              disabled={viewOnly}
+                              onChange={e => {
+                                  const next = [...cambios]
+                                  next[idx] = e.target.value
+                                  setCambios(next)
+                                }}
+                              placeholder="Ej. Cambio de..."
+                              className="w-full bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs"
+                              required
+                            />
+                            {!viewOnly && (
+                              <button
+                                type="button"
+                                onClick={() => setCambios(prev => prev.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700 text-xs font-bold px-1 cursor-pointer"
+                              >
+                                &times;
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* PREFERENCIAS */}
+                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-1">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase">Preferencias</span>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPreferencias(prev => [...prev, ''])}
+                              className="text-[9px] bg-teal-600 text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
+                            >
+                              +
+                            </button>
+                          )}
+                        </div>
+                        {preferencias.length === 0 ? (
+                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin preferencias.</p>
+                        ) : preferencias.map((pref, idx) => (
+                          <div key={idx} className="flex gap-1 items-center">
+                            <input
+                              type="text"
+                              value={pref}
+                              disabled={viewOnly}
+                              onChange={e => {
+                                  const next = [...preferencias]
+                                  next[idx] = e.target.value
+                                  setPreferencias(next)
+                                }}
+                              placeholder="Ej. Caliente/Frio..."
+                              className="w-full bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs"
+                              required
+                            />
+                            {!viewOnly && (
+                              <button
+                                type="button"
+                                onClick={() => setPreferencias(prev => prev.filter((_, i) => i !== idx))}
+                                className="text-red-500 hover:text-red-700 text-xs font-bold px-1 cursor-pointer"
+                              >
+                                &times;
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 {!viewOnly && (
                   <div className="flex gap-4 pt-2">

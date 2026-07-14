@@ -71,16 +71,20 @@ export function printCotizacion(eventoData, productos, servicios, perfilNegocio)
       const p = productos.find(x => x.id === item.prodId);
       if (p) { nombreProd = p.nombre; precioProd = p.precio || 0; }
     }
-    const subtotal = precioProd * item.qty;
+    const itemDesc = item.descuento || 0;
+    const subtotalOriginal = precioProd * item.qty;
+    const subtotal = subtotalOriginal * (1 - itemDesc / 100);
     const tagServ = isServ ? ' <span style="font-size:10px; color:#888;">[Servicio]</span>' : '';
-    return `<tr><td style="padding:10px;border-bottom:1px solid #ddd;text-align:left;">${nombreProd}${tagServ}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:center;">${item.qty}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:right;">$${formatCurrency(precioProd)}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:right;font-weight:bold;">$${formatCurrency(subtotal)}</td></tr>`;
+    const tagDesc = itemDesc > 0 ? ` <span style="font-size:10px; color:#d32f2f; font-weight:bold;">(-${itemDesc}% desc)</span>` : '';
+    return `<tr><td style="padding:10px;border-bottom:1px solid #ddd;text-align:left;">${nombreProd}${tagServ}${tagDesc}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:center;">${item.qty}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:right;">$${formatCurrency(precioProd)}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:right;font-weight:bold;">$${formatCurrency(subtotal)}</td></tr>`;
   }).join('');
 
   let subtotalGeneral = ev.items.reduce((sum, item) => {
     let precio = 0;
     if (item.itemType === 'serv') { const s = servicios.find(x => x.id === item.prodId); if (s) precio = s.precio || 0; }
     else { const p = productos.find(x => x.id === item.prodId); if (p) precio = p.precio || 0; }
-    return sum + (precio * item.qty);
+    const itemDesc = item.descuento || 0;
+    return sum + ((precio * item.qty) * (1 - itemDesc / 100));
   }, 0);
 
   const descuentoMonto = subtotalGeneral * (descuentoPct / 100);
@@ -95,6 +99,8 @@ export function printCotizacion(eventoData, productos, servicios, perfilNegocio)
   const negocioDir = perfilNegocio.direccion ? `<p style="margin:2px 0;font-size:12px;color:#555;">${perfilNegocio.direccion}</p>` : '';
   const negocioContacto = (perfilNegocio.tel || perfilNegocio.email) ? `<p style="margin:2px 0;font-size:12px;color:#555;">${perfilNegocio.tel ? 'Tel: ' + perfilNegocio.tel : ''} ${perfilNegocio.email ? '| ' + perfilNegocio.email : ''}</p>` : '';
 
+  const metodoPagoStr = ev.metodoPago === 'tarjeta' ? 'Tarjeta' : ev.metodoPago === 'transferencia' ? 'Transferencia Bancaria' : 'Efectivo';
+
   printContainer.innerHTML = `
     <div style="font-family:Arial,sans-serif;color:#333;max-width:800px;margin:0 auto;padding:15px;">
       <table style="width:100%;border-bottom:2px solid #000;padding-bottom:20px;margin-bottom:30px;">
@@ -104,7 +110,7 @@ export function printCotizacion(eventoData, productos, servicios, perfilNegocio)
       </table>
       <table style="width:100%;margin-bottom:30px;font-size:13px;">
         <tr><td style="width:50%;vertical-align:top;padding-right:15px;"><div style="border:1px solid #ccc;padding:15px;"><h3 style="margin:0 0 10px 0;font-size:12px;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:5px;color:#555;">Datos del Cliente</h3><p style="font-size:14px;font-weight:bold;">${clientName}</p>${ev.email ? `<p>${ev.email}</p>` : ''}${ev.tel ? `<p>Tel: ${ev.tel}</p>` : ''}</div></td>
-        <td style="width:50%;vertical-align:top;padding-left:15px;"><div style="border:1px solid #ccc;padding:15px;"><h3 style="margin:0 0 10px 0;font-size:12px;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:5px;color:#555;">Detalles del Evento</h3>${ev.tipo ? `<p><strong>Tipo:</strong> ${ev.tipo}</p>` : ''}${ev.pax ? `<p><strong>Asistentes:</strong> ${ev.pax}</p>` : ''}${ev.direccion ? `<p><strong>Lugar:</strong> ${ev.direccion}</p>` : ''}</div></td></tr>
+        <td style="width:50%;vertical-align:top;padding-left:15px;"><div style="border:1px solid #ccc;padding:15px;"><h3 style="margin:0 0 10px 0;font-size:12px;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:5px;color:#555;">Detalles del Evento</h3>${ev.tipo ? `<p><strong>Tipo:</strong> ${ev.tipo}</p>` : ''}${ev.pax ? `<p><strong>Asistentes:</strong> ${ev.pax}</p>` : ''}${ev.direccion ? `<p><strong>Lugar:</strong> ${ev.direccion}</p>` : ''}<p><strong>Método de Pago:</strong> ${metodoPagoStr}</p></div></td></tr>
       </table>
       <table style="width:100%;border-collapse:collapse;margin-bottom:30px;font-size:13px;">
         <thead><tr><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:left;text-transform:uppercase;">Descripcion</th><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:center;width:10%;text-transform:uppercase;">Cant.</th><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;width:20%;text-transform:uppercase;">P. Unitario</th><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;width:20%;text-transform:uppercase;">Importe</th></tr></thead>

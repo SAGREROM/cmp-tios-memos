@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -10,6 +10,7 @@ export default function ProductosSection() {
     productos,
     insumos,
     subRecetas,
+    areas,
     addProducto,
     updateProducto,
     deleteItem,
@@ -28,6 +29,10 @@ export default function ProductosSection() {
   const [iva, setIva] = useState(16)
   const [procedimiento, setProcedimiento] = useState('')
   const [items, setItems] = useState([]) // Array of { id, tipo: 'ins'|'sub', cantidad }
+  const [compuesto, setCompuesto] = useState(false)
+  const [extras, setExtras] = useState([]) // [{ nombre: '', precio: 0 }]
+  const [cambios, setCambios] = useState([]) // ['']
+  const [preferencias, setPreferencias] = useState([]) // ['']
 
   // Modal search states
   const [showSearchModal, setShowSearchModal] = useState(false)
@@ -79,11 +84,15 @@ export default function ProductosSection() {
     setEditingId(null)
     setViewOnly(false)
     setNombre('')
-    setArea('Cocina')
+    setArea(areas[0]?.nombre || 'Cocina')
     setPrecio('0')
     setIva(16)
     setProcedimiento('')
     setItems([])
+    setCompuesto(false)
+    setExtras([])
+    setCambios([])
+    setPreferencias([])
     setFormTab('comercial')
     setShowForm(true)
   }
@@ -97,6 +106,10 @@ export default function ProductosSection() {
     setIva(prod.iva !== undefined ? prod.iva : 16)
     setProcedimiento(prod.procedimiento || '')
     setItems(prod.items || [])
+    setCompuesto(prod.compuesto || false)
+    setExtras(prod.extras || [])
+    setCambios(prod.cambios || [])
+    setPreferencias(prod.preferencias || [])
     setFormTab('comercial')
     setShowForm(true)
   }
@@ -109,6 +122,10 @@ export default function ProductosSection() {
     setShowForm(false)
     setEditingId(null)
     setViewOnly(false)
+    setCompuesto(false)
+    setExtras([])
+    setCambios([])
+    setPreferencias([])
   }
 
   function handleDuplicate(prod) {
@@ -172,7 +189,11 @@ export default function ProductosSection() {
       foodCost,
       margen,
       ventas: currentProd ? (currentProd.ventas || 0) : 0,
-      items
+      items,
+      compuesto,
+      extras,
+      cambios,
+      preferencias
     }
 
     if (editingId) {
@@ -309,14 +330,10 @@ export default function ProductosSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-3xl font-bold">Ingeniería de Menú (Platos)</h2>
-          <p className="text-slate-500">Diseñe la estructura de sus platos, establezca precios y evalúe la rentabilidad.</p>
-        </div>
+      <div className="flex justify-end">
         <button
           onClick={handleNew}
-          className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2"
+          className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
         >
           <span>+</span> NUEVO PRODUCTO
         </button>
@@ -368,6 +385,15 @@ export default function ProductosSection() {
               >
                 ESTRUCTURA DE RECETA
               </button>
+              <button
+                type="button"
+                onClick={() => setFormTab('personalizacion')}
+                className={`px-8 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  formTab === 'personalizacion' ? 'bg-white shadow text-slate-900' : 'text-slate-500'
+                }`}
+              >
+                PERSONALIZACIÓN
+              </button>
             </div>
           </header>
 
@@ -401,8 +427,15 @@ export default function ProductosSection() {
                             disabled={viewOnly}
                             className="w-full text-xl font-bold text-slate-700 bg-transparent outline-none border-b border-slate-200 focus:border-blue-500 transition-all py-1.5"
                           >
-                            <option value="Cocina">Cocina</option>
-                            <option value="Barra">Barra</option>
+                            {areas.map(a => (
+                              <option key={a.id} value={a.nombre}>{a.nombre}</option>
+                            ))}
+                            {areas.length === 0 && (
+                              <>
+                                <option value="Cocina">Cocina</option>
+                                <option value="Barra">Barra</option>
+                              </>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -481,6 +514,167 @@ export default function ProductosSection() {
                       />
                     )}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {formTab === 'personalizacion' && (
+              <div className="space-y-8 animate-in pb-10">
+                <div className="glass-card p-10 rounded-[2rem] shadow-xl border-t-4 border-amber-500 bg-white">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-6">
+                    <div>
+                      <h3 className="font-bold text-xl text-slate-800">Parámetros de Personalización</h3>
+                      <p className="text-xs text-slate-500 mt-1">Configure si el producto es compuesto (admite extras, cambios y preferencias).</p>
+                    </div>
+                    <label className="flex items-center gap-3 cursor-pointer">
+                      <span className="text-sm font-bold text-slate-700">¿Es Compuesto / Personalizable?</span>
+                      <input
+                        type="checkbox"
+                        checked={compuesto}
+                        disabled={viewOnly}
+                        onChange={e => setCompuesto(e.target.checked)}
+                        className="w-5 h-5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  {compuesto && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                      {/* EXTRAS */}
+                      <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100">
+                        <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-200/60">
+                          <h4 className="font-bold text-sm text-slate-800">Extras</h4>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setExtras(prev => [...prev, { nombre: '', precio: 0, insumoId: '', cantidad: 0, tipoItem: 'ins' }])}
+                              className="text-xs bg-amber-500 text-white font-bold px-2 py-1 rounded-lg hover:bg-amber-600 transition-colors cursor-pointer"
+                            >
+                              + Añadir
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                          {extras.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic text-center py-4">Sin extras definidos.</p>
+                          ) : (
+                            extras.map((extra, idx) => (
+                              <ExtraRow
+                                key={idx}
+                                extra={extra}
+                                idx={idx}
+                                viewOnly={viewOnly}
+                                insumos={insumos}
+                                subRecetas={subRecetas}
+                                onChange={updated => {
+                                  const next = [...extras]
+                                  next[idx] = updated
+                                  setExtras(next)
+                                }}
+                                onDelete={() => setExtras(prev => prev.filter((_, i) => i !== idx))}
+                              />
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      {/* CAMBIOS */}
+                      <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100">
+                        <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-200/60">
+                          <h4 className="font-bold text-sm text-slate-800">Cambios de Ingredientes</h4>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setCambios(prev => [...prev, ''])}
+                              className="text-xs bg-amber-500 text-white font-bold px-2 py-1 rounded-lg hover:bg-amber-600 transition-colors cursor-pointer"
+                            >
+                              + Añadir
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+                          {cambios.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic text-center py-4">Sin cambios definidos.</p>
+                          ) : (
+                            cambios.map((cambio, idx) => (
+                              <div key={idx} className="flex gap-2 items-center">
+                                <input
+                                  type="text"
+                                  value={cambio}
+                                  disabled={viewOnly}
+                                  onChange={e => {
+                                    const next = [...cambios]
+                                    next[idx] = e.target.value
+                                    setCambios(next)
+                                  }}
+                                  placeholder="Ej. Sin Cebolla"
+                                  className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs"
+                                  required
+                                />
+                                {!viewOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCambios(prev => prev.filter((_, i) => i !== idx))}
+                                    className="text-red-500 hover:text-red-700 font-bold text-sm cursor-pointer"
+                                  >
+                                    &times;
+                                  </button>
+                                )}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      {/* PREFERENCIAS */}
+                      <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100">
+                        <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-200/60">
+                          <h4 className="font-bold text-sm text-slate-800">Preferencias</h4>
+                          {!viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setPreferencias(prev => [...prev, ''])}
+                              className="text-xs bg-amber-500 text-white font-bold px-2 py-1 rounded-lg hover:bg-amber-600 transition-colors cursor-pointer"
+                            >
+                              + Añadir
+                            </button>
+                          )}
+                        </div>
+                        <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
+                          {preferencias.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic text-center py-4">Sin preferencias.</p>
+                          ) : (
+                            preferencias.map((pref, idx) => (
+                              <div key={idx} className="flex gap-2 items-center">
+                                <input
+                                  type="text"
+                                  value={pref}
+                                  disabled={viewOnly}
+                                  onChange={e => {
+                                    const next = [...preferencias]
+                                    next[idx] = e.target.value
+                                    setPreferencias(next)
+                                  }}
+                                  placeholder="Ej. Frio, Caliente, Término Medio..."
+                                  className="w-full bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs"
+                                  required
+                                />
+                                {!viewOnly && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreferencias(prev => prev.filter((_, i) => i !== idx))}
+                                    className="text-red-500 hover:text-red-700 font-bold text-sm cursor-pointer"
+                                  >
+                                    &times;
+                                  </button>
+                                )}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -679,8 +873,15 @@ export default function ProductosSection() {
               className="text-xs px-4 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white"
             >
               <option value="">Todas las áreas</option>
-              <option value="Cocina">Cocina</option>
-              <option value="Barra">Barra</option>
+              {areas.map(a => (
+                <option key={a.id} value={a.nombre}>{a.nombre}</option>
+              ))}
+              {areas.length === 0 && (
+                <>
+                  <option value="Cocina">Cocina</option>
+                  <option value="Barra">Barra</option>
+                </>
+              )}
             </select>
             <input
               type="text"
@@ -842,6 +1043,163 @@ export default function ProductosSection() {
         onConfirm={handleDeleteConfirm}
         onCancel={() => setDeleteModal({ open: false, id: null, name: '' })}
       />
+    </div>
+  )
+}
+
+function ExtraRow({ extra, idx, viewOnly, insumos, subRecetas, onChange, onDelete }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const [search, setSearch] = useState('')
+
+  // Sync search state with extra.nombre when selected
+  useEffect(() => {
+    if (extra.insumoId) {
+      setSearch(extra.nombre || '')
+    } else {
+      setSearch('')
+    }
+  }, [extra.insumoId, extra.nombre])
+
+  // Filter items matching search input
+  const filteredItems = [
+    ...insumos.map(i => ({ id: i.id, nombre: i.nombre, unidad: i.unidad || 'kg', tipo: 'ins' })),
+    ...subRecetas.map(s => ({ id: s.id, nombre: s.nombre, unidad: s.unidad || 'L', tipo: 'sub' }))
+  ].filter(item => item.nombre.toLowerCase().includes(search.toLowerCase()))
+   .sort((a, b) => a.nombre.localeCompare(b.nombre))
+
+  // Find the selected item's unit
+  let unit = ''
+  if (extra.insumoId) {
+    if (extra.tipoItem === 'ins') {
+      const ins = insumos.find(i => i.id === extra.insumoId)
+      unit = ins ? ins.unidad || 'kg' : 'kg'
+    } else if (extra.tipoItem === 'sub') {
+      const sub = subRecetas.find(s => s.id === extra.insumoId)
+      unit = sub ? sub.unidad || 'L' : 'L'
+    }
+  }
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2 relative shadow-sm hover:shadow-md transition-shadow">
+      {/* Botón Eliminar en la esquina superior derecha */}
+      {!viewOnly && (
+        <button
+          type="button"
+          onClick={onDelete}
+          className="absolute top-2 right-2 text-slate-400 hover:text-red-500 font-bold text-lg cursor-pointer transition-colors z-10"
+          title="Eliminar extra"
+        >
+          &times;
+        </button>
+      )}
+
+      {/* Buscador de Insumo o Sub-receta */}
+      <div className="relative pr-6">
+        <label className="text-[10px] text-slate-400 font-bold block mb-0.5">Buscar Insumo / Sub-receta:</label>
+        <input
+          type="text"
+          value={search}
+          disabled={viewOnly}
+          onFocus={() => setIsOpen(true)}
+          onBlur={() => setTimeout(() => setIsOpen(false), 200)}
+          onChange={e => {
+            setSearch(e.target.value)
+            setIsOpen(true)
+            if (e.target.value === '') {
+              onChange({
+                ...extra,
+                insumoId: '',
+                tipoItem: 'ins',
+                nombre: '',
+                cantidad: 0,
+                precio: 0
+              })
+            }
+          }}
+          placeholder="Escriba para buscar..."
+          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-semibold outline-none focus:border-amber-500 transition-colors"
+        />
+
+        {/* Lista desplegable filtrada */}
+        {isOpen && !viewOnly && (
+          <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-50 divide-y divide-slate-50">
+            {filteredItems.length === 0 ? (
+              <div className="p-2 text-xs text-slate-400 italic text-center">No hay coincidencias</div>
+            ) : (
+              filteredItems.map(item => (
+                <button
+                  key={`${item.tipo}_${item.id}`}
+                  type="button"
+                  onClick={() => {
+                    onChange({
+                      ...extra,
+                      insumoId: item.id,
+                      tipoItem: item.tipo,
+                      nombre: item.nombre
+                    })
+                    setSearch(item.nombre)
+                    setIsOpen(false)
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs hover:bg-amber-50 transition-colors flex justify-between items-center cursor-pointer"
+                >
+                  <span className="font-semibold text-slate-700">{item.nombre}</span>
+                  <span className="text-[9px] bg-slate-100 text-slate-500 font-bold px-1.5 py-0.5 rounded uppercase">
+                    {item.tipo === 'ins' ? 'Insumo' : 'Subreceta'}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Grid de Cantidad y Precio al Cliente */}
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="text-[10px] text-slate-400 font-bold block mb-0.5">Cantidad:</label>
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              step="0.001"
+              min="0"
+              disabled={viewOnly || !extra.insumoId}
+              value={extra.cantidad || ''}
+              onChange={e => {
+                onChange({
+                  ...extra,
+                  cantidad: parseFloat(e.target.value) || 0
+                })
+              }}
+              placeholder="0.000"
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg p-1 text-[10px] text-right font-semibold"
+            />
+            {unit && (
+              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-1 rounded whitespace-nowrap">
+                {unit}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[10px] text-slate-400 font-bold block mb-0.5">Precio (+$):</label>
+          <input
+            type="number"
+            value={extra.precio || ''}
+            disabled={viewOnly || !extra.insumoId}
+            onChange={e => {
+              onChange({
+                ...extra,
+                precio: parseFloat(e.target.value) || 0
+              })
+            }}
+            placeholder="$0"
+            className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs text-right font-semibold text-slate-700"
+            min="0"
+            step="0.01"
+          />
+        </div>
+      </div>
     </div>
   )
 }

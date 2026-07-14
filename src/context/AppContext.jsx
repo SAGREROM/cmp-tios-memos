@@ -7,6 +7,14 @@ const AppContext = createContext();
 
 // ── Cache to avoid redundant fetches within the same session ──
 const fetchCache = {};
+const sortByNombre = (arr) => {
+  return [...arr].sort((a, b) => {
+    const nameA = (a.nombre || a.nombrePresentacion || a.name || '').toString().toLowerCase().trim();
+    const nameB = (b.nombre || b.nombrePresentacion || b.name || '').toString().toLowerCase().trim();
+    return nameA.localeCompare(nameB, 'es', { sensitivity: 'base' });
+  });
+};
+
 function cacheKey(collName, dateFrom, dateTo) {
   return `${collName}|${dateFrom || ''}|${dateTo || ''}`;
 }
@@ -18,6 +26,8 @@ export function AppProvider({ children }) {
   const [subRecetas, setSubRecetas] = useState([]);
   const [productos, setProductos] = useState([]);
   const [proveedores, setProveedores] = useState([]);
+  const [clientes, setClientes] = useState([]);
+  const [areas, setAreas] = useState([]);
   const [servicios, setServicios] = useState([]);
   const [eventos, setEventos] = useState([]);
   const [empleados, setEmpleados] = useState([]);
@@ -43,8 +53,28 @@ export function AppProvider({ children }) {
   const [lotes, setLotes] = useState([]);
   const [recepciones, setRecepciones] = useState([]);
   const [requisiciones, setRequisiciones] = useState([]);
+  const [producciones, setProducciones] = useState([]);
 
   const [toasts, setToasts] = useState([]);
+  const [repartosPropinas, setRepartosPropinas] = useState([]);
+
+  // Authentication states
+  const [usuarioLogueado, setUsuarioLogueado] = useState(() => {
+    const saved = localStorage.getItem('costmaster_usuario')
+    return saved ? JSON.parse(saved) : null
+  })
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    return localStorage.getItem('costmaster_sidebar_collapsed') === 'true'
+  })
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed(prev => {
+      const next = !prev
+      localStorage.setItem('costmaster_sidebar_collapsed', String(next))
+      return next
+    })
+  }, [])
 
   // ═══════════════════════════════════════════════════════════════
   // CORE: Real-time listeners ONLY for small catalog collections
@@ -53,11 +83,23 @@ export function AppProvider({ children }) {
   // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     const unsubs = [
-      onSnapshot(collection(db, 'insumos'), (snap) => setInsumos(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'presentaciones'), (snap) => setPresentaciones(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'subRecetas'), (snap) => setSubRecetas(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'productos'), (snap) => setProductos(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'proveedores'), (snap) => setProveedores(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'insumos'), (snap) => setInsumos(sortByNombre(snap.docs.map(d => d.data())))),
+      onSnapshot(collection(db, 'presentaciones'), (snap) => setPresentaciones(sortByNombre(snap.docs.map(d => d.data())))),
+      onSnapshot(collection(db, 'subRecetas'), (snap) => setSubRecetas(sortByNombre(snap.docs.map(d => d.data())))),
+      onSnapshot(collection(db, 'productos'), (snap) => setProductos(sortByNombre(snap.docs.map(d => d.data())))),
+      onSnapshot(collection(db, 'proveedores'), (snap) => setProveedores(sortByNombre(snap.docs.map(d => d.data())))),
+      onSnapshot(collection(db, 'clientes'), (snap) => setClientes(sortByNombre(snap.docs.map(d => d.data())))),
+      onSnapshot(collection(db, 'areas'), (snap) => {
+        const list = snap.docs.map(d => d.data());
+        if (list.length === 0) {
+          const defaults = ['Cocina', 'Barra', 'Cafetería', 'Repostería'];
+          defaults.forEach((name, i) => {
+            const id = 'area_default_' + i;
+            setDoc(doc(db, 'areas', id), { id, nombre: name, descripcion: `Área por defecto de ${name}.` });
+          });
+        }
+        setAreas(sortByNombre(list));
+      }),
       onSnapshot(collection(db, 'servicios'), (snap) => setServicios(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(snap.docs.map(d => d.data()))),
@@ -149,6 +191,12 @@ export function AppProvider({ children }) {
   const fetchRequisiciones = useCallback(() =>
     fetchCollection('requisiciones', setRequisiciones), [fetchCollection]);
 
+  const fetchProducciones = useCallback(() =>
+    fetchCollection('producciones', setProducciones), [fetchCollection]);
+
+  const fetchRepartosPropinas = useCallback(() =>
+    fetchCollection('repartosPropinas', setRepartosPropinas), [fetchCollection]);
+
   // Invalidate cache for a collection (called after add/update/delete)
   const invalidateCache = useCallback((collName) => {
     Object.keys(fetchCache).forEach(key => {
@@ -162,13 +210,11 @@ export function AppProvider({ children }) {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
   }, []);
 
-  // Refs for latest state in cascade calculations and presentations
   const insumosRef = useRef([]);
   const presentacionesRef = useRef([]);
   useEffect(() => { insumosRef.current = insumos; }, [insumos]);
   useEffect(() => { presentacionesRef.current = presentaciones; }, [presentaciones]);
 
-  // Derived state computed in real-time
   const { subRecetas: activeSubRecetas, productos: activeProductos } = useMemo(() => {
     return recalcularCascada(insumos, subRecetas, productos);
   }, [insumos, subRecetas, productos]);
@@ -177,13 +223,13 @@ export function AppProvider({ children }) {
   const addInsumo = useCallback(async (data) => {
     const id = 'ins_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'insumos', id), newItem);
+    setDoc(doc(db, 'insumos', id), newItem).catch(err => console.error("Error adding insumo:", err));
     showMessage('Insumo guardado.');
     return newItem;
   }, [showMessage]);
 
   const updateInsumo = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'insumos', id), { ...data, id });
+    setDoc(doc(db, 'insumos', id), { ...data, id }).catch(err => console.error("Error updating insumo:", err));
     showMessage('Insumo actualizado.');
   }, [showMessage]);
 
@@ -194,9 +240,9 @@ export function AppProvider({ children }) {
     const updatedInsumos = recalcularCostosInsumo(data.insumoId, insumosRef.current, updatedPres);
     const updatedInsumoItem = updatedInsumos.find(i => i.id === data.insumoId);
 
-    await setDoc(doc(db, 'presentaciones', id), newItem);
+    setDoc(doc(db, 'presentaciones', id), newItem).catch(err => console.error(err));
     if (updatedInsumoItem) {
-      await setDoc(doc(db, 'insumos', data.insumoId), updatedInsumoItem);
+      setDoc(doc(db, 'insumos', data.insumoId), updatedInsumoItem).catch(err => console.error(err));
     }
     showMessage('Presentación guardada.');
     return newItem;
@@ -207,9 +253,9 @@ export function AppProvider({ children }) {
     const updatedInsumos = recalcularCostosInsumo(data.insumoId, insumosRef.current, updatedPres);
     const updatedInsumoItem = updatedInsumos.find(i => i.id === data.insumoId);
 
-    await setDoc(doc(db, 'presentaciones', id), { ...data, id });
+    setDoc(doc(db, 'presentaciones', id), { ...data, id }).catch(err => console.error(err));
     if (updatedInsumoItem) {
-      await setDoc(doc(db, 'insumos', data.insumoId), updatedInsumoItem);
+      setDoc(doc(db, 'insumos', data.insumoId), updatedInsumoItem).catch(err => console.error(err));
     }
     showMessage('Presentación actualizada.');
   }, [showMessage]);
@@ -217,46 +263,61 @@ export function AppProvider({ children }) {
   const addSubReceta = useCallback(async (data) => {
     const id = 'sub_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'subRecetas', id), newItem);
+    setDoc(doc(db, 'subRecetas', id), newItem).catch(err => console.error(err));
     showMessage('Sub-receta guardada.');
     return newItem;
   }, [showMessage]);
 
   const updateSubReceta = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'subRecetas', id), { ...data, id });
+    setDoc(doc(db, 'subRecetas', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Sub-receta actualizada.');
   }, [showMessage]);
 
   const addProducto = useCallback(async (data) => {
     const id = 'prod_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'productos', id), newItem);
+    setDoc(doc(db, 'productos', id), newItem).catch(err => console.error(err));
     showMessage('Producto guardado.');
     return newItem;
   }, [showMessage]);
 
   const updateProducto = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'productos', id), { ...data, id });
+    setDoc(doc(db, 'productos', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Producto actualizado.');
   }, [showMessage]);
 
-  const addProveedor = useCallback(async (data) => {
+  const addProveedor = useCallback(async (data, silent = false) => {
     const id = 'prov_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'proveedores', id), newItem);
-    showMessage('Proveedor guardado.');
+    setDoc(doc(db, 'proveedores', id), newItem).catch(err => console.error(err));
+    if (!silent) {
+      showMessage('Proveedor guardado.');
+    }
     return newItem;
   }, [showMessage]);
 
   const updateProveedor = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'proveedores', id), { ...data, id });
+    setDoc(doc(db, 'proveedores', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Proveedor actualizado.');
+  }, [showMessage]);
+
+  const addCliente = useCallback(async (data) => {
+    const id = 'cli_' + Date.now();
+    const newItem = { ...data, id };
+    setDoc(doc(db, 'clientes', id), newItem).catch(err => console.error(err));
+    showMessage('Cliente guardado.');
+    return newItem;
+  }, [showMessage]);
+
+  const updateCliente = useCallback(async (id, data) => {
+    setDoc(doc(db, 'clientes', id), { ...data, id }).catch(err => console.error(err));
+    showMessage('Cliente actualizado.');
   }, [showMessage]);
 
   const addCompra = useCallback(async (data) => {
     const id = 'comp_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'compras', id), newItem);
+    setDoc(doc(db, 'compras', id), newItem).catch(err => console.error(err));
     invalidateCache('compras');
     setCompras(prev => [newItem, ...prev]);
     showMessage('Compra registrada.');
@@ -264,7 +325,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateCompra = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'compras', id), { ...data, id });
+    setDoc(doc(db, 'compras', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('compras');
     setCompras(prev => prev.map(c => c.id === id ? { ...data, id } : c));
     showMessage('Compra actualizada.');
@@ -273,7 +334,7 @@ export function AppProvider({ children }) {
   const addGasto = useCallback(async (data) => {
     const id = 'gasto_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'gastos', id), newItem);
+    setDoc(doc(db, 'gastos', id), newItem).catch(err => console.error(err));
     invalidateCache('gastos');
     setGastos(prev => [newItem, ...prev]);
     showMessage('Gasto guardado.');
@@ -281,24 +342,36 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateGasto = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'gastos', id), { ...data, id });
+    setDoc(doc(db, 'gastos', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('gastos');
     setGastos(prev => prev.map(g => g.id === id ? { ...data, id } : g));
     showMessage('Gasto actualizado.');
   }, [showMessage, invalidateCache]);
 
-  const addVenta = useCallback(async (data) => {
+  const addProduccion = useCallback(async (data) => {
+    const id = 'prodBatch_' + Date.now();
+    const newItem = { ...data, id };
+    setDoc(doc(db, 'producciones', id), newItem).catch(err => console.error(err));
+    invalidateCache('producciones');
+    setProducciones(prev => [newItem, ...prev]);
+    showMessage('Producción registrada con éxito.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const addVenta = useCallback(async (data, silent = false) => {
     const id = 'vlog_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'ventasLog', id), newItem);
+    setDoc(doc(db, 'ventasLog', id), newItem).catch(err => console.error(err));
     invalidateCache('ventasLog');
     setVentasLog(prev => [newItem, ...prev]);
-    showMessage('Venta registrada.');
+    if (!silent) {
+      showMessage('Venta registrada.');
+    }
     return newItem;
   }, [showMessage, invalidateCache]);
 
   const updateVenta = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'ventasLog', id), { ...data, id });
+    setDoc(doc(db, 'ventasLog', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('ventasLog');
     setVentasLog(prev => prev.map(v => v.id === id ? { ...data, id } : v));
     showMessage('Venta actualizada.');
@@ -307,20 +380,33 @@ export function AppProvider({ children }) {
   const addServicio = useCallback(async (data) => {
     const id = 'serv_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'servicios', id), newItem);
+    setDoc(doc(db, 'servicios', id), newItem).catch(err => console.error(err));
     showMessage('Servicio guardado.');
     return newItem;
   }, [showMessage]);
 
   const updateServicio = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'servicios', id), { ...data, id });
+    setDoc(doc(db, 'servicios', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Servicio actualizado.');
+  }, [showMessage]);
+
+  const addArea = useCallback(async (data) => {
+    const id = 'area_' + Date.now();
+    const newItem = { ...data, id };
+    await setDoc(doc(db, 'areas', id), newItem).catch(err => console.error(err));
+    showMessage('Área registrada.');
+    return newItem;
+  }, [showMessage]);
+
+  const updateArea = useCallback(async (id, data) => {
+    await setDoc(doc(db, 'areas', id), { ...data, id }).catch(err => console.error(err));
+    showMessage('Área actualizada.');
   }, [showMessage]);
 
   const addInventario = useCallback(async (data) => {
     const id = 'inv_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'inventarios', id), newItem);
+    setDoc(doc(db, 'inventarios', id), newItem).catch(err => console.error(err));
     invalidateCache('inventarios');
     setInventarios(prev => [newItem, ...prev]);
     showMessage('Inventario guardado.');
@@ -328,7 +414,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateInventario = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'inventarios', id), { ...data, id });
+    setDoc(doc(db, 'inventarios', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('inventarios');
     setInventarios(prev => prev.map(i => i.id === id ? { ...data, id } : i));
     showMessage('Inventario actualizado.');
@@ -337,7 +423,7 @@ export function AppProvider({ children }) {
   const addFormatoInventario = useCallback(async (data) => {
     const id = 'fmt_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'formatosInventario', id), newItem);
+    setDoc(doc(db, 'formatosInventario', id), newItem).catch(err => console.error(err));
     invalidateCache('formatosInventario');
     setFormatosInventario(prev => [newItem, ...prev]);
     showMessage('Formato de inventario guardado.');
@@ -345,7 +431,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateFormatoInventario = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'formatosInventario', id), { ...data, id });
+    setDoc(doc(db, 'formatosInventario', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('formatosInventario');
     setFormatosInventario(prev => prev.map(f => f.id === id ? { ...data, id } : f));
     showMessage('Formato actualizado.');
@@ -354,7 +440,7 @@ export function AppProvider({ children }) {
   const addMerma = useCallback(async (data) => {
     const id = 'merma_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'mermas', id), newItem);
+    setDoc(doc(db, 'mermas', id), newItem).catch(err => console.error(err));
     invalidateCache('mermas');
     setMermas(prev => [newItem, ...prev]);
     showMessage('Merma registrada.');
@@ -362,7 +448,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateMerma = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'mermas', id), { ...data, id });
+    setDoc(doc(db, 'mermas', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('mermas');
     setMermas(prev => prev.map(m => m.id === id ? { ...data, id } : m));
     showMessage('Merma actualizada.');
@@ -371,20 +457,20 @@ export function AppProvider({ children }) {
   const addDescuento = useCallback(async (data) => {
     const id = 'desc_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'descuentos', id), newItem);
+    setDoc(doc(db, 'descuentos', id), newItem).catch(err => console.error(err));
     showMessage('Descuento guardado.');
     return newItem;
   }, [showMessage]);
 
   const updateDescuento = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'descuentos', id), { ...data, id });
+    setDoc(doc(db, 'descuentos', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Descuento actualizado.');
   }, [showMessage]);
 
   const addDescuentoAplicado = useCallback(async (data) => {
     const id = 'dapp_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'descuentosAplicados', id), newItem);
+    setDoc(doc(db, 'descuentosAplicados', id), newItem).catch(err => console.error(err));
     invalidateCache('descuentosAplicados');
     setDescuentosAplicados(prev => [newItem, ...prev]);
     showMessage('Descuento aplicado registrado.');
@@ -392,21 +478,21 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateDescuentoAplicado = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'descuentosAplicados', id), { ...data, id });
+    setDoc(doc(db, 'descuentosAplicados', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('descuentosAplicados');
     setDescuentosAplicados(prev => prev.map(d => d.id === id ? { ...data, id } : d));
     showMessage('Registro actualizado.');
   }, [showMessage, invalidateCache]);
 
   const setConfigMermasWrapper = useCallback(async (data) => {
-    await setDoc(doc(db, 'config', 'mermas'), data);
+    setDoc(doc(db, 'config', 'mermas'), data).catch(err => console.error(err));
     showMessage('Configuración de mermas guardada.');
   }, [showMessage]);
 
   const addComanda = useCallback(async (data) => {
     const id = 'cmd_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'comandas', id), newItem);
+    setDoc(doc(db, 'comandas', id), newItem).catch(err => console.error(err));
     invalidateCache('comandas');
     setComandas(prev => [newItem, ...prev]);
     showMessage('Comanda creada.');
@@ -414,33 +500,33 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateComanda = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'comandas', id), { ...data, id });
+    setDoc(doc(db, 'comandas', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('comandas');
     setComandas(prev => prev.map(c => c.id === id ? { ...data, id } : c));
   }, [invalidateCache]);
 
   const setConfigPisoWrapper = useCallback(async (data) => {
-    await setDoc(doc(db, 'config', 'piso'), data);
+    setDoc(doc(db, 'config', 'piso'), data).catch(err => console.error(err));
     showMessage('Configuración de piso guardada.');
   }, [showMessage]);
 
   const addEmpleado = useCallback(async (data) => {
     const id = 'emp_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'empleados', id), newItem);
+    setDoc(doc(db, 'empleados', id), newItem).catch(err => console.error(err));
     showMessage('Empleado guardado.');
     return newItem;
   }, [showMessage]);
 
   const updateEmpleado = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'empleados', id), { ...data, id });
+    setDoc(doc(db, 'empleados', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Empleado actualizado.');
   }, [showMessage]);
 
   const addTurno = useCallback(async (data) => {
     const id = 'turno_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'turnos', id), newItem);
+    setDoc(doc(db, 'turnos', id), newItem).catch(err => console.error(err));
     invalidateCache('turnos');
     setTurnos(prev => [newItem, ...prev]);
     showMessage('Turno registrado.');
@@ -448,7 +534,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateTurno = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'turnos', id), { ...data, id });
+    setDoc(doc(db, 'turnos', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('turnos');
     setTurnos(prev => prev.map(t => t.id === id ? { ...data, id } : t));
     showMessage('Turno actualizado.');
@@ -457,7 +543,7 @@ export function AppProvider({ children }) {
   const addNomina = useCallback(async (data) => {
     const id = 'nom_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'nominas', id), newItem);
+    setDoc(doc(db, 'nominas', id), newItem).catch(err => console.error(err));
     invalidateCache('nominas');
     setNominas(prev => [newItem, ...prev]);
     showMessage('Nómina registrada.');
@@ -465,14 +551,31 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateNomina = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'nominas', id), { ...data, id });
+    setDoc(doc(db, 'nominas', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('nominas');
     setNominas(prev => prev.map(n => n.id === id ? { ...data, id } : n));
     showMessage('Nómina actualizada.');
   }, [showMessage, invalidateCache]);
 
+  const addRepartoPropinas = useCallback(async (data) => {
+    const id = 'rep_prop_' + Date.now();
+    const newItem = { ...data, id };
+    setDoc(doc(db, 'repartosPropinas', id), newItem).catch(err => console.error(err));
+    invalidateCache('repartosPropinas');
+    setRepartosPropinas(prev => [newItem, ...prev]);
+    showMessage('Reparto de propinas registrado.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateRepartoPropinas = useCallback(async (id, data) => {
+    setDoc(doc(db, 'repartosPropinas', id), { ...data, id }).catch(err => console.error(err));
+    invalidateCache('repartosPropinas');
+    setRepartosPropinas(prev => prev.map(r => r.id === id ? { ...data, id } : r));
+    showMessage('Reparto de propinas actualizado.');
+  }, [showMessage, invalidateCache]);
+
   const setConfigFinanzasWrapper = useCallback(async (data) => {
-    await setDoc(doc(db, 'config', 'finanzas'), data);
+    setDoc(doc(db, 'config', 'finanzas'), data).catch(err => console.error(err));
     showMessage('Configuración financiera guardada.');
   }, [showMessage]);
 
@@ -483,7 +586,7 @@ export function AppProvider({ children }) {
   const addOrdenCompra = useCallback(async (data) => {
     const id = data.id || 'oc_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'ordenesCompra', id), newItem);
+    setDoc(doc(db, 'ordenesCompra', id), newItem).catch(err => console.error(err));
     invalidateCache('ordenesCompra');
     setOrdenesCompra(prev => [newItem, ...prev.filter(o => o.id !== id)]);
     showMessage('Orden de compra registrada.');
@@ -491,7 +594,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateOrdenCompra = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'ordenesCompra', id), { ...data, id });
+    setDoc(doc(db, 'ordenesCompra', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('ordenesCompra');
     setOrdenesCompra(prev => prev.map(o => o.id === id ? { ...data, id } : o));
   }, [invalidateCache]);
@@ -499,14 +602,14 @@ export function AppProvider({ children }) {
   const addLote = useCallback(async (data) => {
     const id = data.id || 'lot_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'lotes', id), newItem);
+    setDoc(doc(db, 'lotes', id), newItem).catch(err => console.error(err));
     invalidateCache('lotes');
     setLotes(prev => [newItem, ...prev]);
     return newItem;
   }, [invalidateCache]);
 
   const updateLote = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'lotes', id), { ...data, id });
+    setDoc(doc(db, 'lotes', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('lotes');
     setLotes(prev => prev.map(l => l.id === id ? { ...data, id } : l));
   }, [invalidateCache]);
@@ -514,7 +617,7 @@ export function AppProvider({ children }) {
   const addRecepcion = useCallback(async (data) => {
     const id = 'rec_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'recepciones', id), newItem);
+    setDoc(doc(db, 'recepciones', id), newItem).catch(err => console.error(err));
     invalidateCache('recepciones');
     setRecepciones(prev => [newItem, ...prev]);
     return newItem;
@@ -523,7 +626,7 @@ export function AppProvider({ children }) {
   const addRequisicion = useCallback(async (data) => {
     const id = data.id || 'req_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'requisiciones', id), newItem);
+    setDoc(doc(db, 'requisiciones', id), newItem).catch(err => console.error(err));
     invalidateCache('requisiciones');
     setRequisiciones(prev => [newItem, ...prev.filter(r => r.id !== id)]);
     showMessage('Requisición registrada.');
@@ -531,7 +634,7 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const updateRequisicion = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'requisiciones', id), { ...data, id });
+    setDoc(doc(db, 'requisiciones', id), { ...data, id }).catch(err => console.error(err));
     invalidateCache('requisiciones');
     setRequisiciones(prev => prev.map(r => r.id === id ? { ...data, id } : r));
   }, [invalidateCache]);
@@ -539,34 +642,60 @@ export function AppProvider({ children }) {
   // Recibe una OC: crea lotes, registra recepción valorizada y cierra la OC.
   const recibirOrdenCompra = useCallback(async (oc, lineas) => {
     let valorEntrada = 0;
+    const promises = [];
+    const newLotes = [];
     for (const ln of lineas) {
       const qty = parseFloat(ln.qty) || 0;
       if (qty <= 0) continue;
       const ins = insumosRef.current.find(i => i.id === ln.insumoId);
-      const costoUnit = (ins && (ins.costo || ins.costoBase)) || parseFloat(ln.precio) || 0;
-      valorEntrada += qty * costoUnit;
+      
+      const matchedPres = presentacionesRef.current.find(p => 
+        p.insumoId === ln.insumoId && 
+        (p.nombre.toLowerCase().includes(ln.name.toLowerCase()) || 
+         ln.name.toLowerCase().includes(p.nombre.toLowerCase()) ||
+         p.nombre.toLowerCase().includes(ln.unit.toLowerCase()) ||
+         ln.unit.toLowerCase().includes(p.nombre.toLowerCase()))
+      ) || presentacionesRef.current.find(p => p.insumoId === ln.insumoId);
+
+      const contentFactor = matchedPres ? (parseFloat(matchedPres.contenido || matchedPres.rendimiento || matchedPres.rend) || 1) : 1;
+      const qtyBase = qty * contentFactor;
+      const unitBase = ins ? ins.unidad : ln.unit;
+      
+      const costoUnit = matchedPres 
+        ? (parseFloat(matchedPres.costoUnitario) || (parseFloat(ln.precio) / contentFactor) || 0)
+        : ((ins && (ins.costo || ins.costoBase)) || parseFloat(ln.precio) || 0);
+
+      valorEntrada += qtyBase * costoUnit;
       const id = 'lot_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
       const lote = {
-        id, insumoId: ln.insumoId || '', insumo: ln.name, qty,
-        unidad: ln.unit, zona: ln.zona || '', expDate: ln.expDate || '',
+        id, insumoId: ln.insumoId || '', insumo: ln.name, qty: qtyBase,
+        unidad: unitBase, zona: ln.zona || '', expDate: ln.expDate || '',
         costoUnit,
         code: 'L-' + Math.floor(1000 + Math.random() * 9000),
         ocId: oc.id, fecha: new Date().toISOString().split('T')[0],
       };
-      await setDoc(doc(db, 'lotes', id), lote);
-      setLotes(prev => [lote, ...prev]);
+      promises.push(setDoc(doc(db, 'lotes', id), lote));
+      newLotes.push(lote);
     }
+    setLotes(prev => [...newLotes, ...prev]);
+
+    const recId = 'rec_' + Date.now();
     const rec = {
-      id: 'rec_' + Date.now(), ocId: oc.id, prov: oc.prov,
+      id: recId, ocId: oc.id, prov: oc.prov,
       fecha: new Date().toISOString().split('T')[0],
       timestamp: new Date().toISOString(), valor: valorEntrada,
     };
-    await setDoc(doc(db, 'recepciones', rec.id), rec);
+    promises.push(setDoc(doc(db, 'recepciones', recId), rec));
     setRecepciones(prev => [rec, ...prev]);
+
     if (oc.id) {
-      await setDoc(doc(db, 'ordenesCompra', oc.id), { ...oc, status: 'Recibida', recibidaEn: rec.timestamp });
-      setOrdenesCompra(prev => prev.map(o => o.id === oc.id ? { ...o, status: 'Recibida' } : o));
+      const updatedOc = { ...oc, status: 'Recibida', recibidaEn: rec.timestamp };
+      promises.push(setDoc(doc(db, 'ordenesCompra', oc.id), updatedOc));
+      setOrdenesCompra(prev => prev.map(o => o.id === oc.id ? updatedOc : o));
     }
+    
+    Promise.all(promises).catch(err => console.error(err));
+
     invalidateCache('lotes'); invalidateCache('recepciones'); invalidateCache('ordenesCompra');
     showMessage('📦 Mercancía ingresada y loteada correctamente.');
     return rec;
@@ -575,13 +704,13 @@ export function AppProvider({ children }) {
   const addEvento = useCallback(async (data) => {
     const id = 'ev_' + Date.now();
     const newItem = { ...data, id };
-    await setDoc(doc(db, 'eventos', id), newItem);
+    setDoc(doc(db, 'eventos', id), newItem).catch(err => console.error(err));
     showMessage('Evento guardado.');
     return newItem;
   }, [showMessage]);
 
   const updateEvento = useCallback(async (id, data) => {
-    await setDoc(doc(db, 'eventos', id), { ...data, id });
+    setDoc(doc(db, 'eventos', id), { ...data, id }).catch(err => console.error(err));
     showMessage('Evento actualizado.');
   }, [showMessage]);
 
@@ -592,6 +721,8 @@ export function AppProvider({ children }) {
       subreceta: 'subRecetas',
       producto: 'productos',
       proveedor: 'proveedores',
+      cliente: 'clientes',
+      area: 'areas',
       evento: 'eventos',
       compra: 'compras',
       gasto: 'gastos',
@@ -610,9 +741,9 @@ export function AppProvider({ children }) {
       lote: 'lotes',
       recepcion: 'recepciones',
       requisicion: 'requisiciones',
+      produccion: 'producciones',
     };
 
-    // Map type → local state setter for on-demand collections
     const onDemandSetters = {
       compra: setCompras, gasto: setGastos, venta: setVentasLog,
       inventario: setInventarios, formatoInventario: setFormatosInventario,
@@ -620,6 +751,7 @@ export function AppProvider({ children }) {
       comanda: setComandas, turno: setTurnos, nomina: setNominas,
       ordenCompra: setOrdenesCompra, lote: setLotes,
       recepcion: setRecepciones, requisicion: setRequisiciones,
+      produccion: setProducciones,
     };
 
     const collName = collectionMap[type];
@@ -632,13 +764,13 @@ export function AppProvider({ children }) {
         const updatedInsumos = recalcularCostosInsumo(pres.insumoId, insumosRef.current, updatedPres);
         const updatedInsumoItem = updatedInsumos.find(i => i.id === pres.insumoId);
 
-        await deleteDoc(doc(db, 'presentaciones', id));
+        deleteDoc(doc(db, 'presentaciones', id)).catch(err => console.error(err));
         if (updatedInsumoItem) {
-          await setDoc(doc(db, 'insumos', pres.insumoId), updatedInsumoItem);
+          setDoc(doc(db, 'insumos', pres.insumoId), updatedInsumoItem).catch(err => console.error(err));
         }
       }
     } else {
-      await deleteDoc(doc(db, collName, id));
+      deleteDoc(doc(db, collName, id)).catch(err => console.error(err));
     }
 
     // Invalidate cache & update local state for on-demand collections
@@ -651,12 +783,12 @@ export function AppProvider({ children }) {
   }, [showMessage, invalidateCache]);
 
   const setPerfilNegocioWrapper = useCallback(async (data) => {
-    await setDoc(doc(db, 'perfil', 'negocio'), data);
+    setDoc(doc(db, 'perfil', 'negocio'), data).catch(err => console.error(err));
     showMessage('Perfil guardado.');
   }, [showMessage]);
 
   const exportarDatos = useCallback(() => {
-    const data = { insumos, presentaciones, subRecetas, productos, proveedores, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas };
+    const data = { insumos, presentaciones, subRecetas, productos, proveedores, clientes, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas };
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(data));
     const a = document.createElement('a');
     a.href = dataStr;
@@ -665,7 +797,7 @@ export function AppProvider({ children }) {
     a.click();
     a.remove();
     showMessage('Datos exportados.');
-  }, [insumos, presentaciones, subRecetas, productos, proveedores, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas, showMessage]);
+  }, [insumos, presentaciones, subRecetas, productos, proveedores, clientes, eventos, gastos, compras, ventasLog, perfilNegocio, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas, showMessage]);
 
   const importarDatos = useCallback(async (file) => {
     const reader = new FileReader();
@@ -680,6 +812,7 @@ export function AppProvider({ children }) {
           if (imp.subRecetas) imp.subRecetas.forEach(s => promises.push(setDoc(doc(db, 'subRecetas', s.id), s)));
           if (imp.productos) imp.productos.forEach(p => promises.push(setDoc(doc(db, 'productos', p.id), p)));
           if (imp.proveedores) imp.proveedores.forEach(p => promises.push(setDoc(doc(db, 'proveedores', p.id), p)));
+          if (imp.clientes) imp.clientes.forEach(c => promises.push(setDoc(doc(db, 'clientes', c.id), c)));
           if (imp.eventos) imp.eventos.forEach(ev => promises.push(setDoc(doc(db, 'eventos', ev.id), ev)));
           if (imp.compras) imp.compras.forEach(c => promises.push(setDoc(doc(db, 'compras', c.id), c)));
           if (imp.gastos) imp.gastos.forEach(g => promises.push(setDoc(doc(db, 'gastos', g.id), g)));
@@ -713,29 +846,69 @@ export function AppProvider({ children }) {
     reader.readAsText(file);
   }, [showMessage, invalidateCache]);
 
+  const login = useCallback((nombre, password) => {
+    const emp = empleados.find(e => e.nombre.toLowerCase() === nombre.trim().toLowerCase() && e.password === password)
+    if (emp) {
+      localStorage.setItem('costmaster_usuario', JSON.stringify(emp))
+      setUsuarioLogueado(emp)
+      return { success: true, user: emp }
+    }
+    return { success: false, message: 'Usuario o contraseña incorrectos.' }
+  }, [empleados])
+
+  const logout = useCallback(() => {
+    localStorage.removeItem('costmaster_usuario')
+    setUsuarioLogueado(null)
+  }, [])
+
+  const registrarPrimerAdmin = useCallback(async (nombre, password) => {
+    const id = 'emp_' + Date.now()
+    const newAdmin = {
+      id,
+      nombre: nombre.trim(),
+      rol: 'Director General',
+      area: 'Administracion',
+      estatus: 'activo',
+      rango: 'administrador',
+      password,
+      fechaIngreso: new Date().toISOString().split('T')[0],
+      salarioDiario: 0
+    }
+    setDoc(doc(db, 'empleados', id), newAdmin).catch(err => console.error(err))
+    setEmpleados(prev => [newAdmin, ...prev])
+    localStorage.setItem('costmaster_usuario', JSON.stringify(newAdmin))
+    setUsuarioLogueado(newAdmin)
+    showMessage('Administrador registrado e inicio de sesión automático.')
+    return newAdmin
+  }, [showMessage])
+
   const value = {
     // State
-    insumos, presentaciones, subRecetas: activeSubRecetas, productos: activeProductos, proveedores, eventos,
+    insumos, presentaciones, subRecetas: activeSubRecetas, productos: activeProductos, proveedores, clientes, areas, eventos,
     perfilNegocio, compras, gastos, ventasLog, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas,
-    ordenesCompra, lotes, recepciones, requisiciones, toasts,
+    ordenesCompra, lotes, recepciones, requisiciones, producciones, toasts, repartosPropinas,
+    // States
+    usuarioLogueado, sidebarCollapsed, toggleSidebar,
     // Setters
-    setInsumos, setPresentaciones, setSubRecetas, setProductos, setProveedores,
+    setInsumos, setPresentaciones, setSubRecetas, setProductos, setProveedores, setClientes, setAreas,
     setEventos, setPerfilNegocio: setPerfilNegocioWrapper, setCompras, setGastos, setVentasLog, setServicios,
     setInventarios, setFormatosInventario, setMermas, setConfigMermas: setConfigMermasWrapper,
     setDescuentos, setDescuentosAplicados, setConfigFinanzas: setConfigFinanzasWrapper,
     setComandas, setConfigPiso: setConfigPisoWrapper,
-    setEmpleados, setTurnos, setNominas,
+    setEmpleados, setTurnos, setNominas, setProducciones, setRepartosPropinas,
     // CRUD
     addInsumo, updateInsumo, addPresentacion, updatePresentacion,
     addSubReceta, updateSubReceta, addProducto, updateProducto,
-    addProveedor, updateProveedor, addCompra, updateCompra,
-    addGasto, updateGasto, addVenta, updateVenta,
-    addServicio, updateServicio, addEvento, updateEvento,
+    addProveedor, updateProveedor, addCliente, updateCliente, addCompra, updateCompra,
+    addGasto, updateGasto, addVenta, updateVenta, addProduccion,
+    addServicio, updateServicio, addArea, updateArea, addEvento, updateEvento,
     addInventario, updateInventario, addFormatoInventario, updateFormatoInventario,
     addMerma, updateMerma,
     addDescuento, updateDescuento, addDescuentoAplicado, updateDescuentoAplicado,
     addComanda, updateComanda,
-    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina,
+    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, updateRepartoPropinas,
+    // Auth helpers
+    login, logout, registrarPrimerAdmin,
     // WMS / Almacén CRUD
     addOrdenCompra, updateOrdenCompra, addLote, updateLote, addRecepcion,
     addRequisicion, updateRequisicion, recibirOrdenCompra,
@@ -743,7 +916,7 @@ export function AppProvider({ children }) {
     // On-demand fetch functions (call these when entering a section)
     fetchCompras, fetchGastos, fetchVentasLog, fetchInventarios, fetchFormatosInventario,
     fetchMermas, fetchDescuentosAplicados, fetchComandas, fetchTurnos, fetchNominas,
-    fetchOrdenesCompra, fetchLotes, fetchRecepciones, fetchRequisiciones,
+    fetchOrdenesCompra, fetchLotes, fetchRecepciones, fetchRequisiciones, fetchProducciones, fetchRepartosPropinas,
     // System
     exportarDatos, importarDatos, doRecalcInsumo: (insumoId) => recalcularCostosInsumo(insumoId, insumosRef.current, presentacionesRef.current)
   };

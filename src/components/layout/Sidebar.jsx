@@ -19,55 +19,57 @@ import {
   Flame,
   Tags,
   DollarSign,
-  ChefHat,
   Users,
+  Contact,
   Boxes,
-  Tablet,
   ExternalLink,
   Menu,
-  X
+  X,
+  BookOpen,
+  BookUser,
+  ChevronLeft
 } from 'lucide-react'
 
 const navItems = [
   { type: 'divider', label: 'Direccion' },
-  { path: '/dashboard', label: 'Dashboard Operativo', icon: LayoutDashboard },
-  { path: '/finanzas', label: 'Finanzas & Food Cost', icon: DollarSign },
+  { path: '/dashboard', label: 'Dashboard & Finanzas', icon: LayoutDashboard },
   { path: '/eventos', label: 'Cotizaciones', icon: Calculator, badge: true },
   { path: '/perfil', label: 'Perfil Negocio', icon: Building2 },
 
   { type: 'divider', label: 'Catalogo & Costos' },
-  { path: '/insumos', label: 'Insumos Base', icon: Wheat },
-  { path: '/presentaciones', label: 'Presentaciones', icon: Package },
-  { path: '/subrecetas', label: 'Sub-Recetas', icon: Soup },
-  { path: '/productos', label: 'Catalogo Productos', icon: Utensils },
-  { path: '/servicios', label: 'Servicios', icon: Wrench },
-  { path: '/descuentos', label: 'Descuentos', icon: Tags },
+  { path: '/insumos', label: 'Insumos & Presentaciones', icon: Wheat },
+  { path: '/catalogo', label: 'Catálogo & Recetas', icon: BookOpen },
 
   { type: 'divider', label: 'Abastecimiento' },
-  { path: '/proveedores', label: 'Proveedores', icon: Truck },
-  { path: '/compras', label: 'Compras (Portal B2B)', icon: ShoppingCart },
-  { path: '/almacen', label: 'Almacen / WMS', icon: Boxes },
-  { path: '/gastos', label: 'Gastos Operativos', icon: Receipt },
+  { path: '/compras', label: 'Compras y Gastos', icon: ShoppingCart },
+  { path: '/almacen', label: 'Almacén', icon: Boxes },
 
   { type: 'divider', label: 'Operacion & Control' },
-  { path: '/ventas', label: 'Ventas Reales', icon: TrendingUp },
-  { path: '/inventarios', label: 'Inventarios', icon: ClipboardList },
-  { path: '/mermas', label: 'Mermas', icon: Flame },
-  { path: '/piso', label: 'Piso / Cocina / Barra', icon: ChefHat },
-  { path: '/rh', label: 'Recursos Humanos', icon: Users },
+  { path: '/ventas', label: 'Comandero', icon: Utensils },
+  { path: '/directorio', label: 'Directorio', icon: BookUser },
 
   { type: 'divider', label: 'Herramientas IA' },
   { path: '/chatbot', label: 'Chatbot IA', icon: Bot },
-
-  { type: 'divider', label: 'Apps de Piso' },
-  { launch: '/apps/pos/index.html', label: 'POS / Comandero', icon: Tablet },
-  { launch: '/apps/kds/index.html', label: 'KDS / Cocina', icon: ChefHat },
 ]
 
 export default function Sidebar() {
-  const { eventos } = useApp()
+  const { eventos, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar } = useApp()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
+
+  const isCajero = usuarioLogueado?.rango === 'cajero'
+
+  // Filter items
+  const filteredNavItems = navItems.filter((item) => {
+    if (isCajero) {
+      // Cashier only sees Operating divider and Comandero path
+      if (item.type === 'divider') {
+        return item.label === 'Operacion & Control'
+      }
+      return item.path === '/ventas'
+    }
+    return true
+  })
 
   const hoy = new Date(); hoy.setHours(0,0,0,0)
   const pendientes = eventos.filter(ev => {
@@ -128,14 +130,25 @@ export default function Sidebar() {
           transform transition-transform duration-300 ease-in-out overflow-y-auto
           lg:relative lg:translate-x-0 lg:w-64 lg:flex-shrink-0
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
+          ${sidebarCollapsed ? 'lg:hidden' : ''}
         `}
       >
         <div className="p-6 lg:p-8 flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold tracking-tighter flex items-center gap-2">
-              <span className="text-amber-500">{'◈'}</span> CostMaster <span className="font-light">Pro</span>
-            </h1>
-            <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-bold">Gestion Integral</p>
+          <div className="flex items-center justify-between w-full">
+            <div>
+              <h1 className="text-xl font-bold tracking-tighter flex items-center gap-2">
+                <span className="text-amber-500">◈</span> CostMaster <span className="font-light">Pro</span>
+              </h1>
+              <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-bold">Gestion Integral</p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              className="hidden lg:flex p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              title="Ocultar barra lateral"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
           </div>
           <button
             onClick={() => setMobileOpen(false)}
@@ -153,8 +166,8 @@ export default function Sidebar() {
           </div>
         </div>
 
-        <nav className="mt-2 px-3 lg:px-4 space-y-0.5 pb-8">
-          {navItems.map((item, idx) => {
+        <nav className="mt-2 px-3 lg:px-4 space-y-0.5 pb-20">
+          {filteredNavItems.map((item, idx) => {
             if (item.type === 'divider') {
               return <div key={idx} className="py-2 text-[10px] text-slate-500 font-bold uppercase px-4 mt-2">{item.label}</div>
             }
@@ -196,6 +209,27 @@ export default function Sidebar() {
               </NavLink>
             )
           })}
+
+          {/* User profile & Logout inline */}
+          {usuarioLogueado && (
+            <div className="mt-8 pt-4 border-t border-slate-800 space-y-2.5">
+              <div className="flex items-center gap-2.5 px-4">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-xs uppercase text-white shadow">
+                  {usuarioLogueado.nombre.charAt(0)}
+                </div>
+                <div className="overflow-hidden">
+                  <p className="text-xs font-bold text-slate-200 truncate uppercase">{usuarioLogueado.nombre}</p>
+                  <p className="text-[9px] font-semibold text-slate-400 capitalize">{usuarioLogueado.rango || 'cajero'}</p>
+                </div>
+              </div>
+              <button
+                onClick={logout}
+                className="w-full bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-bold py-2 rounded-xl text-xs transition-all cursor-pointer text-center"
+              >
+                Cerrar Sesión
+              </button>
+            </div>
+          )}
         </nav>
       </aside>
     </>
