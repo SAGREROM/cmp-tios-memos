@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { LayoutDashboard, DollarSign, BarChart2 } from 'lucide-react'
+import { LayoutDashboard, DollarSign, BarChart2, FileSpreadsheet } from 'lucide-react'
 
 import Dashboard from './Dashboard'
 import FinanzasSection from '../finanzas/FinanzasSection'
+import ReportesEjecutivosSection from './ReportesEjecutivosSection'
 
 const TABS = [
   { id: 'dashboard', label: 'Análisis de Operación', icon: LayoutDashboard, desc: 'Resumen general, salud financiera y metas.' },
   { id: 'finanzas', label: 'Finanzas & Food Cost', icon: DollarSign, desc: 'Análisis detallado de utilidades, mermas y costeo.' },
+  { id: 'reportes', label: 'Centro de Reportes Ejecutivos', icon: FileSpreadsheet, desc: 'Reportes oficiales de P&L, ventas, mermas, egresos y nómina.' },
 ]
 
 export default function DashboardFinanzasSection() {
@@ -35,11 +37,11 @@ export default function DashboardFinanzasSection() {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                 active ? 'bg-slate-900 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <Icon className="w-4 h-4" /> {t.label}
+              <Icon className="w-4 h-4 text-blue-400" /> {t.label}
             </button>
           )
         })}
@@ -48,6 +50,7 @@ export default function DashboardFinanzasSection() {
       {/* ── Content ── */}
       {tab === 'dashboard' && <Dashboard />}
       {tab === 'finanzas' && <FinanzasSection />}
+      {tab === 'reportes' && <ReportesEjecutivosSection />}
     </div>
   )
 }

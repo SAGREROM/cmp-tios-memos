@@ -3,15 +3,20 @@ import { useApp } from '../../../context/AppContext'
 import { formatCurrency } from '../../../utils/formatters'
 import { ClipboardList, Plus, Trash2, CheckCircle2, ChevronRight, Calculator } from 'lucide-react'
 
-export default function RecetasProduccionesTab() {
+export default function RecetasProduccionesTab({ onRequisicionGenerada }) {
   const {
     productos,
     subRecetas,
     insumos,
+    presentaciones,
+    proveedores,
     areas,
     addRequisicion,
-    showMessage
+    showMessage,
+    usuarioLogueado
   } = useApp()
+
+  const isAdmin = usuarioLogueado?.rango === 'administrador'
 
   // Form selections
   const [selectedType, setSelectedType] = useState('prod') // 'prod' | 'sub'
@@ -20,6 +25,8 @@ export default function RecetasProduccionesTab() {
   const [recipeSearch, setRecipeSearch] = useState('')
   const [showRecipeDropdown, setShowRecipeDropdown] = useState(false)
   const [requisicionArea, setRequisicionArea] = useState('Cocina')
+  const [requisicionTitulo, setRequisicionTitulo] = useState('')
+  const [requisicionGrupo, setRequisicionGrupo] = useState('Producción')
   
   // List of selected dishes / productions for compiling
   const [selectedItems, setSelectedItems] = useState([])
@@ -138,10 +145,21 @@ export default function RecetasProduccionesTab() {
     let totalValue = 0
 
     Object.keys(compiledNeededInsumos).forEach(insId => {
-      const ins = insumos.find(i => i.id === insId)
+      const ins = insumos.find(i => String(i.id).trim() === String(insId).trim())
       if (!ins) return
       const qty = compiledNeededInsumos[insId]
-      const precioUnit = ins.costoPromedio || ins.costoBase || ins.costo || 0
+
+      // Buscar si el insumo tiene presentaciones creadas
+      const matchedPres = (presentaciones || []).find(p => String(p.insumoId || '').trim() === String(insId).trim())
+      
+      const rawProv = matchedPres ? (matchedPres.prov || matchedPres.proveedorId || '') : ''
+      const provObj = (proveedores || []).find(p => String(p.id) === String(rawProv) || (p.nombre && p.nombre.toLowerCase() === String(rawProv).toLowerCase()))
+      const proveedor = provObj ? provObj.nombre : (rawProv || 'Sin Proveedor')
+
+      const precioUnit = matchedPres
+        ? ((parseFloat(matchedPres.costo) || 0) / (parseFloat(matchedPres.rend) || 1))
+        : (ins.costoPromedio || ins.costoBase || ins.costo || 0)
+
       const totalItem = precioUnit * qty
       totalValue += totalItem
 
@@ -152,6 +170,7 @@ export default function RecetasProduccionesTab() {
         unit: ins.unidad || 'U',
         qty,
         precioUnit,
+        proveedor,
         total: totalItem
       })
     })
@@ -170,16 +189,18 @@ export default function RecetasProduccionesTab() {
       total: totalValue,
       rawList: list
     }
-  }, [compiledNeededInsumos, insumos])
+  }, [compiledNeededInsumos, insumos, presentaciones, proveedores])
 
   const handleGenerateRequisition = async () => {
     if (groupedNeededItems.rawList.length === 0) return
 
     const newRequisicion = {
-      id: 'REQ_REC_' + Date.now(),
+      titulo: requisicionTitulo.trim() || 'Requisición de Producción',
+      grupo: requisicionGrupo.trim() || 'Producción',
+      chef: usuarioLogueado?.nombre || usuarioLogueado?.name || usuarioLogueado?.email || 'Usuario Activo',
       fecha: new Date().toISOString().split('T')[0],
       origen: 'marketplace',
-      proveedor: 'Sin Proveedor',
+      proveedor: 'Múltiple',
       area: requisicionArea,
       total: groupedNeededItems.total,
       recetas: selectedItems.map(item => {
@@ -194,18 +215,26 @@ export default function RecetasProduccionesTab() {
           unit: itemUnit
         }
       }),
-      items: groupedNeededItems.rawList.map(item => ({
-        name: item.nombre,
-        qty: item.qty,
-        unit: item.unit,
-        precio: item.precioUnit,
-        proveedor: 'Sin Proveedor'
-      }))
+      items: groupedNeededItems.rawList
+        .map(item => ({
+          name: item.nombre,
+          qty: item.qty,
+          unit: item.unit,
+          precio: item.precioUnit,
+          proveedor: item.proveedor || 'Sin Proveedor'
+        }))
+        .sort((a, b) => (a.proveedor || '').toLowerCase().localeCompare((b.proveedor || '').toLowerCase()))
     }
 
-    await addRequisicion(newRequisicion)
+    const createdReq = await addRequisicion(newRequisicion)
     setSelectedItems([])
+    setRequisicionTitulo('')
     showMessage('Requisición por receta generada con éxito.', 'success')
+    if (onRequisicionGenerada) {
+      setTimeout(() => {
+        onRequisicionGenerada(createdReq?.id || newRequisicion.id)
+      }, 800)
+    }
   }
 
   return (
@@ -249,39 +278,40 @@ export default function RecetasProduccionesTab() {
               </div>
             </div>
 
+            {/* Dropdown search */}
             <div className="relative">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Seleccionar Receta</label>
               <input
                 type="text"
+                placeholder={selectedType === 'prod' ? "Buscar platillo..." : "Buscar sub-receta..."}
                 value={recipeSearch}
+                onFocus={() => setShowRecipeDropdown(true)}
                 onChange={e => {
                   setRecipeSearch(e.target.value)
-                  setSelectedItemId('')
                   setShowRecipeDropdown(true)
+                  setSelectedItemId('')
                 }}
-                onFocus={() => setShowRecipeDropdown(true)}
-                onBlur={() => setTimeout(() => setShowRecipeDropdown(false), 200)}
-                className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-amber-100 text-sm font-semibold text-slate-700"
-                placeholder="Buscar receta..."
+                className="w-full text-xs font-semibold p-3 border border-slate-200 rounded-xl outline-none focus:border-amber-400"
               />
               {showRecipeDropdown && (
-                <div className="absolute z-30 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
+                <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto">
                   {filteredOptions.length === 0 ? (
-                    <div className="px-4 py-3 text-xs text-slate-500 italic">No se encontraron recetas</div>
+                    <div className="p-3 text-xs text-slate-400 text-center">No hay resultados</div>
                   ) : (
                     filteredOptions.map(opt => (
-                      <div
+                      <button
                         key={opt.id}
-                        onMouseDown={() => {
+                        type="button"
+                        onClick={() => {
                           setSelectedItemId(opt.id)
-                          setRecipeSearch(opt.nombre || '')
+                          setRecipeSearch(opt.nombre)
                           setShowRecipeDropdown(false)
                         }}
-                        className="px-4 py-2 hover:bg-amber-50 cursor-pointer text-slate-700 border-b border-slate-50 font-semibold flex justify-between text-xs"
+                        className="w-full text-left px-4 py-2.5 hover:bg-slate-50 text-xs font-semibold text-slate-700 border-b border-slate-50 flex justify-between items-center cursor-pointer"
                       >
                         <span>{opt.nombre}</span>
-                        <span className="text-[9px] text-slate-400 font-bold uppercase">{opt.unidad}</span>
-                      </div>
+                        <span className="text-[10px] text-slate-400 font-normal">Base: {opt.rend} {opt.unidad}</span>
+                      </button>
                     ))
                   )}
                 </div>
@@ -289,130 +319,146 @@ export default function RecetasProduccionesTab() {
             </div>
 
             {selectedRecipe && (
-              <div className="bg-amber-50 border border-amber-100 p-3 rounded-2xl text-slate-600 text-[11px] space-y-0.5 animate-in fade-in duration-200">
-                <p className="font-bold text-slate-700 mb-1">Detalle de la Receta Seleccionada:</p>
-                {selectedType === 'prod' ? (
-                  <p>Unidad de medida: <span className="font-black text-amber-700">Platillo / Porción (unids)</span></p>
-                ) : (
-                  <p>
-                    Unidad de medida: <span className="font-black text-amber-700">{selectedRecipe.unidad || 'gr'}</span> (Rendimiento estándar: <span className="font-black text-amber-700">{selectedRecipe.rend || 1000} {selectedRecipe.unidad || 'gr'}</span>)
-                  </p>
-                )}
+              <div className="bg-amber-50/80 border border-amber-200/60 p-3 rounded-2xl text-xs text-amber-900 space-y-1 animate-in fade-in duration-200">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold">{selectedRecipe.nombre}</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-200 text-amber-900 font-black text-[9px] uppercase tracking-wider">
+                    {selectedType === 'prod' ? 'Platillo' : 'Sub-Receta'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-800">
+                  Unidad de medida: <strong className="font-black text-amber-950 uppercase">{selectedType === 'prod' ? 'unidades (unids)' : (selectedRecipe.unidad || 'gr')}</strong>
+                  {selectedType === 'sub' && selectedRecipe.rend && (
+                    <span> (Rendimiento estándar: <strong>{selectedRecipe.rend} {selectedRecipe.unidad || 'gr'}</strong>)</span>
+                  )}
+                </p>
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2">
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Cantidad a Producir</label>
-                <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl pr-3">
+            <div className="grid grid-cols-2 gap-3 items-end">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                  Cantidad a Producir
+                </label>
+                <div className="relative flex items-center">
                   <input
                     type="number"
-                    min="0.01"
-                    step="0.01"
+                    min="0.1"
+                    step="any"
                     value={targetQty}
                     onChange={e => setTargetQty(e.target.value)}
-                    placeholder="Cantidad"
-                    className="w-full bg-transparent border-none px-4 py-3 outline-none text-sm font-semibold text-slate-700 focus:ring-0"
-                    required
+                    className="w-full text-xs font-semibold p-3 pr-14 border border-slate-200 rounded-xl outline-none focus:border-amber-400"
                   />
-                  {selectedRecipe && (
-                    <span className="text-slate-400 font-black text-[10px] uppercase">
-                      {selectedType === 'prod' ? 'unids' : (selectedRecipe.unidad || 'gr')}
-                    </span>
-                  )}
+                  <span className="absolute right-3 text-[11px] font-black text-slate-400 uppercase pointer-events-none">
+                    {selectedRecipe ? (selectedType === 'prod' ? 'unids' : (selectedRecipe.unidad || 'gr')) : (selectedType === 'prod' ? 'unids' : 'gr')}
+                  </span>
                 </div>
               </div>
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  className="w-full bg-amber-500 text-white font-bold py-3.5 rounded-xl hover:bg-amber-600 transition-all shadow-md shadow-amber-100 flex items-center justify-center gap-1 cursor-pointer text-xs uppercase tracking-wider"
-                >
-                  <Plus className="w-4 h-4" /> Agregar
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs p-3.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Agregar
+              </button>
             </div>
           </form>
         </div>
 
-        {/* Selected inputs preview list */}
+        {/* Selected List */}
         <div className="glass-card p-6 rounded-3xl shadow-sm border border-slate-100 bg-white">
-          <h4 className="font-bold text-xs text-slate-400 uppercase tracking-widest mb-4">Lista de Producción Estimada</h4>
+          <h4 className="font-bold text-xs text-slate-400 uppercase tracking-widest mb-3">Platillos / Producciones a Requerir</h4>
           {selectedItems.length === 0 ? (
-            <p className="text-xs text-slate-400 italic py-6 text-center">No hay recetas agregadas para calcular aún.</p>
+            <p className="text-xs text-slate-400 text-center py-6">No has agregado elementos al cálculo.</p>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto pr-1">
-              {selectedItems.map((item, idx) => {
-                const itemUnit = item.type === 'prod'
-                  ? 'unids'
-                  : (subRecetas.find(s => s.id === item.id)?.unidad || 'gr')
-                return (
-                  <div key={idx} className="flex justify-between items-center py-3">
-                    <div>
-                      <p className="font-bold text-slate-800 text-sm">{item.nombre}</p>
-                      <span className="text-[9px] font-extrabold uppercase bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
-                        {item.type === 'prod' ? 'Platillo' : 'Producción'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-black text-slate-700 text-sm">{item.qty} {itemUnit}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSelectedItem(idx)}
-                        className="text-slate-300 hover:text-red-500 p-1 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+            <div className="space-y-2">
+              {selectedItems.map((st, idx) => (
+                <div key={idx} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl text-xs">
+                  <div>
+                    <span className="font-bold text-slate-800">{st.nombre}</span>
+                    <span className="text-[10px] text-slate-400 ml-2">({st.type === 'prod' ? 'Platillo' : 'Sub-receta'})</span>
                   </div>
-                )
-              })}
+                  <div className="flex items-center gap-3">
+                    <span className="font-black text-slate-700 bg-white px-2.5 py-1 rounded-lg border border-slate-100 shadow-2xs">{st.qty}</span>
+                    <button type="button" onClick={() => handleRemoveSelectedItem(idx)} className="text-slate-300 hover:text-red-500 cursor-pointer">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
       </div>
 
-      {/* ── RESOLVED SHOPPING LIST PANEL (RIGHT) ── */}
+      {/* ── COMPILED REQUISITION PANEL (RIGHT) ── */}
       <div className="xl:col-span-7">
-        {selectedItems.length === 0 ? (
+        {groupedNeededItems.rawList.length === 0 ? (
           <div className="bg-white border border-slate-100 rounded-3xl p-12 text-center text-slate-400 shadow-sm flex flex-col items-center justify-center min-h-[300px]">
             <ClipboardList className="w-12 h-12 text-slate-300 mb-3" />
-            <h4 className="font-bold text-slate-700 text-sm">Lista de Compras Calculada</h4>
+            <h4 className="font-bold text-slate-700 text-sm">Resumen de Insumos Necesarios</h4>
             <p className="text-xs text-slate-400 mt-1 max-w-xs">Agrega platillos o sub-recetas en el panel de la izquierda para ver el desglose total de insumos e ingredientes necesarios.</p>
           </div>
         ) : (
           <div className="glass-card p-6 rounded-3xl shadow-lg border border-slate-100 bg-white space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-4 gap-4">
-              <div>
-                <h4 className="font-black text-slate-800 text-lg flex items-center gap-2">
-                  <ClipboardList className="w-5 h-5 text-emerald-600" /> Requisición por Insumo
-                </h4>
-                <p className="text-xs text-slate-500 mt-0.5">Agrupado por tipo de insumo y calculado a costo promedio.</p>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={requisicionArea}
-                  onChange={e => setRequisicionArea(e.target.value)}
-                  className="text-xs font-bold px-3 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-400 outline-none bg-white text-slate-700"
-                >
-                  {areas.map(a => (
-                    <option key={a.id} value={a.nombre}>{a.nombre}</option>
-                  ))}
-                  {areas.length === 0 && (
-                    <>
-                      <option value="Cocina">Cocina</option>
-                      <option value="Barra">Barra</option>
-                      <option value="Cafetería">Cafetería</option>
-                      <option value="Repostería">Repostería</option>
-                    </>
-                  )}
-                </select>
+            <div className="space-y-4 border-b border-slate-100 pb-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="font-black text-slate-800 text-lg flex items-center gap-2">
+                    <ClipboardList className="w-5 h-5 text-emerald-600" /> Requisición por Insumo
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">Agrupado por tipo de insumo y calculado a costo promedio.</p>
+                </div>
                 <button
                   type="button"
                   onClick={handleGenerateRequisition}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-3 rounded-xl shadow-md shadow-emerald-100 transition-all flex items-center gap-1.5 cursor-pointer uppercase tracking-wider"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-3 rounded-xl shadow-md shadow-emerald-100 transition-all flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider"
                 >
                   <CheckCircle2 className="w-4 h-4" /> Generar Requisición
                 </button>
+              </div>
+
+              {/* Title & Group inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <div className="sm:col-span-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Título Requisición</label>
+                  <input
+                    type="text"
+                    placeholder="Ej: Producción Menú Ejecutivo"
+                    value={requisicionTitulo}
+                    onChange={e => setRequisicionTitulo(e.target.value)}
+                    className="w-full text-xs font-semibold px-3 py-2 border border-slate-200 focus:border-emerald-500 rounded-xl outline-none bg-white text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Grupo / Agrupador</label>
+                  <input
+                    type="text"
+                    placeholder="Ej: Producción, Eventos..."
+                    value={requisicionGrupo}
+                    onChange={e => setRequisicionGrupo(e.target.value)}
+                    className="w-full text-xs font-semibold px-3 py-2 border border-slate-200 focus:border-emerald-500 rounded-xl outline-none bg-white text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Área Destino</label>
+                  <select
+                    value={requisicionArea}
+                    onChange={e => setRequisicionArea(e.target.value)}
+                    className="w-full text-xs font-bold px-3 py-2 border border-slate-200 focus:border-emerald-500 rounded-xl outline-none bg-white text-slate-700"
+                  >
+                    {areas.map(a => (
+                      <option key={a.id} value={a.nombre}>{a.nombre}</option>
+                    ))}
+                    {areas.length === 0 && (
+                      <>
+                        <option value="Cocina">Cocina</option>
+                        <option value="Barra">Barra</option>
+                        <option value="Cafetería">Cafetería</option>
+                        <option value="Repostería">Repostería</option>
+                      </>
+                    )}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -428,16 +474,18 @@ export default function RecetasProduccionesTab() {
                       <div key={idx} className="flex justify-between items-center bg-slate-50 hover:bg-slate-100/50 px-4 py-2.5 rounded-xl text-xs transition-colors">
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-slate-800">{item.nombre}</p>
-                          <p className="text-[10px] text-slate-400 mt-0.5">Precio Promedio: ${formatCurrency(item.precioUnit)} / {item.unit}</p>
+                          {isAdmin && <p className="text-[10px] text-slate-400 mt-0.5">Precio Promedio: ${formatCurrency(item.precioUnit)} / {item.unit}</p>}
                         </div>
                         <div className="text-right flex items-center gap-8 pr-2">
                           <div>
                             <p className="font-black text-slate-700">{item.qty.toFixed(3)}</p>
                             <p className="text-[10px] text-slate-400">{item.unit}</p>
                           </div>
-                          <div className="w-20 text-right">
-                            <p className="font-black text-slate-800">${formatCurrency(item.total)}</p>
-                          </div>
+                          {isAdmin && (
+                            <div className="w-20 text-right">
+                              <p className="font-black text-slate-800">${formatCurrency(item.total)}</p>
+                            </div>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -447,10 +495,12 @@ export default function RecetasProduccionesTab() {
             </div>
 
             {/* Subtotal summary footer */}
-            <div className="border-t border-slate-100 pt-4 flex justify-between items-center">
-              <span className="text-xs font-bold text-slate-400 uppercase">Total Estimado Requisición</span>
-              <span className="font-black text-2xl text-emerald-600">${formatCurrency(groupedNeededItems.total)}</span>
-            </div>
+            {isAdmin && (
+              <div className="border-t border-slate-100 pt-4 flex justify-between items-center">
+                <span className="text-xs font-bold text-slate-400 uppercase">Total Estimado Requisición</span>
+                <span className="font-black text-2xl text-emerald-600">${formatCurrency(groupedNeededItems.total)}</span>
+              </div>
+            )}
           </div>
         )}
       </div>

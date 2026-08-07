@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext'
 import { UNIDADES, formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, Search, Copy } from 'lucide-react'
+import PriceHistoryModal from '../common/PriceHistoryModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Search, Copy, BarChart2 } from 'lucide-react'
 
 export default function SubRecetasSection() {
   const {
@@ -31,25 +32,62 @@ export default function SubRecetasSection() {
   // Modal search states
   const [showSearchModal, setShowSearchModal] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [modalTab, setModalTab] = useState('insumos') // 'insumos' | 'subrecetas'
 
   // Filter lists
   const [search, setSearch] = useState('')
 
   // Delete modal state
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, name: '' })
+  
+  // Price history chart modal state
+  const [priceChartModal, setPriceChartModal] = useState({ open: false, subReceta: null })
+
+  // Helpers
+  const getItemId = (item) => item.insumoId || item.subRecetaId || item.id
+  const isItemSubReceta = (item) => item.tipo === 'subreceta' || Boolean(item.subRecetaId)
 
   // Calculations
   const parsedRend = parseFloat(rendimiento) || 1
   const costoTotal = items.reduce((sum, item) => {
-    const ins = insumos.find(i => i.id === item.insumoId)
-    const costo = ins ? ins.costo : 0
-    return sum + costo * item.cantidad
+    if (isItemSubReceta(item)) {
+      const subId = getItemId(item)
+      const sub = subRecetas.find(s => s.id === subId)
+      const costo = sub ? parseFloat(sub.costoUnitario || 0) : 0
+      return sum + costo * item.cantidad
+    } else {
+      const insId = getItemId(item)
+      const ins = insumos.find(i => i.id === insId)
+      const costo = ins ? parseFloat(ins.costoUltimo ?? ins.costo ?? 0) : 0
+      return sum + costo * item.cantidad
+    }
   }, 0)
-  const costoUnitario = parsedRend > 0 ? costoTotal / parsedRend : 0
 
-  // Filtered insumos in search modal
+  const costoTotalPromedio = items.reduce((sum, item) => {
+    if (isItemSubReceta(item)) {
+      const subId = getItemId(item)
+      const sub = subRecetas.find(s => s.id === subId)
+      const costoProm = sub ? parseFloat(sub.costoUnitarioPromedio || sub.costoUnitario || 0) : 0
+      return sum + costoProm * item.cantidad
+    } else {
+      const insId = getItemId(item)
+      const ins = insumos.find(i => i.id === insId)
+      const costoProm = ins ? parseFloat(ins.costoPromedio ?? ins.costo ?? 0) : 0
+      return sum + costoProm * item.cantidad
+    }
+  }, 0)
+
+  const costoUnitario = parsedRend > 0 ? costoTotal / parsedRend : 0
+  const costoUnitarioPromedio = parsedRend > 0 ? costoTotalPromedio / parsedRend : 0
+
+  // Filtered insumos and sub-recipes in search modal
   const filteredInsumosModal = insumos.filter(ins =>
-    ins.nombre.toLowerCase().includes(searchQuery.toLowerCase())
+    (ins.nombre || '').toLowerCase().includes(searchQuery.toLowerCase())
+  )
+
+  const filteredSubRecetasModal = subRecetas.filter(sub =>
+    sub.id !== editingId && // Exclude self to prevent circular dependency
+    (sub.nombre || '').toLowerCase().includes(searchQuery.toLowerCase())
   )
 
   function handleNew() {
@@ -87,26 +125,39 @@ export default function SubRecetasSection() {
   }
 
   function handleAddInsumo(ins) {
-    const exists = items.some(item => item.insumoId === ins.id)
+    const exists = items.some(item => !isItemSubReceta(item) && getItemId(item) === ins.id)
     if (exists) {
-      showMessage('Este insumo ya está agregado a la sub-receta.')
+      showMessage('Este insumo ya está agregado a la mezcla.')
       setShowSearchModal(false)
       return
     }
 
-    setItems(prev => [...prev, { insumoId: ins.id, cantidad: 1 }])
+    setItems(prev => [...prev, { tipo: 'insumo', id: ins.id, insumoId: ins.id, cantidad: 1 }])
     setShowSearchModal(false)
     setSearchQuery('')
   }
 
-  function handleRemoveItem(insId) {
-    setItems(prev => prev.filter(item => item.insumoId !== insId))
+  function handleAddSubReceta(sub) {
+    const exists = items.some(item => isItemSubReceta(item) && getItemId(item) === sub.id)
+    if (exists) {
+      showMessage('Esta sub-receta ya está agregada a la mezcla.')
+      setShowSearchModal(false)
+      return
+    }
+
+    setItems(prev => [...prev, { tipo: 'subreceta', id: sub.id, subRecetaId: sub.id, cantidad: 1 }])
+    setShowSearchModal(false)
+    setSearchQuery('')
   }
 
-  function handleQtyChange(insId, qtyVal) {
+  function handleRemoveItem(targetId) {
+    setItems(prev => prev.filter(item => getItemId(item) !== targetId))
+  }
+
+  function handleQtyChange(targetId, qtyVal) {
     const qty = parseFloat(qtyVal) || 0
     setItems(prev => prev.map(item =>
-      item.insumoId === insId ? { ...item, cantidad: qty } : item
+      getItemId(item) === targetId ? { ...item, cantidad: qty } : item
     ))
   }
 
@@ -366,7 +417,7 @@ export default function SubRecetasSection() {
               <table className="w-full text-left min-w-[600px]">
                 <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
                   <tr>
-                    <th className="px-8 py-4">Insumo</th>
+                    <th className="px-8 py-4">Ingrediente / Mezcla</th>
                     <th className="px-8 py-4 text-center">Cantidad</th>
                     <th className="px-8 py-4 text-right">Costo Unit.</th>
                     <th className="px-8 py-4 text-right">Subtotal</th>
@@ -377,20 +428,37 @@ export default function SubRecetasSection() {
                   {items.length === 0 ? (
                     <tr>
                       <td colSpan={viewOnly ? 4 : 5} className="px-8 py-10 text-center text-slate-400 italic">
-                        No hay ingredientes agregados. Utilice "+ Seleccionar Insumo" abajo.
+                        No hay ingredientes agregados. Utilice "+ Seleccionar Insumo o Sub-Receta" abajo.
                       </td>
                     </tr>
                   ) : (
                     items.map(item => {
-                      const ins = insumos.find(i => i.id === item.insumoId)
-                      const name = ins ? ins.nombre : 'Eliminado'
-                      const unit = ins ? ins.unidad : ''
-                      const costo = ins ? ins.costo : 0
+                      const itemId = getItemId(item)
+                      const isSub = isItemSubReceta(item)
+                      const ins = !isSub ? insumos.find(i => i.id === itemId) : null
+                      const sub = isSub ? subRecetas.find(s => s.id === itemId) : null
+
+                      const name = isSub ? (sub ? sub.nombre : 'Sub-Receta Eliminada') : (ins ? ins.nombre : 'Insumo Eliminado')
+                      const unit = isSub ? (sub ? sub.unidad || 'gr' : '') : (ins ? ins.unidad || '' : '')
+                      const costo = isSub ? (sub ? parseFloat(sub.costoUnitario || 0) : 0) : (ins ? parseFloat(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costoNeto || ins.costo || 0) : 0)
                       const subtotal = costo * item.cantidad
 
                       return (
-                        <tr key={item.insumoId} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-8 py-4 font-bold text-slate-700">{name}</td>
+                        <tr key={itemId} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="px-8 py-4 font-bold text-slate-700">
+                            <div className="flex items-center gap-2">
+                              <span>{name}</span>
+                              {isSub ? (
+                                <span className="px-2 py-0.5 rounded text-[8px] font-black uppercase bg-indigo-100 text-indigo-700 border border-indigo-200">
+                                  🍲 Sub-Receta
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded text-[8px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200">
+                                  📦 Insumo Base
+                                </span>
+                              )}
+                            </div>
+                          </td>
                           <td className="px-8 py-4 text-center">
                             {viewOnly ? (
                               <span className="font-bold text-slate-800">
@@ -402,7 +470,7 @@ export default function SubRecetasSection() {
                                   type="number"
                                   step="0.01"
                                   value={item.cantidad}
-                                  onChange={e => handleQtyChange(item.insumoId, e.target.value)}
+                                  onChange={e => handleQtyChange(itemId, e.target.value)}
                                   className="w-20 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg text-center outline-none focus:border-amber-400 font-bold"
                                   min="0.01"
                                   required
@@ -421,7 +489,7 @@ export default function SubRecetasSection() {
                             <td className="px-8 py-4 text-right">
                               <button
                                 type="button"
-                                onClick={() => handleRemoveItem(item.insumoId)}
+                                onClick={() => handleRemoveItem(itemId)}
                                 className="text-slate-400 hover:text-red-500 transition-colors font-bold cursor-pointer"
                               >
                                 ✕
@@ -454,9 +522,9 @@ export default function SubRecetasSection() {
                   <button
                     type="button"
                     onClick={() => setShowSearchModal(true)}
-                    className="text-amber-600 font-bold text-xs uppercase tracking-widest hover:underline cursor-pointer"
+                    className="text-amber-600 font-bold text-xs uppercase tracking-widest hover:underline cursor-pointer flex items-center gap-1.5"
                   >
-                    + Seleccionar Insumo
+                    <span>+ Seleccionar Insumo o Sub-Receta</span>
                   </button>
                 )}
               </div>
@@ -489,18 +557,18 @@ export default function SubRecetasSection() {
           <h4 className="font-bold text-sm text-slate-600 uppercase tracking-widest">
             Directorio de Sub-Recetas
           </h4>
-          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-center">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
               <button
-                onClick={() => printDataTable('sub-table-panel', 'Sub-Recetas / Mezclas')}
-                className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                onClick={() => printDataTable('sub-table-panel', 'Sub-Recetas de Cocina')}
+                className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 title="Imprimir Tabla"
               >
                 <Printer className="w-4 h-4" />
               </button>
               <button
                 onClick={() => exportTableToExcel('sub-table-panel', 'SubRecetas')}
-                className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
                 title="Exportar a Excel"
               >
                 <FileSpreadsheet className="w-4 h-4" />
@@ -508,60 +576,61 @@ export default function SubRecetasSection() {
             </div>
             <input
               type="text"
-              placeholder="Buscar mezcla..."
+              placeholder="Buscar sub-receta..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="text-xs px-4 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 w-full sm:w-auto"
+              className="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-800 w-full sm:w-48"
             />
           </div>
         </div>
-        <div className="db-scroll">
-          <table className="w-full text-left border-collapse min-w-[700px]">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left min-w-[700px]">
             <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
               <tr>
-                <th className="px-6 py-4 border-b">Nombre Mezcla</th>
+                <th className="px-6 py-4 border-b">Sub-Receta</th>
+                <th className="px-6 py-4 border-b">Área</th>
                 <th className="px-6 py-4 border-b text-center">Rendimiento</th>
                 <th className="px-6 py-4 border-b text-right">Costo Total</th>
-                <th className="px-6 py-4 border-b text-right">Costo x Unidad</th>
+                <th className="px-6 py-4 border-b text-right">Costo Unit. (Ref)</th>
                 <th className="px-6 py-4 border-b text-right">Acciones</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 text-xs">
               {filteredSubRecetas.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-8 text-center text-slate-400 italic">
+                  <td colSpan="6" className="px-6 py-8 text-center text-slate-400 italic">
                     No hay sub-recetas registradas.
                   </td>
                 </tr>
               ) : (
                 filteredSubRecetas.map(sub => (
                   <tr key={sub.id} className="hover:bg-slate-50/50 transition-colors">
+                    <td className="px-6 py-4 font-bold text-slate-800">{sub.nombre}</td>
                     <td className="px-6 py-4">
-                      <div className="font-bold text-slate-800">{sub.nombre}</div>
-                      {sub.area && <div className="text-[10px] text-slate-400 font-bold uppercase">{sub.area}</div>}
+                      <span className="px-2 py-1 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700">
+                        {sub.area || 'Cocina'}
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-center font-bold text-slate-700">
-                      {sub.rend} <span className="text-[10px] text-slate-400 uppercase font-normal">{sub.unidad}</span>
+                    <td className="px-6 py-4 text-center font-bold text-slate-600">
+                      {sub.rend} <span className="text-[10px] text-slate-400 uppercase font-normal">{sub.unidad || 'gr'}</span>
                     </td>
-                    <td className="px-6 py-4 text-slate-500 font-medium text-right">
-                      ${formatCurrency(sub.costoTotal)}
-                    </td>
-                    <td className="px-6 py-4 font-black text-amber-600 text-right">
-                      ${formatCurrency(sub.costoUnitario)} <span className="text-[9px] text-slate-400 font-normal uppercase">/ {sub.unidad}</span>
+                    <td className="px-6 py-4 text-right font-medium text-slate-600">${formatCurrency(sub.costoTotal)}</td>
+                    <td className="px-6 py-4 text-right font-black text-amber-600">
+                      ${formatCurrency(sub.costoUnitario)} <span className="text-[9px] text-slate-400 font-normal uppercase">/ {sub.unidad || 'gr'}</span>
                     </td>
                     <td className="px-6 py-4 text-right space-x-2">
+                      <button
+                        onClick={() => setPriceChartModal({ open: true, subReceta: sub })}
+                        className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1"
+                        title="Ver Historial de Costo"
+                      >
+                        <BarChart2 className="w-3.5 h-3.5" /> Historial
+                      </button>
                       <button
                         onClick={() => handleView(sub)}
                         className="bg-amber-50 text-amber-700 hover:bg-amber-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                       >
-                        VER / EDITAR
-                      </button>
-                      <button
-                        onClick={() => handleDuplicate(sub)}
-                        className="text-slate-400 hover:text-blue-600 transition-colors ml-2 cursor-pointer inline-flex items-center"
-                        title="Duplicar Receta"
-                      >
-                        <Copy className="w-4 h-4" />
+                        FICHA / EDITAR
                       </button>
                       <button
                         onClick={() => confirmDeleteSub(sub)}
@@ -579,15 +648,16 @@ export default function SubRecetasSection() {
         </div>
       </div>
 
-      {/* Insumo Search Modal */}
+      {/* Ingredient / Sub-Recipe Search Modal */}
       {showSearchModal && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center animate-in no-print">
-          <div className="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl m-4 flex flex-col max-h-[80vh]">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="font-bold text-xl flex items-center gap-2">
-                <Search className="w-5 h-5 text-amber-500" /> Buscar Insumo
+          <div className="bg-white p-6 sm:p-8 rounded-3xl w-full max-w-lg shadow-2xl m-4 flex flex-col max-h-[80vh]">
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="font-bold text-lg sm:text-xl flex items-center gap-2 text-slate-800">
+                <Search className="w-5 h-5 text-amber-500" /> Agregar Ingrediente a Mezcla
               </h3>
               <button
+                type="button"
                 onClick={() => {
                   setShowSearchModal(false)
                   setSearchQuery('')
@@ -597,35 +667,91 @@ export default function SubRecetasSection() {
                 ✕
               </button>
             </div>
+
+            {/* Tabs inside modal */}
+            <div className="flex gap-2 mb-4 bg-slate-100 p-1 rounded-2xl">
+              <button
+                type="button"
+                onClick={() => setModalTab('insumos')}
+                className={`flex-1 py-2 px-3 rounded-xl font-extrabold text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  modalTab === 'insumos'
+                    ? 'bg-amber-500 text-white shadow-md'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>📦 Insumos Base</span>
+                <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded-full">
+                  {filteredInsumosModal.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('subrecetas')}
+                className={`flex-1 py-2 px-3 rounded-xl font-extrabold text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  modalTab === 'subrecetas'
+                    ? 'bg-indigo-600 text-white shadow-md'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>🍲 Sub-Recetas</span>
+                <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded-full">
+                  {filteredSubRecetasModal.length}
+                </span>
+              </button>
+            </div>
+
             <div className="mb-4">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Buscar por nombre..."
-                className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-amber-200"
+                placeholder={modalTab === 'insumos' ? "Buscar insumo base por nombre..." : "Buscar sub-receta / pre-elaboración..."}
+                className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-amber-200 text-xs font-semibold"
                 autoFocus
               />
             </div>
-            <div className="overflow-y-auto flex-1 pr-2 space-y-2">
-              {filteredInsumosModal.length === 0 ? (
-                <div className="text-center py-6 text-slate-400 italic">No se encontraron insumos</div>
-              ) : (
-                filteredInsumosModal.map(ins => (
-                  <div
-                    key={ins.id}
-                    onClick={() => handleAddInsumo(ins)}
-                    className="p-3 border border-slate-100 rounded-xl hover:bg-amber-50/50 hover:border-amber-200 cursor-pointer transition-all flex justify-between items-center"
-                  >
-                    <div>
-                      <span className="font-bold text-slate-700">{ins.nombre}</span>
-                      <span className="text-[10px] text-slate-400 font-bold uppercase ml-2 bg-slate-100 px-2 py-0.5 rounded">
-                        {ins.unidad}
-                      </span>
+
+            <div className="overflow-y-auto flex-1 pr-2 space-y-2 db-scroll">
+              {modalTab === 'insumos' ? (
+                filteredInsumosModal.length === 0 ? (
+                  <div className="text-center py-8 text-slate-400 italic text-xs">No se encontraron insumos base</div>
+                ) : (
+                  filteredInsumosModal.map(ins => (
+                    <div
+                      key={ins.id}
+                      onClick={() => handleAddInsumo(ins)}
+                      className="p-3 border border-slate-100 rounded-xl hover:bg-amber-50/50 hover:border-amber-200 cursor-pointer transition-all flex justify-between items-center text-xs"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-700">{ins.nombre}</span>
+                        <span className="text-[9px] text-amber-800 font-extrabold uppercase ml-2 bg-amber-100 px-1.5 py-0.5 rounded">
+                          {ins.unidad}
+                        </span>
+                      </div>
+                      <span className="font-bold text-slate-600">${formatCurrency(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costo || 0)} / {ins.unidad}</span>
                     </div>
-                    <span className="font-bold text-slate-500 text-xs">${formatCurrency(ins.costo)} / {ins.unidad}</span>
-                  </div>
-                ))
+                  ))
+                )
+              ) : (
+                filteredSubRecetasModal.length === 0 ? (
+                  <div className="text-center py-8 text-slate-400 italic text-xs">No se encontraron sub-recetas disponibles</div>
+                ) : (
+                  filteredSubRecetasModal.map(sub => (
+                    <div
+                      key={sub.id}
+                      onClick={() => handleAddSubReceta(sub)}
+                      className="p-3 border border-slate-100 rounded-xl hover:bg-indigo-50/50 hover:border-indigo-200 cursor-pointer transition-all flex justify-between items-center text-xs"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-800">{sub.nombre}</span>
+                        <span className="text-[9px] text-indigo-700 font-black uppercase ml-2 bg-indigo-100 px-1.5 py-0.5 rounded">
+                          🍲 SUB-RECETA • {sub.unidad || 'gr'}
+                        </span>
+                      </div>
+                      <span className="font-bold text-indigo-700">${formatCurrency(sub.costoUnitario || 0)} / {sub.unidad || 'gr'}</span>
+                    </div>
+                  ))
+                )
               )}
             </div>
           </div>
@@ -637,6 +763,18 @@ export default function SubRecetasSection() {
         text={`¿Desea eliminar la sub-receta "${deleteModal.name}"? Esto afectará a todos los platos del menú que utilicen esta mezcla. Esta acción no se puede deshacer.`}
         onConfirm={handleDeleteConfirm}
         onCancel={() => setDeleteModal({ open: false, id: null, name: '' })}
+      />
+
+      {/* Price History Chart Modal for SubRecetas */}
+      <PriceHistoryModal
+        open={priceChartModal.open}
+        onClose={() => setPriceChartModal({ open: false, subReceta: null })}
+        title={`Historial de Costo: ${priceChartModal.subReceta?.nombre || ''}`}
+        subtitle={`Evolución del costo de preparación por ${priceChartModal.subReceta?.unidad || 'unidad'}`}
+        historyData={[]}
+        unit={priceChartModal.subReceta?.unidad || 'unidad'}
+        currentPrice={parseFloat(priceChartModal.subReceta?.costoUnitario || 0)}
+        avgPrice={parseFloat(priceChartModal.subReceta?.costoUnitarioPromedio || priceChartModal.subReceta?.costoUnitario || 0)}
       />
     </div>
   )

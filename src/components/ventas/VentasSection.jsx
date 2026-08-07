@@ -1,10 +1,15 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
-import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
+import { printDataTable, exportTableToExcel, printComandaCocina, printPrecuentaTicket } from '../../utils/printUtils'
 import DateFilter, { filterByDate } from '../common/DateFilter'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, ShoppingCart, Plus, Minus, Search, Utensils, AlertCircle, CheckCircle2, LogOut, Clock, User, DollarSign } from 'lucide-react'
+import { hasPermission } from '../../utils/permissions'
+import { Printer, FileSpreadsheet, Trash2, ShoppingCart, Plus, Minus, Search, Utensils, AlertCircle, CheckCircle2, LogOut, Clock, User, DollarSign, Users, Lock, ChevronRight, Calculator } from 'lucide-react'
+import MapaMesas from './MapaMesas'
+import SplitBillModal from './SplitBillModal'
+import CierreCiegoModal from './CierreCiegoModal'
+import CorteCajaModal from './CorteCajaModal'
 
 export default function VentasSection() {
   const {
@@ -16,8 +21,12 @@ export default function VentasSection() {
     fetchVentasLog,
     empleados,
     addTurno,
-    usuarioLogueado
+    usuarioLogueado,
+    perfilNegocio,
+    comandas = []
   } = useApp()
+
+  const [showCorteCajaModal, setShowCorteCajaModal] = useState(false)
 
   // Load ventas on mount (current month)
   useEffect(() => { 
@@ -31,7 +40,10 @@ export default function VentasSection() {
   })
 
   // Navigation Tabs state
-  const [activeTab, setActiveTab] = useState('comandero') // 'comandero' | 'historial'
+  const [activeTab, setActiveTab] = useState('mesas') // 'mesas' | 'comandero' | 'historial'
+  const [selectedMesa, setSelectedMesa] = useState(null)
+  const [showSplitModal, setShowSplitModal] = useState(false)
+  const [showCierreCiegoModal, setShowCierreCiegoModal] = useState(false)
 
   // POS State
   const [activeCart, setActiveCart] = useState([]) // [{ product, quantity }]
@@ -111,15 +123,17 @@ export default function VentasSection() {
         if (!tickets[tId]) {
           tickets[tId] = { total: 0, pagoEfectivo: null }
         }
-        tickets[tId].total += v.total || 0
-        if (v.pagoEfectivo !== undefined && tickets[tId].pagoEfectivo === null) {
-          tickets[tId].pagoEfectivo = v.pagoEfectivo
+        tickets[tId].total += parseFloat(v.total) || 0
+        if (v.pagoEfectivo !== undefined && v.pagoEfectivo !== null && tickets[tId].pagoEfectivo === null) {
+          tickets[tId].pagoEfectivo = parseFloat(v.pagoEfectivo) || 0
+        } else if (v.metodoPago === 'efectivo' && tickets[tId].pagoEfectivo === null) {
+          tickets[tId].pagoEfectivo = parseFloat(v.total) || 0
         }
       }
     })
     
     return Object.values(tickets).reduce((sum, t) => {
-      return sum + (t.pagoEfectivo !== null ? t.pagoEfectivo : t.total)
+      return sum + (t.pagoEfectivo !== null ? t.pagoEfectivo : 0)
     }, 0)
   }, [ventasLog, activeShift])
 
@@ -590,44 +604,78 @@ export default function VentasSection() {
           <div className="text-slate-600">
             <span className="font-semibold">Ventas:</span> <span className="font-bold text-blue-600">${formatCurrency(ventasDelTurno)}</span>
           </div>
-          <button
-            onClick={() => {
-              setEfectivoReal('')
-              setNotasCierre('')
-              setShowCierreModal(true)
-            }}
-            className="ml-auto md:ml-4 flex items-center gap-1 bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded-xl font-black cursor-pointer transition-all"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Cerrar Turno
-          </button>
+          {hasPermission(usuarioLogueado, 'ventas_cortes') && (
+            <div className="flex items-center gap-2 ml-auto md:ml-4">
+              <button
+                onClick={() => setShowCorteCajaModal(true)}
+                className="flex items-center gap-1.5 bg-indigo-600 text-white hover:bg-indigo-700 px-3.5 py-2 rounded-xl font-black cursor-pointer transition-all shadow-sm text-xs"
+                title="Realizar Arqueo Físico de Billetes/Monedas y Z-Report"
+              >
+                <Calculator className="w-3.5 h-3.5 text-indigo-200" /> Arqueo Z-Report
+              </button>
+              <button
+                onClick={() => setShowCierreCiegoModal(true)}
+                className="flex items-center gap-1.5 bg-rose-600 text-white hover:bg-rose-700 px-3.5 py-2 rounded-xl font-black cursor-pointer transition-all shadow-sm text-xs"
+                title="Realizar Arqueo y Cierre Ciego de Caja"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-300" /> Cierre Ciego
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ── Sub-navigation Tabs ── */}
-      <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-full sm:w-auto self-start no-print">
+      <div className="flex gap-1 bg-slate-100 p-1.5 rounded-2xl w-full sm:w-auto self-start no-print">
         <button
-          onClick={() => setActiveTab('comandero')}
-          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-            activeTab === 'comandero'
-              ? 'bg-white text-slate-800 shadow-sm'
-              : 'text-slate-500 hover:text-slate-700 hover:bg-white/50'
+          onClick={() => setActiveTab('mesas')}
+          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+            activeTab === 'mesas'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
           }`}
         >
-          <Utensils className="w-4 h-4 text-blue-600" />
-          Terminal POS / Registro
+          <Users className="w-4 h-4 text-emerald-400" />
+          Mapa de Mesas y Salón
         </button>
-        <button
-          onClick={() => setActiveTab('historial')}
-          className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-            activeTab === 'historial'
-              ? 'bg-white text-slate-800 shadow-sm'
-              : 'text-slate-500 hover:text-slate-700 hover:bg-white/50'
-          }`}
-        >
-          <Printer className="w-4 h-4 text-indigo-600" />
-          Historial de Ventas
-        </button>
+        {hasPermission(usuarioLogueado, 'ventas_comandero') && (
+          <button
+            onClick={() => setActiveTab('comandero')}
+            className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+              activeTab === 'comandero'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
+          >
+            <Utensils className="w-4 h-4 text-amber-400" />
+            Terminal POS / Comanda {selectedMesa ? `(${selectedMesa.numero})` : ''}
+          </button>
+        )}
+        {hasPermission(usuarioLogueado, 'ventas_historial') && (
+          <button
+            onClick={() => setActiveTab('historial')}
+            className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all cursor-pointer ${
+              activeTab === 'historial'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
+          >
+            <Printer className="w-4 h-4 text-indigo-400" />
+            Historial y Arqueos
+          </button>
+        )}
       </div>
+
+      {/* ── MAPA DE MESAS TAB ── */}
+      {activeTab === 'mesas' && (
+        <MapaMesas
+          onSelectMesa={(mesa) => {
+            setSelectedMesa(mesa)
+            setActiveTab('comandero')
+            showMessage(`Mesa seleccionada: ${mesa.numero} (${mesa.zona}).`, 'info')
+          }}
+        />
+      )}
 
       {/* ── POS GRID LAYOUT ── */}
       {activeTab === 'comandero' && (
@@ -709,20 +757,58 @@ export default function VentasSection() {
               <h3 className="font-black text-slate-800 text-lg flex items-center gap-2">
                 <ShoppingCart className="w-5 h-5 text-blue-600" /> Ticket Comanda
               </h3>
-              <span className="bg-blue-100 text-blue-800 text-xs font-bold px-2.5 py-1 rounded-lg">
+              <span className="bg-blue-100 text-blue-800 text-xs font-black px-2.5 py-1 rounded-lg">
                 {activeCart.reduce((sum, item) => sum + item.quantity, 0)} items
               </span>
             </div>
 
-            {/* Fecha de la Comanda */}
-            <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Fecha de Registro</label>
-              <input 
-                type="date" 
-                value={fecha} 
-                disabled={true} 
-                className="w-full bg-slate-100 border border-slate-200 px-4 py-2.5 rounded-xl text-sm font-bold text-slate-500 cursor-not-allowed select-none" 
-              />
+            {/* Account Type / Location Origin Indicator */}
+            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-2">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-bold text-slate-400 uppercase text-[9px] tracking-wider">Tipo de Comanda</span>
+                {selectedMesa ? (
+                  <span className="font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded text-[10px] flex items-center gap-1">
+                    🍽️ {selectedMesa.numero} ({selectedMesa.zona})
+                  </span>
+                ) : (
+                  <span className="font-black text-amber-700 bg-amber-100 px-2 py-0.5 rounded text-[10px]">
+                    ⚡ Venta Rápida / Barra
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('mesas')}
+                  className={`py-1.5 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
+                    selectedMesa ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                  }`}
+                >
+                  🍽️ Mesa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMesa(null)}
+                  className={`py-1.5 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
+                    !selectedMesa ? 'bg-amber-600 text-white shadow-2xs' : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
+                  }`}
+                >
+                  ⚡ Barra
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = prompt('Ingrese el nombre del cliente para Llevar / Domicilio:')
+                    if (name) {
+                      setSelectedMesa({ numero: `Para Llevar: ${name}`, zona: 'Para Llevar' })
+                    }
+                  }}
+                  className="py-1.5 bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer"
+                >
+                  🛍️ Llevar
+                </button>
+              </div>
             </div>
 
             {/* Cart Items list */}
@@ -792,23 +878,62 @@ export default function VentasSection() {
             </div>
 
             {/* Action Buttons */}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    printComandaCocina(activeCart, selectedMesa, activeShift?.cajero || 'General', perfilNegocio || {})
+                    showMessage('Comanda enviada e impresa para cocina.', 'success')
+                  }}
+                  disabled={activeCart.length === 0}
+                  className="bg-amber-500 hover:bg-amber-600 text-white font-extrabold py-2.5 rounded-xl transition-all text-xs disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                  title="Imprimir ticket de comanda para la cocina / barra"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Comanda Cocina
+                </button>
+                
+                <button
+                  type="button"
+                  onClick={() => {
+                    printPrecuentaTicket(activeCart, cartTotals, selectedMesa, activeShift?.cajero || 'General', perfilNegocio || {})
+                    showMessage('Ticket de pre-cuenta impreso.', 'info')
+                  }}
+                  disabled={activeCart.length === 0}
+                  className="bg-slate-800 hover:bg-slate-900 text-white font-extrabold py-2.5 rounded-xl transition-all text-xs disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1 shadow-xs"
+                  title="Imprimir ticket de pre-cuenta para el cliente"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Pre-cuenta
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setActiveCart([])}
+                onClick={() => setShowSplitModal(true)}
                 disabled={activeCart.length === 0}
-                className="bg-slate-100 text-slate-600 font-bold py-3 rounded-xl hover:bg-slate-200 transition-all text-xs disabled:opacity-50 cursor-pointer"
+                className="w-full bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 font-extrabold py-2 rounded-xl transition-all text-xs disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
               >
-                CANCELAR
+                <Users className="w-4 h-4" /> Dividir Cuenta (Split Bill)
               </button>
-              <button
-                type="button"
-                onClick={handleOpenPaymentModal}
-                disabled={activeCart.length === 0}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition-all text-xs disabled:opacity-50 shadow-md shadow-blue-100 cursor-pointer flex justify-center items-center gap-1.5"
-              >
-                <CheckCircle2 className="w-4 h-4" /> COBRAR ORDEN
-              </button>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveCart([])}
+                  disabled={activeCart.length === 0}
+                  className="bg-slate-100 text-slate-600 font-bold py-3 rounded-xl hover:bg-slate-200 transition-all text-xs disabled:opacity-50 cursor-pointer"
+                >
+                  CANCELAR
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenPaymentModal}
+                  disabled={activeCart.length === 0}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition-all text-xs disabled:opacity-50 shadow-md shadow-blue-100 cursor-pointer flex justify-center items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> COBRAR ORDEN
+                </button>
+              </div>
             </div>
 
           </div>
@@ -1063,9 +1188,81 @@ export default function VentasSection() {
                 </div>
               )}
 
-              {/* Tip Input */}
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Monto de Propina (Opcional)</label>
+              {/* Quick Cash Buttons & Change Display */}
+              {(pagoMetodo === 'efectivo' || pagoMetodo === 'mixto') && (
+                <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-150 space-y-3">
+                  <div className="flex justify-between items-center">
+                    <label className="block text-[10px] font-black text-emerald-800 uppercase tracking-widest">Efectivo Recibido</label>
+                    {(parseFloat(pagoEfectivoInput) || 0) >= cartTotals.total && (
+                      <span className="text-xs font-black text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                        Cambio: ${formatCurrency((parseFloat(pagoEfectivoInput) || 0) - cartTotals.total)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">$</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={pagoEfectivoInput}
+                      onChange={e => setPagoEfectivoInput(e.target.value)}
+                      placeholder={`$ ${formatCurrency(cartTotals.total)}`}
+                      className="w-full bg-white border border-slate-200 pl-8 pr-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-emerald-200 text-sm font-black text-right text-slate-800"
+                    />
+                  </div>
+
+                  {/* Quick Billetes Buttons */}
+                  <div className="grid grid-cols-6 gap-1.5 pt-1">
+                    {[50, 100, 200, 500, 1000].map(val => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setPagoEfectivoInput(val.toString())}
+                        className="py-1.5 bg-white border border-emerald-200 hover:bg-emerald-600 hover:text-white rounded-lg text-xs font-black text-emerald-800 transition-all cursor-pointer shadow-2xs"
+                      >
+                        ${val}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setPagoEfectivoInput(cartTotals.total.toFixed(2))}
+                      className="py-1.5 bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer shadow-2xs"
+                    >
+                      Exacto
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Tip Input & Presets */}
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Monto de Propina</label>
+                  <div className="flex gap-1">
+                    {[10, 15, 20].map(pct => {
+                      const tipAmt = (cartTotals.total * (pct / 100)).toFixed(2)
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setPropinaVal(tipAmt)}
+                          className="px-2 py-0.5 bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-600 rounded text-[10px] font-black transition-all cursor-pointer"
+                        >
+                          {pct}% (${tipAmt})
+                        </button>
+                      )
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setPropinaVal('')}
+                      className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-500 rounded text-[10px] font-bold transition-all cursor-pointer"
+                    >
+                      0%
+                    </button>
+                  </div>
+                </div>
+
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">$</span>
                   <input
@@ -1451,6 +1648,71 @@ export default function VentasSection() {
           </div>
         </div>
       )}
+
+      {/* Split Bill Modal */}
+      <SplitBillModal
+        open={showSplitModal}
+        onClose={() => setShowSplitModal(false)}
+        cartItems={activeCart}
+        totalBill={cartTotals.total}
+        onPaySplit={(splitAmount) => {
+          setShowSplitModal(false)
+          setPagoMetodo('efectivo')
+          setPagoEfectivoInput(splitAmount.toString())
+          setShowPaymentModal(true)
+        }}
+      />
+
+      {/* SoftRestaurant Blind Cash Closing Modal */}
+      <CierreCiegoModal
+        open={showCierreCiegoModal}
+        onClose={() => setShowCierreCiegoModal(false)}
+        activeShift={activeShift}
+        expectedTotal={totalEsperado}
+        onConfirmCierre={async (physicalTotal, counts, notas) => {
+          setShowCierreCiegoModal(false)
+          const discrepancia = physicalTotal - totalEsperado
+
+          const cierreData = {
+            tipo: 'caja',
+            fecha: new Date().toISOString().split('T')[0],
+            cajero: activeShift.cajero,
+            fechaApertura: activeShift.fechaApertura,
+            fechaCierre: new Date().toISOString(),
+            fondoApertura: activeShift.fondoApertura,
+            ventasDelTurno,
+            ventasEfectivoTurno,
+            ventasTarjetaTurno,
+            propinasDelTurno,
+            totalEsperado,
+            efectivoReal: physicalTotal,
+            diferencia: discrepancia,
+            denominaciones: counts,
+            notasCierre: notas,
+            esCierreCiego: true
+          }
+
+          await addTurno(cierreData)
+          localStorage.removeItem('costmaster_turno_caja')
+          setActiveShift(null)
+          setActiveCart([])
+          
+          if (Math.abs(discrepancia) < 0.01) {
+            showMessage('Arqueo ciego finalizado con éxito. ¡Caja cuadrada perfectamente!', 'success')
+          } else if (discrepancia > 0) {
+            showMessage(`Arqueo ciego finalizado. Sobrante reportado de +$${formatCurrency(discrepancia)}.`, 'info')
+          } else {
+            showMessage(`⚠️ Arqueo ciego finalizado. Faltante detectado de -$${formatCurrency(Math.abs(discrepancia))}.`, 'error')
+          }
+        }}
+      />
+
+      <CorteCajaModal
+        isOpen={showCorteCajaModal}
+        onClose={() => setShowCorteCajaModal(false)}
+        comandas={comandas}
+        ventasLog={ventasLog}
+      />
     </div>
   )
 }

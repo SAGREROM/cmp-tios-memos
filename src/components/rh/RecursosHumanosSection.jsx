@@ -4,6 +4,7 @@ import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DateFilter, { filterByDate } from '../common/DateFilter'
 import DeleteModal from '../common/DeleteModal'
+import { RANGOS_POS, MODULOS_SISTEMA, getDefaultPermissionsByRole, ALL_SUBTASK_IDS } from '../../utils/permissions'
 import {
   Users,
   UserPlus,
@@ -27,13 +28,17 @@ import {
   AlertTriangle,
   ChevronRight,
   Printer as PrintIcon,
-  Calculator
+  Calculator,
+  ClipboardList,
+  Check,
+  RotateCcw
 } from 'lucide-react'
 
 const TABS = [
   { id: 'directorio', label: 'Directorio', icon: Users },
-  { id: 'horarios', label: 'Horario y Asistencia', icon: Clock },
-  { id: 'nomina', label: 'Nómina LFT', icon: Banknote },
+  { id: 'horarios', label: '1. Horarios (Semana Activa)', icon: Clock },
+  { id: 'prenomina', label: '2. Captura de Prenómina', icon: ClipboardList },
+  { id: 'nomina', label: '3. Nómina LFT Oficial', icon: Banknote },
   { id: 'propinas', label: 'Control de Propinas', icon: HandCoins },
   { id: 'analisis', label: 'Análisis de Costos', icon: BarChart3 },
 ]
@@ -54,15 +59,58 @@ const ESTATUS_EMPLEADO = {
 }
 
 const TIPOS_TURNO = [
-  { id: 'matutino', label: 'Matutino', horario: '07:00 - 15:00', color: 'bg-amber-100 text-amber-700' },
-  { id: 'vespertino', label: 'Vespertino', horario: '15:00 - 23:00', color: 'bg-blue-100 text-blue-700' },
-  { id: 'nocturno', label: 'Nocturno', horario: '23:00 - 07:00', color: 'bg-purple-100 text-purple-700' },
-  { id: 'completo', label: 'Completo', horario: '09:00 - 21:00', color: 'bg-slate-100 text-slate-700' },
-  { id: 'medio', label: 'Medio Turno', horario: '4 horas', color: 'bg-teal-100 text-teal-700' },
-  { id: 'extra', label: 'Extra / Evento', horario: 'Variable', color: 'bg-orange-100 text-orange-700' },
-  { id: 'descanso', label: 'Descanso', horario: 'Libre', color: 'bg-slate-50 text-slate-400' },
-  { id: '—', label: '—', horario: 'Sin definir', color: 'bg-slate-50 text-slate-300' },
+  { id: '07:00 - 15:00', label: '07:00 - 15:00' },
+  { id: '08:00 - 16:00', label: '08:00 - 16:00' },
+  { id: '09:00 - 17:00', label: '09:00 - 17:00' },
+  { id: '09:00 - 18:00', label: '09:00 - 18:00' },
+  { id: '10:00 - 18:00', label: '10:00 - 18:00' },
+  { id: '11:00 - 19:00', label: '11:00 - 19:00' },
+  { id: '12:00 - 20:00', label: '12:00 - 20:00' },
+  { id: '13:00 - 21:00', label: '13:00 - 21:00' },
+  { id: '14:00 - 22:00', label: '14:00 - 22:00' },
+  { id: '15:00 - 23:00', label: '15:00 - 23:00' },
+  { id: '16:00 - 00:00', label: '16:00 - 00:00' },
+  { id: '18:00 - 02:00', label: '18:00 - 02:00' },
+  { id: '22:00 - 06:00', label: '22:00 - 06:00' },
+  { id: 'Descanso', label: 'Descanso' },
+  { id: 'custom', label: '✏️ Horario Personalizado...' },
+  { id: '—', label: '—' },
 ]
+
+export function normalizeScheduleValue(val) {
+  if (!val || val === '—') return '—'
+  const lower = val.toLowerCase().trim()
+  if (lower === 'descanso') return 'Descanso'
+  if (lower === 'matutino') return '07:00 - 15:00'
+  if (lower === 'vespertino') return '15:00 - 23:00'
+  if (lower === 'nocturno') return '23:00 - 07:00'
+  if (lower === 'completo') return '09:00 - 18:00'
+  if (lower === 'medio' || lower === 'medio turno') return '09:00 - 13:00'
+  if (lower === 'extra' || lower === 'extra / evento') return '12:00 - 20:00'
+  return val
+}
+
+export function parseScheduleStringToBlocks(str) {
+  if (!str || str === '—') return { isDescanso: false, bloques: [{ entrada: '09:00', salida: '17:00' }] }
+  const normalized = normalizeScheduleValue(str)
+  if (normalized.toLowerCase() === 'descanso') return { isDescanso: true, bloques: [{ entrada: '09:00', salida: '17:00' }] }
+
+  const parts = normalized.split('/').map(p => p.trim())
+  const bloques = []
+
+  parts.forEach(part => {
+    const times = part.split('-').map(t => t.trim())
+    if (times.length === 2 && times[0] && times[1]) {
+      bloques.push({ entrada: times[0], salida: times[1] })
+    }
+  })
+
+  if (bloques.length === 0) {
+    bloques.push({ entrada: '09:00', salida: '17:00' })
+  }
+
+  return { isDescanso: false, bloques }
+}
 
 const DIAS_SEMANA = [
   { id: 'lunes', label: 'Lunes' },
@@ -131,9 +179,10 @@ function grossUpNeto(netoTarget, diasPeriodo) {
   return gross;
 }
 
-// Returns week number in YYYY-WW format or index
 function getWeekIdentifier(dateStr) {
+  if (!dateStr) return 'unknown-week'
   const date = new Date(dateStr)
+  if (isNaN(date.getTime())) return 'unknown-week'
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
   const dayNum = d.getUTCDay() || 7
   d.setUTCDate(d.getUTCDate() + 4 - dayNum)
@@ -145,7 +194,7 @@ function getWeekIdentifier(dateStr) {
 export default function RecursosHumanosSection() {
   const {
     empleados, turnos, nominas, repartosPropinas, ventasLog,
-    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas,
+    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, addGasto,
     deleteItem, showMessage,
     fetchTurnos, fetchNominas, fetchRepartosPropinas, fetchVentasLog
   } = useApp()
@@ -175,6 +224,7 @@ export default function RecursosHumanosSection() {
   const [empEstatus, setEmpEstatus] = useState('activo')
   const [empNotas, setEmpNotas] = useState('')
   const [empRango, setEmpRango] = useState('cajero')
+  const [empPermisos, setEmpPermisos] = useState(getDefaultPermissionsByRole('cajero'))
   const [empPassword, setEmpPassword] = useState('')
   const [empSearch, setEmpSearch] = useState('')
 
@@ -182,6 +232,24 @@ export default function RecursosHumanosSection() {
   const [horariosSubTab, setHorariosSubTab] = useState('matriz') // 'matriz' | 'asistencia'
   const [asistenciaDate, setAsistenciaDate] = useState(new Date().toISOString().split('T')[0])
   const [asistenciasLog, setAsistenciasLog] = useState({}) // { [empId]: { estatus, horasExtra, notas } }
+  const [customScheduleModal, setCustomScheduleModal] = useState({
+    open: false,
+    empId: null,
+    empNombre: '',
+    dayId: '',
+    dayLabel: '',
+    isDescanso: false,
+    bloques: [{ entrada: '09:00', salida: '17:00' }]
+  })
+
+  // ============ PRENÓMINA LOCAL STATES ============
+  const [prenominaSubTab, setPrenominaSubTab] = useState('diaria') // 'diaria' | 'semanal'
+  const [semanaActivaFecha, setSemanaActivaFecha] = useState(() => {
+    const d = new Date()
+    const day = d.getDay()
+    const diff = d.getDate() - day + (day === 0 ? -6 : 1)
+    return new Date(d.setDate(diff)).toISOString().split('T')[0]
+  })
 
   // ============ PROPINAS LOCAL STATES ============
   const [propStart, setPropStart] = useState('')
@@ -193,6 +261,11 @@ export default function RecursosHumanosSection() {
 
   // ============ NÓMINA FORM ============
   const [showNomForm, setShowNomForm] = useState(false)
+  const [showAutoBatchNominaModal, setShowAutoBatchNominaModal] = useState(false)
+  const [showConfirmNominaModal, setShowConfirmNominaModal] = useState(false)
+  const [batchNomPeriodo, setBatchNomPeriodo] = useState('')
+  const [batchNomInicio, setBatchNomInicio] = useState('')
+  const [batchNomFin, setBatchNomFin] = useState('')
   const [editingNomId, setEditingNomId] = useState(null)
   const [nomEmpleadoId, setNomEmpleadoId] = useState('')
   const [nomPeriodo, setNomPeriodo] = useState('')
@@ -226,7 +299,140 @@ export default function RecursosHumanosSection() {
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, type: '' })
 
   // ============ DERIVED DATA ============
-  const empleadosActivos = useMemo(() => empleados.filter(e => e.estatus === 'activo'), [empleados])
+  const empleadosActivos = useMemo(() => (empleados || []).filter(e => e.estatus === 'activo'), [empleados])
+  const nomEmp = useMemo(() => (empleados || []).find(e => e.id === nomEmpleadoId), [empleados, nomEmpleadoId])
+
+  const semanaActivaInfo = useMemo(() => {
+    if (!semanaActivaFecha) return { inicio: '', fin: '', label: '', dias: [], hasSchedule: false }
+    const monday = new Date(semanaActivaFecha + 'T12:00:00')
+    if (isNaN(monday.getTime())) return { inicio: '', fin: '', label: '', dias: [], hasSchedule: false }
+
+    const sunday = new Date(monday)
+    sunday.setDate(sunday.getDate() + 6)
+
+    const fInicio = monday.toISOString().split('T')[0]
+    const fFin = sunday.toISOString().split('T')[0]
+
+    const dias = DIAS_SEMANA.map((dObj, idx) => {
+      const dayDate = new Date(monday)
+      dayDate.setDate(dayDate.getDate() + idx)
+      const dateStr = dayDate.toISOString().split('T')[0]
+      return {
+        id: dObj.id,
+        label: dObj.label,
+        dateStr,
+        dayNum: dayDate.getDate(),
+        monthShort: dayDate.toLocaleDateString('es-MX', { month: 'short' })
+      }
+    })
+
+    const label = `Semana del ${monday.getDate()} ${monday.toLocaleDateString('es-MX', { month: 'short' })} al ${sunday.getDate()} ${sunday.toLocaleDateString('es-MX', { month: 'short' })} ${sunday.getFullYear()}`
+
+    const hasSchedule = (empleadosActivos || []).some(emp => {
+      const sched = emp.horarioSemanal || {}
+      return Object.values(sched).some(v => v && v !== '—')
+    })
+
+    return { inicio: fInicio, fin: fFin, label, dias, hasSchedule }
+  }, [semanaActivaFecha, empleadosActivos])
+
+  async function handleQuickFillAllPresent(targetDate) {
+    if (!targetDate) return
+    let count = 0
+    for (const emp of empleadosActivos) {
+      const dayName = DIAS_SEMANA[new Date(targetDate + 'T12:00:00').getDay() === 0 ? 6 : new Date(targetDate + 'T12:00:00').getDay() - 1].id
+      const programmedShift = emp.horarioSemanal ? emp.horarioSemanal[dayName] : '—'
+      const exist = (turnos || []).find(t => t.empleadoId === emp.id && t.fecha === targetDate)
+
+      const data = {
+        empleadoId: emp.id,
+        empleadoNombre: emp.nombre,
+        fecha: targetDate,
+        tipo: programmedShift || '09:00 - 17:00',
+        estatusAsistencia: 'a_tiempo',
+        horasExtra: 0,
+        notas: ''
+      }
+
+      if (exist) {
+        await updateTurno(exist.id, data)
+      } else {
+        await addTurno(data)
+      }
+      count++
+    }
+    showMessage(`Se pre-llenó asistencia "A Tiempo" para ${count} colaboradores.`)
+  }
+
+  async function handleToggleDayStatus(empId, dateStr, currentStatus) {
+    const nextMap = {
+      '—': 'a_tiempo',
+      'a_tiempo': 'retardo',
+      'retardo': 'falta',
+      'falta': 'descanso',
+      'descanso': 'a_tiempo',
+      'falta_justificada': 'a_tiempo'
+    }
+    const nextStatus = nextMap[currentStatus] || 'a_tiempo'
+    const emp = (empleados || []).find(e => e.id === empId)
+    const exist = (turnos || []).find(t => t.empleadoId === empId && t.fecha === dateStr)
+
+    const data = {
+      empleadoId: empId,
+      empleadoNombre: emp ? emp.nombre : 'Empleado',
+      fecha: dateStr,
+      tipo: '09:00 - 17:00',
+      estatusAsistencia: nextStatus,
+      horasExtra: exist?.horasExtra || 0,
+      notas: exist?.notas || ''
+    }
+
+    if (exist) {
+      await updateTurno(exist.id, data)
+    } else {
+      await addTurno(data)
+    }
+  }
+
+  async function handleUpdateDayOvertime(empId, dateStr, hrs) {
+    const val = Math.max(0, parseFloat(hrs) || 0)
+    const emp = (empleados || []).find(e => e.id === empId)
+    const exist = (turnos || []).find(t => t.empleadoId === empId && t.fecha === dateStr)
+
+    const data = {
+      empleadoId: empId,
+      empleadoNombre: emp ? emp.nombre : 'Empleado',
+      fecha: dateStr,
+      tipo: exist?.tipo || '09:00 - 17:00',
+      estatusAsistencia: exist?.estatusAsistencia || 'a_tiempo',
+      horasExtra: val,
+      notas: exist?.notas || ''
+    }
+
+    if (exist) {
+      await updateTurno(exist.id, data)
+    } else {
+      await addTurno(data)
+    }
+  }
+
+  async function handleProcessActiveWeekPayroll() {
+    const { inicio, fin, label, hasSchedule } = semanaActivaInfo
+    if (!inicio || !fin) {
+      showMessage('Seleccione una semana activa válida.', 'error')
+      return
+    }
+
+    if (!hasSchedule) {
+      showMessage('No hay un calendario de horarios programado para esta semana. Asígnelo primero en la pestaña 1. Horarios.', 'error')
+      return
+    }
+
+    setBatchNomInicio(inicio)
+    setBatchNomFin(fin)
+    setBatchNomPeriodo(`Semana ${getWeekIdentifier(inicio)}`)
+    setShowAutoBatchNominaModal(true)
+  }
 
   const empleadosFiltrados = useMemo(() => {
     if (!empSearch.trim()) return empleados
@@ -239,7 +445,15 @@ export default function RecursosHumanosSection() {
   }, [empleados, empSearch])
 
   const turnosFiltrados = useMemo(() => filterByDate(turnos, dateFilter, 'fecha'), [turnos, dateFilter])
-  const nominasFiltradas = useMemo(() => filterByDate(nominas, dateFilter, 'fecha'), [nominas, dateFilter])
+  const nominasFiltradas = useMemo(() => {
+    if (!dateFilter) return nominas || []
+    return (nominas || []).filter(n => {
+      const byFecha = filterByDate([n], dateFilter, 'fecha').length > 0
+      const byInicio = filterByDate([n], dateFilter, 'fechaInicio').length > 0
+      const byFin = filterByDate([n], dateFilter, 'fechaFin').length > 0
+      return byFecha || byInicio || byFin
+    })
+  }, [nominas, dateFilter])
 
   const totalPropinasRecibidasPeriodo = useMemo(() => {
     const sales = filterByDate(ventasLog || [], dateFilter, 'fecha')
@@ -311,11 +525,17 @@ export default function RecursosHumanosSection() {
     setEmpFechaIngreso(new Date().toISOString().split('T')[0])
     setEmpEstatus('activo'); setEmpNotas('')
     setEmpRango('cajero')
+    setEmpPermisos(getDefaultPermissionsByRole('cajero'))
     setEmpPassword('')
     setShowEmpForm(true)
   }
 
   function handleEditEmp(emp) {
+    const rangoVal = emp.rango || 'cajero'
+    const initialPermisos = Array.isArray(emp.permisos) && emp.permisos.length > 0
+      ? emp.permisos
+      : getDefaultPermissionsByRole(rangoVal)
+
     setEditingEmpId(emp.id)
     setEmpNombre(emp.nombre || ''); setEmpRol(emp.rol || 'Mesero'); setEmpArea(emp.area || 'Piso')
     setEmpTelefono(emp.telefono || ''); setEmpEmail(emp.email || '')
@@ -323,9 +543,21 @@ export default function RecursosHumanosSection() {
     setEmpSueldoTipo(emp.sueldoTipo || 'bruto')
     setEmpFechaIngreso(emp.fechaIngreso || ''); setEmpEstatus(emp.estatus || 'activo')
     setEmpNotas(emp.notas || '')
-    setEmpRango(emp.rango || 'cajero')
+    setEmpRango(rangoVal)
+    setEmpPermisos(initialPermisos)
     setEmpPassword(emp.password || '')
     setShowEmpForm(true)
+  }
+
+  function handleRangoChange(newRango) {
+    setEmpRango(newRango)
+    setEmpPermisos(getDefaultPermissionsByRole(newRango))
+  }
+
+  function togglePermisoEmp(path) {
+    setEmpPermisos(prev =>
+      prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
+    )
   }
 
   function handleSubmitEmp(e) {
@@ -344,7 +576,7 @@ export default function RecursosHumanosSection() {
       telefono: empTelefono, email: empEmail, salarioDiario: salario, sueldoPeriodo: empSueldoPeriodo,
       sueldoTipo: empSueldoTipo,
       fechaIngreso: empFechaIngreso, estatus: empEstatus, notas: empNotas,
-      rango: empRango, password: empPassword,
+      rango: empRango, permisos: empPermisos, password: empPassword,
       horarioSemanal: existingSchedule
     }
 
@@ -354,13 +586,56 @@ export default function RecursosHumanosSection() {
   }
 
   // ============ HORARIO MATRIX HANDLER ============
-  function handleCellScheduleChange(empId, dayId, value) {
+  function handleOpenDayScheduleModal(empId, dayId) {
+    const emp = empleados.find(e => e.id === empId)
+    const dayObj = DIAS_SEMANA.find(d => d.id === dayId)
+    const currentStr = emp?.horarioSemanal ? emp.horarioSemanal[dayId] : '—'
+    const { isDescanso, bloques } = parseScheduleStringToBlocks(currentStr)
+
+    setCustomScheduleModal({
+      open: true,
+      empId,
+      empNombre: emp?.nombre || '',
+      dayId,
+      dayLabel: dayObj?.label || '',
+      isDescanso,
+      bloques
+    })
+  }
+
+  function handleSaveCustomSchedule(e) {
+    e.preventDefault()
+    const { empId, dayId, isDescanso, bloques } = customScheduleModal
     const emp = empleados.find(e => e.id === empId)
     if (!emp) return
+
+    let finalScheduleStr = 'Descanso'
+    if (!isDescanso) {
+      const validBloques = bloques.filter(b => b.entrada && b.salida)
+      if (validBloques.length === 0) {
+        showMessage('Ingrese al menos un tramo de horario válido.', 'error')
+        return
+      }
+      finalScheduleStr = validBloques.map(b => `${b.entrada} - ${b.salida}`).join(' / ')
+    }
+
     const currentSchedule = emp.horarioSemanal || {}
-    const updatedSchedule = { ...currentSchedule, [dayId]: value }
+    const updatedSchedule = { ...currentSchedule, [dayId]: finalScheduleStr }
     updateEmpleado(empId, { ...emp, horarioSemanal: updatedSchedule })
-    showMessage(`Horario actualizado para ${emp.nombre}.`)
+    setCustomScheduleModal(prev => ({ ...prev, open: false }))
+    showMessage(`Horario (${finalScheduleStr}) actualizado para ${emp.nombre}.`)
+  }
+
+  const handlePrintHorariosSemana = () => {
+    const printContainer = document.getElementById('print-container')
+    if (!printContainer) return
+    const content = document.getElementById('print-horario-semana-template').innerHTML
+    printContainer.innerHTML = content
+    printContainer.style.display = 'block'
+    setTimeout(() => {
+      window.print()
+      printContainer.style.display = 'none'
+    }, 300)
   }
 
   // ============ ATTENDANCE LOG SUBMIT ============
@@ -512,19 +787,20 @@ export default function RecursosHumanosSection() {
   }
 
   function handleEditNom(n) {
+    if (!n) return
     setEditingNomId(n.id)
     setNomEmpleadoId(n.empleadoId || '')
     setNomPeriodo(n.periodo || '')
-    setNomFechaInicio(n.fechaInicio || '')
-    setNomFechaFin(n.fechaFin || '')
-    setNomFecha(n.fecha || '')
-    setNomDiasTrabajados((n.diasTrabajados || '').toString())
-    setNomHorasExtraDobles((n.horasExtraDobles || 0).toString())
-    setNomHorasExtraTriples((n.horasExtraTriples || 0).toString())
-    setNomPrimaDominical((n.primaDominical || 0).toString())
-    setNomBonos((n.bonos || 0).toString())
-    setNomDeducciones((n.deducciones || 0).toString())
-    setNomPropinas((n.propinas || 0).toString())
+    setNomFechaInicio(n.fechaInicio || n.fecha || '')
+    setNomFechaFin(n.fechaFin || n.fecha || '')
+    setNomFecha(n.fecha || new Date().toISOString().split('T')[0])
+    setNomDiasTrabajados((n.diasTrabajados ?? 0).toString())
+    setNomHorasExtraDobles((n.horasExtraDobles ?? 0).toString())
+    setNomHorasExtraTriples((n.horasExtraTriples ?? 0).toString())
+    setNomPrimaDominical((n.primaDominical ?? 0).toString())
+    setNomBonos((n.bonos ?? 0).toString())
+    setNomDeducciones((n.deducciones ?? 0).toString())
+    setNomPropinas((n.propinas ?? 0).toString())
     setNomNotas(n.notas || '')
 
     // Set calculators
@@ -619,6 +895,303 @@ export default function RecursosHumanosSection() {
     showMessage(`Asistencias del período cargadas: ${workedDays} días, ${totalDobles}h extras dobles, ${totalTriples}h triples, ${domingoPremiumDays} domingos.`)
   }
 
+  // Auto-sync assistance data live in form when creating a NEW payroll entry
+  useEffect(() => {
+    if (showNomForm && !editingNomId && nomEmpleadoId && nomFechaInicio && nomFechaFin) {
+      const emp = empleados.find(em => em.id === nomEmpleadoId)
+      if (!emp) return
+
+      const turnosEmp = (turnos || []).filter(t => 
+        t.empleadoId === nomEmpleadoId &&
+        t.fecha >= nomFechaInicio &&
+        t.fecha <= nomFechaFin
+      )
+
+      let workedDays = 0
+      if (turnosEmp.length > 0) {
+        workedDays = turnosEmp.filter(t => 
+          !t.estatusAsistencia || 
+          t.estatusAsistencia === 'a_tiempo' || 
+          t.estatusAsistencia === 'retardo' ||
+          t.estatusAsistencia === '—'
+        ).length
+      } else {
+        const start = new Date(nomFechaInicio + 'T12:00:00')
+        const end = new Date(nomFechaFin + 'T12:00:00')
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          const diffTime = Math.abs(end - start)
+          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1
+          workedDays = diffDays > 0 ? diffDays : 7
+        } else {
+          workedDays = 7
+        }
+      }
+
+      const turnosByWeek = {}
+      turnosEmp.forEach(t => {
+        const weekId = getWeekIdentifier(t.fecha)
+        if (!turnosByWeek[weekId]) turnosByWeek[weekId] = []
+        turnosByWeek[weekId].push(t)
+      })
+
+      let totalDobles = 0
+      let totalTriples = 0
+      let domingoPremiumDays = 0
+
+      Object.keys(turnosByWeek).forEach(wk => {
+        const wkTurnos = turnosByWeek[wk]
+        const wkOvertimeSum = wkTurnos.reduce((sum, t) => sum + (t.horasExtra || 0), 0)
+        if (wkOvertimeSum <= 9) {
+          totalDobles += wkOvertimeSum
+        } else {
+          totalDobles += 9
+          totalTriples += (wkOvertimeSum - 9)
+        }
+      })
+
+      turnosEmp.forEach(t => {
+        if (!t.fecha) return
+        const dObj = new Date(t.fecha + 'T12:00:00')
+        if (isNaN(dObj.getTime())) return
+        const dayNum = dObj.getDay()
+        if (dayNum === 0 && (!t.estatusAsistencia || t.estatusAsistencia === 'a_tiempo' || t.estatusAsistencia === 'retardo')) {
+          domingoPremiumDays += 1
+        }
+      })
+
+      let propinaAsignada = 0
+      const tipRep = (repartosPropinas || []).find(rp => 
+        rp.fechaInicio >= nomFechaInicio && 
+        rp.fechaFin <= nomFechaFin
+      )
+      if (tipRep && tipRep.repartoEmpleados) {
+        const match = tipRep.repartoEmpleados.find(x => x.empleadoId === nomEmpleadoId)
+        if (match) propinaAsignada = match.monto || 0
+      }
+
+      setNomDiasTrabajados(workedDays.toString())
+      setNomHorasExtraDobles(totalDobles.toString())
+      setNomHorasExtraTriples(totalTriples.toString())
+      setNomPrimaDominical(domingoPremiumDays.toString())
+      setNomPropinas(propinaAsignada.toFixed(2))
+    }
+  }, [showNomForm, editingNomId, nomEmpleadoId, nomFechaInicio, nomFechaFin, turnos, repartosPropinas])
+
+  async function handleGenerateBatchNomina(e) {
+    e.preventDefault()
+    if (!batchNomInicio || !batchNomFin) {
+      showMessage('Seleccione el rango de fechas del período.', 'error')
+      return
+    }
+
+    let generatedCount = 0
+
+    for (const emp of empleadosActivos) {
+      const turnosEmp = turnos.filter(t => 
+        t.empleadoId === emp.id &&
+        t.fecha >= batchNomInicio &&
+        t.fecha <= batchNomFin
+      )
+
+      let workedDays = 0
+      if (turnosEmp.length > 0) {
+        workedDays = turnosEmp.filter(t => 
+          !t.estatusAsistencia || 
+          t.estatusAsistencia === 'a_tiempo' || 
+          t.estatusAsistencia === 'retardo' ||
+          t.estatusAsistencia === '—'
+        ).length
+      } else {
+        const start = new Date(batchNomInicio + 'T12:00:00')
+        const end = new Date(batchNomFin + 'T12:00:00')
+        const diffDays = Math.ceil(Math.abs(end - start) / (1000 * 60 * 60 * 24)) + 1
+        workedDays = diffDays > 0 ? diffDays : 7
+      }
+
+      const turnosByWeek = {}
+      turnosEmp.forEach(t => {
+        const weekId = getWeekIdentifier(t.fecha)
+        if (!turnosByWeek[weekId]) turnosByWeek[weekId] = []
+        turnosByWeek[weekId].push(t)
+      })
+
+      let totalDobles = 0
+      let totalTriples = 0
+      let domingoPremiumDays = 0
+
+      Object.keys(turnosByWeek).forEach(wk => {
+        const wkTurnos = turnosByWeek[wk]
+        const wkOvertimeSum = wkTurnos.reduce((sum, t) => sum + (t.horasExtra || 0), 0)
+        if (wkOvertimeSum <= 9) {
+          totalDobles += wkOvertimeSum
+        } else {
+          totalDobles += 9
+          totalTriples += (wkOvertimeSum - 9)
+        }
+      })
+
+      turnosEmp.forEach(t => {
+        const dayNum = new Date(t.fecha + 'T12:00:00').getDay()
+        if (dayNum === 0 && (!t.estatusAsistencia || t.estatusAsistencia === 'a_tiempo' || t.estatusAsistencia === 'retardo')) {
+          domingoPremiumDays += 1
+        }
+      })
+
+      let propinaAsignada = 0
+      const tipRep = (repartosPropinas || []).find(rp => 
+        rp.fechaInicio >= batchNomInicio && 
+        rp.fechaFin <= batchNomFin
+      )
+      if (tipRep && tipRep.repartoEmpleados) {
+        const match = tipRep.repartoEmpleados.find(x => x.empleadoId === emp.id)
+        if (match) propinaAsignada = match.monto
+      }
+
+      // Calculations LFT
+      const sd = emp.salarioDiario || 0
+      const sueldoPeriodo = emp.sueldoPeriodo || 'día'
+      const salarioEfectivo = sueldoPeriodo === 'mes' ? (sd / 30) : sueldoPeriodo === 'semana' ? (sd / 7) : sd
+
+      const base = salarioEfectivo * workedDays
+      const pagoDoble = (salarioEfectivo / 8) * 2 * totalDobles
+      const pagoTriple = (salarioEfectivo / 8) * 3 * totalTriples
+      const pagoDominical = salarioEfectivo * 0.25 * domingoPremiumDays
+
+      let totalBruto = 0
+      let isrPeriod = 0
+      let imssObreroPeriod = 0
+      let totalNeto = 0
+
+      if (emp.sueldoTipo === 'neto') {
+        const targetNeto = base + pagoDoble + pagoTriple + pagoDominical
+        totalBruto = grossUpNeto(targetNeto, Math.max(workedDays, 1))
+        const grossMonthlyEquivalent = totalBruto * (30 / Math.max(workedDays, 1))
+        isrPeriod = calcularIsrMensual(grossMonthlyEquivalent) * (Math.max(workedDays, 1) / 30)
+        imssObreroPeriod = totalBruto * 0.025
+        totalNeto = Math.max(0, targetNeto + propinaAsignada)
+      } else {
+        totalBruto = base + pagoDoble + pagoTriple + pagoDominical
+        const grossMonthlyEquivalent = totalBruto * (30 / Math.max(workedDays, 1))
+        isrPeriod = calcularIsrMensual(grossMonthlyEquivalent) * (Math.max(workedDays, 1) / 30)
+        imssObreroPeriod = totalBruto * 0.025
+        totalNeto = Math.max(0, totalBruto - isrPeriod - imssObreroPeriod + propinaAsignada)
+      }
+
+      let imssPatronal = totalBruto * 0.18
+      let infonavitPatronal = totalBruto * 0.05
+      let isnPatronal = totalBruto * 0.03
+      let costoPatronalTotal = imssPatronal + infonavitPatronal + isnPatronal
+
+      const nomData = {
+        empleadoId: emp.id,
+        empleadoNombre: emp.nombre,
+        periodo: batchNomPeriodo || `${batchNomInicio} a ${batchNomFin}`,
+        fechaInicio: batchNomInicio,
+        fechaFin: batchNomFin,
+        fecha: new Date().toISOString().split('T')[0],
+        diasTrabajados: workedDays,
+        salarioBase: Math.round(base * 100) / 100,
+        horasExtraDobles: totalDobles,
+        pagoHorasExtraDobles: Math.round(pagoDoble * 100) / 100,
+        horasExtraTriples: totalTriples,
+        pagoHorasExtraTriples: Math.round(pagoTriple * 100) / 100,
+        primaDominical: domingoPremiumDays,
+        pagoPrimaDominical: Math.round(pagoDominical * 100) / 100,
+        totalBruto: Math.round(totalBruto * 100) / 100,
+        retencionIsr: Math.round(isrPeriod * 100) / 100,
+        retencionImss: Math.round(imssObreroPeriod * 100) / 100,
+        propinas: Math.round(propinaAsignada * 100) / 100,
+        totalNeto: Math.round(totalNeto * 100) / 100,
+        imssPatronal: Math.round(imssPatronal * 100) / 100,
+        infonavitPatronal: Math.round(infonavitPatronal * 100) / 100,
+        isnPatronal: Math.round(isnPatronal * 100) / 100,
+        costoPatronalTotal: Math.round(costoPatronalTotal * 100) / 100,
+        sueldoTipo: emp.sueldoTipo || 'bruto'
+      }
+
+      const existingNom = nominas.find(n => n.empleadoId === emp.id && n.fechaInicio === batchNomInicio && n.fechaFin === batchNomFin)
+      if (existingNom) {
+        await updateNomina(existingNom.id, nomData)
+      } else {
+        await addNomina(nomData)
+      }
+      generatedCount++
+    }
+
+    setShowAutoBatchNominaModal(false)
+    showMessage(`Nóminas calculadas y sincronizadas exitosamente para ${generatedCount} colaboradores.`)
+  }
+
+  // Group payroll entries by employee operative area for area breakdown expenses
+  const nominasPorArea = useMemo(() => {
+    const areaMap = {}
+    nominasFiltradas.forEach(n => {
+      const emp = empleados.find(e => e.id === n.empleadoId)
+      const areaName = n.area || (emp ? emp.area : 'General') || 'General'
+      if (!areaMap[areaName]) {
+        areaMap[areaName] = {
+          area: areaName,
+          totalBruto: 0,
+          totalNeto: 0,
+          totalRetenciones: 0,
+          totalPatronal: 0,
+          costoTotal: 0,
+          count: 0,
+          nombres: []
+        }
+      }
+      const bruto = n.totalBruto || 0
+      const patronal = n.costoPatronalTotal || 0
+      const costoComp = bruto + patronal
+
+      areaMap[areaName].totalBruto += bruto
+      areaMap[areaName].totalNeto += n.totalNeto || 0
+      areaMap[areaName].totalRetenciones += (n.retencionIsr || 0) + (n.retencionImss || 0)
+      areaMap[areaName].totalPatronal += patronal
+      areaMap[areaName].costoTotal += costoComp
+      areaMap[areaName].count += 1
+      areaMap[areaName].nombres.push(n.empleadoNombre)
+    })
+    return areaMap
+  }, [nominasFiltradas, empleados])
+
+  async function handleConfirmAndCommitNominaToEgresos() {
+    if (nominasFiltradas.length === 0) {
+      showMessage('No hay registros de nómina para confirmar en este período.', 'error')
+      return
+    }
+
+    const periodoLabel = batchNomPeriodo || (nominasFiltradas[0]?.periodo) || 'Semana Activa'
+    const hoyStr = new Date().toISOString().split('T')[0]
+    let totalEgresosCreados = 0
+    let grandTotalMonto = 0
+
+    const areaGroups = Object.values(nominasPorArea)
+
+    for (const group of areaGroups) {
+      const costoArea = Math.round(group.costoTotal * 100) / 100
+      if (costoArea <= 0) continue
+
+      const gastoNominaData = {
+        concepto: `Nómina LFT e Impuestos - ${group.area} (${periodoLabel})`,
+        monto: costoArea,
+        total: costoArea,
+        fecha: hoyStr,
+        tipo: 'Fijo',
+        subcategoria: 'Nómina Fija y Cargas Sociales LFT',
+        area: group.area,
+        notas: `Nómina de ${group.count} colaboradores del área de ${group.area} (${group.nombres.join(', ')}). Sueldos Netos: $${formatCurrency(group.totalNeto)}, Retenciones+Patronal: $${formatCurrency(group.totalRetenciones + group.totalPatronal)}.`
+      }
+
+      await addGasto(gastoNominaData)
+      totalEgresosCreados++
+      grandTotalMonto += costoArea
+    }
+
+    setShowConfirmNominaModal(false)
+    showMessage(`✅ Nómina desglosada por área con éxito: Se registraron ${totalEgresosCreados} egresos por un total de $${formatCurrency(grandTotalMonto)}.`, 'success')
+  }
+
   // Recalculate dynamic payroll live preview
   useEffect(() => {
     if (!nomEmpleadoId) return
@@ -697,38 +1270,80 @@ export default function RecursosHumanosSection() {
     e.preventDefault()
     if (!nomEmpleadoId) { showMessage('Seleccione un empleado.', 'error'); return }
     const emp = empleados.find(em => em.id === nomEmpleadoId)
+    if (!emp) return
+
+    const sd = emp.salarioDiario || 0
+    const sueldoPeriodo = emp.sueldoPeriodo || 'día'
+    const salarioEfectivo = sueldoPeriodo === 'mes' ? (sd / 30) : sueldoPeriodo === 'semana' ? (sd / 7) : sd
+
+    const dias = parseFloat(nomDiasTrabajados) || 0
+    const extraDobles = parseFloat(nomHorasExtraDobles) || 0
+    const extraTriples = parseFloat(nomHorasExtraTriples) || 0
+    const domingos = parseFloat(nomPrimaDominical) || 0
+    const bonos = parseFloat(nomBonos) || 0
+    const deduccionesExtras = parseFloat(nomDeducciones) || 0
+    const propinas = parseFloat(nomPropinas) || 0
+
+    const base = salarioEfectivo * dias
+    const pagoDoble = (salarioEfectivo / 8) * 2 * extraDobles
+    const pagoTriple = (salarioEfectivo / 8) * 3 * extraTriples
+    const pagoDominical = salarioEfectivo * 0.25 * domingos
+
+    let bruto = 0
+    let isr = 0
+    let imssObrero = 0
+    let neto = 0
+
+    if (emp.sueldoTipo === 'neto') {
+      const netoAdicionales = bonos - deduccionesExtras
+      const targetNeto = base + pagoDoble + pagoTriple + pagoDominical + netoAdicionales
+      bruto = grossUpNeto(targetNeto, dias || 15)
+      isr = calcularIsrMensual(bruto * (30 / (dias || 15))) * ((dias || 15) / 30)
+      imssObrero = bruto * 0.025
+      neto = bruto - isr - imssObrero + propinas
+    } else {
+      bruto = base + pagoDoble + pagoTriple + pagoDominical + bonos
+      isr = calcularIsrMensual(bruto * (30 / (dias || 15))) * ((dias || 15) / 30)
+      imssObrero = bruto * 0.025
+      neto = bruto - isr - imssObrero - deduccionesExtras + propinas
+    }
+
+    const imssPatronal = bruto * 0.18
+    const infonavit = bruto * 0.05
+    const isn = bruto * 0.03
+    const costoPat = imssPatronal + infonavit + isn
 
     const data = {
       empleadoId: nomEmpleadoId,
-      empleadoNombre: emp ? emp.nombre : 'Eliminado',
-      periodo: nomPeriodo, 
-      fechaInicio: nomFechaInicio,
-      fechaFin: nomFechaFin,
-      fecha: nomFecha,
-      sueldoTipo: emp?.sueldoTipo || 'bruto',
-      diasTrabajados: parseFloat(nomDiasTrabajados) || 0, 
-      horasExtraDobles: parseFloat(nomHorasExtraDobles) || 0,
-      horasExtraTriples: parseFloat(nomHorasExtraTriples) || 0,
-      primaDominical: parseFloat(nomPrimaDominical) || 0,
-      salarioDiario: emp?.salarioDiario || 0, 
+      empleadoNombre: emp.nombre,
+      periodo: nomPeriodo || `${nomFechaInicio || ''} a ${nomFechaFin || ''}`, 
+      fechaInicio: nomFechaInicio || nomFecha || new Date().toISOString().split('T')[0],
+      fechaFin: nomFechaFin || nomFecha || new Date().toISOString().split('T')[0],
+      fecha: nomFecha || new Date().toISOString().split('T')[0],
+      sueldoTipo: emp.sueldoTipo || 'bruto',
+      diasTrabajados: dias, 
+      horasExtraDobles: extraDobles,
+      horasExtraTriples: extraTriples,
+      primaDominical: domingos,
+      salarioDiario: sd, 
       
-      salarioBase: calcBase, 
-      pagoHorasExtraDobles: calcExtraDoble,
-      pagoHorasExtraTriples: calcExtraTriple,
-      pagoPrimaDominical: calcDominical,
-      bonos: parseFloat(nomBonos) || 0, 
-      deducciones: parseFloat(nomDeducciones) || 0, 
-      propinas: parseFloat(nomPropinas) || 0,
+      salarioBase: Math.round(base * 100) / 100, 
+      pagoHorasExtraDobles: Math.round(pagoDoble * 100) / 100,
+      pagoHorasExtraTriples: Math.round(pagoTriple * 100) / 100,
+      pagoPrimaDominical: Math.round(pagoDominical * 100) / 100,
+      bonos: Math.round(bonos * 100) / 100, 
+      deducciones: Math.round(deduccionesExtras * 100) / 100, 
+      propinas: Math.round(propinas * 100) / 100,
       
-      totalBruto: calcBruto, 
-      retencionIsr: calcIsr,
-      retencionImss: calcImssObrero,
-      totalNeto: calcNeto, 
+      totalBruto: Math.round(bruto * 100) / 100, 
+      retencionIsr: Math.round(isr * 100) / 100,
+      retencionImss: Math.round(imssObrero * 100) / 100,
+      totalNeto: Math.round(neto * 100) / 100, 
       
-      imssPatronal: calcImssPatronal,
-      infonavitPatronal: calcInfonavit,
-      isnPatronal: calcIsn,
-      costoPatronalTotal: calcCostoPatronal,
+      imssPatronal: Math.round(imssPatronal * 100) / 100,
+      infonavitPatronal: Math.round(infonavit * 100) / 100,
+      isnPatronal: Math.round(isn * 100) / 100,
+      costoPatronalTotal: Math.round(costoPat * 100) / 100,
       
       notas: nomNotas
     }
@@ -919,10 +1534,10 @@ export default function RecursosHumanosSection() {
             <div className="space-y-4">
               <div className="flex justify-end gap-2">
                 <button 
-                  onClick={() => printDataTable('horario-matriz-wrapper', 'Horarios de la Semana')} 
-                  className="bg-slate-900 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-slate-800 flex items-center gap-2 cursor-pointer shadow-sm"
+                  onClick={handlePrintHorariosSemana} 
+                  className="bg-slate-900 text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-2 cursor-pointer shadow-md uppercase tracking-wider"
                 >
-                  <PrintIcon className="w-4 h-4" /> Imprimir Horario de la Semana
+                  <PrintIcon className="w-4 h-4 text-indigo-400" /> Imprimir Horario de la Semana
                 </button>
               </div>
 
@@ -952,28 +1567,36 @@ export default function RecursosHumanosSection() {
                             <td className="px-4 py-3 font-bold text-slate-700 whitespace-nowrap">{emp.nombre}</td>
                             <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{emp.area}</td>
                             {DIAS_SEMANA.map(d => {
-                              const cellVal = sched[d.id] || '—'
+                              const rawVal = sched[d.id] || '—'
+                              const cellVal = normalizeScheduleValue(rawVal)
+                              const isDescanso = cellVal === 'Descanso'
+                              const isQuebrado = cellVal.includes('/')
+
                               return (
-                                <td key={d.id} className="px-2 py-2 text-center no-print">
-                                  <select
-                                    value={cellVal}
-                                    onChange={e => handleCellScheduleChange(emp.id, d.id, e.target.value)}
-                                    className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs outline-none focus:border-indigo-400 max-w-[110px]"
+                                <td key={d.id} className="px-2 py-2 text-center align-middle">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenDayScheduleModal(emp.id, d.id)}
+                                    className={`w-full px-2 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer shadow-2xs hover:scale-102 ${
+                                      isDescanso
+                                        ? 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+                                        : isQuebrado
+                                        ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                                        : cellVal !== '—'
+                                        ? 'bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100'
+                                        : 'bg-slate-50 border-slate-200 text-slate-400 hover:border-indigo-300'
+                                    }`}
+                                    title="Haz clic para modificar el horario de este día (admite horario quebrado)"
                                   >
-                                    {TIPOS_TURNO.map(t => (
-                                      <option key={t.id} value={t.id}>{t.label}</option>
-                                    ))}
-                                  </select>
-                                </td>
-                              )
-                            })}
-                            {/* Print friendly cells */}
-                            {DIAS_SEMANA.map(d => {
-                              const cellVal = sched[d.id] || '—'
-                              const turnLabel = TIPOS_TURNO.find(t => t.id === cellVal)?.label || '—'
-                              return (
-                                <td key={d.id + '_print'} className="hidden print:table-cell text-center p-2 border font-medium text-slate-700">
-                                  {turnLabel}
+                                    {isQuebrado ? (
+                                      <>
+                                        <span className="text-[9px] font-black text-amber-700 uppercase tracking-widest leading-none">Quebrado</span>
+                                        <span className="text-[10px] font-extrabold leading-tight">{cellVal}</span>
+                                      </>
+                                    ) : (
+                                      <span className="text-xs">{cellVal}</span>
+                                    )}
+                                  </button>
                                 </td>
                               )
                             })}
@@ -1024,7 +1647,7 @@ export default function RecursosHumanosSection() {
                       ) : Object.keys(asistenciasLog).map(empId => {
                         const empObj = empleadosActivos.find(e => e.id === empId)
                         const log = asistenciasLog[empId]
-                        const turnLabel = TIPOS_TURNO.find(t => t.id === log.turnoProgramado)?.label || 'Descanso'
+                        const turnLabel = normalizeScheduleValue(log.turnoProgramado)
                         return (
                           <tr key={empId} className="hover:bg-slate-50/50">
                             <td className="px-4 py-3">
@@ -1113,21 +1736,381 @@ export default function RecursosHumanosSection() {
         </div>
       )}
 
+      {/* ============ TAB: CAPTURA DE PRENÓMINA ============ */}
+      {tab === 'prenomina' && (
+        <div className="space-y-6 animate-in">
+          {/* Header Banner: Semana Activa & Estado de Calendario */}
+          <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-6 text-white shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="bg-indigo-500/30 text-indigo-300 border border-indigo-400/30 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider">
+                  Semana Activa de Operación
+                </span>
+                {semanaActivaInfo.hasSchedule ? (
+                  <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> Calendario Activo Programado
+                  </span>
+                ) : (
+                  <span className="bg-amber-500/20 text-amber-300 border border-amber-400/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" /> Sin Horario Publicado
+                  </span>
+                )}
+              </div>
+              <h3 className="text-xl font-black text-white">{semanaActivaInfo.label}</h3>
+              <p className="text-xs text-slate-300 max-w-xl">
+                Llene la prenómina diariamente o de toda la semana de forma rápida. Una vez verificada, haga clic en procesar para calcular la nómina oficial.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+              <div>
+                <label className="text-[10px] font-bold text-indigo-200 uppercase tracking-widest block mb-1">
+                  Cambiar Semana Activa
+                </label>
+                <input
+                  type="date"
+                  value={semanaActivaFecha}
+                  onChange={e => setSemanaActivaFecha(e.target.value)}
+                  className="bg-white/10 border border-white/20 text-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleProcessActiveWeekPayroll}
+                className="bg-emerald-500 hover:bg-emerald-600 text-white font-black px-5 py-3 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 cursor-pointer uppercase tracking-wider transition-all"
+              >
+                <Calculator className="w-4 h-4" /> Calcular Nómina de esta Semana
+              </button>
+            </div>
+          </div>
+
+          {!semanaActivaInfo.hasSchedule && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" />
+                <div>
+                  <h4 className="font-bold text-amber-900 text-sm">Primero debes asignar el horario de esta semana</h4>
+                  <p className="text-xs text-amber-700">Para poder calcular la prenómina, debes establecer el turno/descanso de cada colaborador en la pestaña de horarios.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setTab('horarios'); setHorariosSubTab('matriz') }}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer shrink-0"
+              >
+                Ir a 1. Horarios
+              </button>
+            </div>
+          )}
+
+          {/* Selector de Modo de Llenado: Diaria vs Semanal */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 rounded-3xl border border-slate-200 shadow-sm">
+            <div className="flex bg-slate-100 p-1 rounded-2xl gap-1">
+              <button
+                type="button"
+                onClick={() => setPrenominaSubTab('diaria')}
+                className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
+                  prenominaSubTab === 'diaria' ? 'bg-white shadow text-indigo-700' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <CalendarDays className="w-4 h-4" /> Llenar Prenómina Diaria (Por Día)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrenominaSubTab('semanal')}
+                className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
+                  prenominaSubTab === 'semanal' ? 'bg-white shadow text-indigo-700' : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                <ClipboardList className="w-4 h-4" /> Llenar Toda la Semana (Matriz Semanal)
+              </button>
+            </div>
+
+            {prenominaSubTab === 'diaria' && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={asistenciaDate}
+                  onChange={e => setAsistenciaDate(e.target.value)}
+                  className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleQuickFillAllPresent(asistenciaDate)}
+                  className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold px-3 py-1.5 rounded-xl text-xs border border-indigo-200 cursor-pointer flex items-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5" /> Pre-llenar Todos "A Tiempo"
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* SUB-VISTA A: LLENADO DIARIO (SENCILLO) */}
+          {prenominaSubTab === 'diaria' && (
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+              <form onSubmit={handleSaveAttendance} className="space-y-4">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200">
+                        <th className="px-4 py-3 font-bold text-slate-500 uppercase text-xs">Colaborador</th>
+                        <th className="px-4 py-3 font-bold text-slate-500 uppercase text-xs">Turno Programado</th>
+                        <th className="px-4 py-3 font-bold text-slate-500 uppercase text-xs text-center">Estatus Prenómina (1 Clic)</th>
+                        <th className="px-4 py-3 font-bold text-slate-500 uppercase text-xs text-center">Horas Extra</th>
+                        <th className="px-4 py-3 font-bold text-slate-500 uppercase text-xs">Notas / Observaciones</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
+                      {Object.keys(asistenciasLog).length === 0 ? (
+                        <tr><td colSpan="5" className="text-center py-10 text-slate-400 italic">No hay colaboradores para capturar.</td></tr>
+                      ) : Object.keys(asistenciasLog).map(empId => {
+                        const empObj = empleadosActivos.find(e => e.id === empId)
+                        const log = asistenciasLog[empId] || { estatus: '—', horasExtra: 0, notas: '', turnoProgramado: '—' }
+                        const turnLabel = normalizeScheduleValue(log.turnoProgramado)
+
+                        return (
+                          <tr key={empId} className="hover:bg-slate-50/50">
+                            <td className="px-4 py-3">
+                              <p className="font-bold text-slate-800">{empObj?.nombre}</p>
+                              <p className="text-[10px] text-slate-400">{empObj?.rol} &bull; {empObj?.area}</p>
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-lg text-[10px] font-bold border border-slate-200">
+                                {turnLabel}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <div className="flex justify-center gap-1">
+                                {[
+                                  { id: 'a_tiempo', label: '✓ A Tiempo', color: 'bg-emerald-500 text-white' },
+                                  { id: 'retardo', label: '⏰ Retardo', color: 'bg-amber-500 text-white' },
+                                  { id: 'falta', label: '❌ Falta', color: 'bg-rose-500 text-white' },
+                                  { id: 'descanso', label: '🌴 Descanso', color: 'bg-slate-400 text-white' },
+                                ].map(st => (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setAsistenciasLog(prev => ({
+                                        ...prev,
+                                        [empId]: { ...prev[empId], estatus: st.id }
+                                      }))
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition-all cursor-pointer ${
+                                      log.estatus === st.id ? `${st.color} shadow-sm scale-105` : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                                    }`}
+                                  >
+                                    {st.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={log.horasExtra}
+                                onChange={e => {
+                                  const val = parseFloat(e.target.value) || 0
+                                  setAsistenciasLog(prev => ({
+                                    ...prev,
+                                    [empId]: { ...prev[empId], horasExtra: val }
+                                  }))
+                                }}
+                                className="w-16 border border-slate-300 rounded-xl px-2 py-1 text-center font-bold text-slate-800"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <input
+                                type="text"
+                                value={log.notas}
+                                placeholder="Incidencia o nota"
+                                onChange={e => {
+                                  const val = e.target.value
+                                  setAsistenciasLog(prev => ({
+                                    ...prev,
+                                    [empId]: { ...prev[empId], notas: val }
+                                  }))
+                                }}
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1 text-xs"
+                              />
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+                  <p className="text-xs text-slate-400">Guarde la asistencia de este día para reflejarla en la prenómina de la semana.</p>
+                  <button
+                    type="submit"
+                    className="bg-indigo-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-indigo-700 transition-all flex items-center gap-1.5 cursor-pointer shadow-md text-xs uppercase tracking-wider"
+                  >
+                    <Save className="w-4 h-4" /> Guardar Prenómina del Día
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* SUB-VISTA B: MATRIZ SEMANAL COMPLETA (TODA LA SEMANA) */}
+          {prenominaSubTab === 'semanal' && (
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                <div>
+                  <h4 className="font-extrabold text-slate-800 text-base">Prenómina Completa de la Semana Activa</h4>
+                  <p className="text-xs text-slate-400">Haz clic en cada celda para alternar el estatus (A tiempo, Retardo, Falta, Descanso).</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleProcessActiveWeekPayroll}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wider"
+                >
+                  <Calculator className="w-4 h-4" /> Procesar Nómina Oficial
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200">
+                      <th className="px-4 py-3 text-left font-bold text-slate-500 uppercase">Colaborador</th>
+                      {semanaActivaInfo.dias.map(d => (
+                        <th key={d.dateStr} className="px-2 py-2 text-center font-bold text-slate-600">
+                          <span className="block font-black text-slate-800 uppercase">{d.label}</span>
+                          <span className="text-[10px] text-slate-400 font-normal">{d.dayNum} {d.monthShort}</span>
+                        </th>
+                      ))}
+                      <th className="px-3 py-2 text-center font-bold text-indigo-700 bg-indigo-50/50 border-l border-slate-200">Resumen Semana</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {empleadosActivos.map(emp => {
+                      const turnosEmp = (turnos || []).filter(t => t.empleadoId === emp.id && t.fecha >= semanaActivaInfo.inicio && t.fecha <= semanaActivaInfo.fin)
+                      const workedDaysCount = turnosEmp.filter(t => !t.estatusAsistencia || t.estatusAsistencia === 'a_tiempo' || t.estatusAsistencia === 'retardo').length
+                      const extraHrsSum = turnosEmp.reduce((s, t) => s + (t.horasExtra || 0), 0)
+
+                      return (
+                        <tr key={emp.id} className="hover:bg-slate-50/50">
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <p className="font-bold text-slate-800">{emp.nombre}</p>
+                            <p className="text-[10px] text-slate-400">{emp.area}</p>
+                          </td>
+                          {semanaActivaInfo.dias.map(d => {
+                            const exist = turnosEmp.find(t => t.fecha === d.dateStr)
+                            const st = exist?.estatusAsistencia || '—'
+                            const extra = exist?.horasExtra || 0
+
+                            return (
+                              <td key={d.dateStr} className="px-1 py-2 text-center align-middle">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleDayStatus(emp.id, d.dateStr, st)}
+                                  className={`w-full py-1 px-1 rounded-xl text-[10px] font-black border transition-all cursor-pointer ${
+                                    st === 'a_tiempo' ? 'bg-emerald-50 border-emerald-300 text-emerald-800' :
+                                    st === 'retardo' ? 'bg-amber-50 border-amber-300 text-amber-900' :
+                                    st === 'falta' ? 'bg-rose-50 border-rose-300 text-rose-800' :
+                                    st === 'descanso' ? 'bg-slate-100 border-slate-300 text-slate-500' :
+                                    'bg-slate-50 border-slate-200 text-slate-400 hover:border-indigo-300'
+                                  }`}
+                                  title="Haz clic para alternar estatus de asistencia"
+                                >
+                                  {st === 'a_tiempo' ? '✓ A Tiempo' :
+                                   st === 'retardo' ? '⏰ Retardo' :
+                                   st === 'falta' ? '❌ Falta' :
+                                   st === 'descanso' ? '🌴 Descanso' : '— Marcar —'}
+                                </button>
+
+                                <div className="flex items-center justify-center gap-0.5 mt-1">
+                                  <span className="text-[9px] font-bold text-slate-400">Extra:</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="12"
+                                    step="0.5"
+                                    value={extra || ''}
+                                    placeholder="0h"
+                                    onChange={e => handleUpdateDayOvertime(emp.id, d.dateStr, e.target.value)}
+                                    className="w-11 border border-slate-200 focus:border-indigo-400 rounded-md px-1 py-0.5 text-[10px] text-center font-bold text-amber-700 bg-amber-50/50 outline-none"
+                                    title="Horas Extra del día"
+                                  />
+                                </div>
+                              </td>
+                            )
+                          })}
+                          <td className="px-3 py-3 text-center border-l border-slate-200 bg-indigo-50/20">
+                            <span className="font-extrabold text-indigo-700 block text-xs">{workedDaysCount} Días Trab.</span>
+                            {extraHrsSum > 0 && <span className="text-[10px] font-bold text-amber-600 block">+{extraHrsSum}h extra</span>}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ============ TAB: NÓMINA ============ */}
       {tab === 'nomina' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <button onClick={handleNewNom} className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-emerald-700 transition-colors flex items-center gap-2 cursor-pointer shadow-md">
-              <Plus className="w-4 h-4" /> Registrar Nómina
-            </button>
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <h3 className="font-extrabold text-lg text-slate-800">Nóminas LFT y Cargas Patronales</h3>
+                <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                  <Shield className="w-3 h-3" /> 100% Apego LFT México
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">Calculadas automáticamente conforme a los Artículos 68 (Horas Extra LFT), 71 (Prima Dominical) y 69 (Descanso Semanal).</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  const today = new Date().toISOString().split('T')[0]
+                  const d = new Date()
+                  const day = d.getDay()
+                  const diffToMon = d.getDate() - day + (day === 0 ? -6 : 1)
+                  const mon = new Date(d.setDate(diffToMon)).toISOString().split('T')[0]
+                  setBatchNomInicio(mon)
+                  setBatchNomFin(today)
+                  setBatchNomPeriodo(`Semana ${getWeekIdentifier(today)}`)
+                  setShowAutoBatchNominaModal(true)
+                }}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all cursor-pointer shadow-md uppercase tracking-wider"
+              >
+                <Calculator className="w-4 h-4 text-indigo-200" /> Auto-Calcular Nómina del Periodo
+              </button>
+              <button onClick={handleNewNom} className="bg-slate-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-900 transition-colors flex items-center gap-2 cursor-pointer shadow-md uppercase tracking-wider">
+                <Plus className="w-4 h-4" /> Registrar Nómina Manual
+              </button>
+            </div>
           </div>
 
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-700">Registros de Nómina ({nominasFiltradas.length})</h3>
-              <div className="flex gap-2">
-                <button onClick={() => printDataTable('nomina-table')} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"><Printer className="w-4.5 h-4.5" /></button>
-                <button onClick={() => exportTableToExcel('nomina-table', 'nomina')} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"><FileSpreadsheet className="w-4.5 h-4.5" /></button>
+            <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-800">Registros de Nómina ({nominasFiltradas.length})</h3>
+                <p className="text-[11px] text-slate-400">Listado oficial de percepciones, deducciones LFT y cargas patronales.</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setShowConfirmNominaModal(true)}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-black px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all cursor-pointer shadow-md uppercase tracking-wider"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-200" /> Confirmar Nómina y Cargar a Egresos
+                </button>
+                <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                  <button onClick={() => printDataTable('nomina-table')} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer" title="Imprimir Tabla"><Printer className="w-4.5 h-4.5" /></button>
+                  <button onClick={() => exportTableToExcel('nomina-table', 'nomina')} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer" title="Exportar a Excel"><FileSpreadsheet className="w-4.5 h-4.5" /></button>
+                </div>
               </div>
             </div>
             <div className="overflow-x-auto">
@@ -1150,7 +2133,7 @@ export default function RecursosHumanosSection() {
                 <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
                   {nominasFiltradas.length === 0 ? (
                     <tr><td colSpan="11" className="text-center py-10 text-slate-400 italic">Sin registros de nómina en este período.</td></tr>
-                  ) : nominasFiltradas.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).map(n => {
+                  ) : [...nominasFiltradas].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).map(n => {
                     const totalRet = (n.retencionIsr || 0) + (n.retencionImss || 0)
                     return (
                       <tr key={n.id} className="hover:bg-slate-50/50">
@@ -1647,11 +2630,99 @@ export default function RecursosHumanosSection() {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Rango POS</label>
-                  <select value={empRango} onChange={e => setEmpRango(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-200 outline-none">
-                    <option value="cajero">Cajero</option>
-                    <option value="administrador">Administrador</option>
+                  <select value={empRango} onChange={e => handleRangoChange(e.target.value)}
+                    className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-200 outline-none font-semibold">
+                    {RANGOS_POS.map(r => (
+                      <option key={r.id} value={r.id}>{r.label}</option>
+                    ))}
                   </select>
+                </div>
+              </div>
+
+              {/* Granular Module Access Permissions */}
+              <div className="border-t border-slate-100 pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">
+                    Permisos de Acceso al Sistema (Tareas Específicas Habilitadas)
+                  </h4>
+                  <div className="flex gap-2 text-[10px]">
+                    <button type="button" onClick={() => setEmpPermisos(ALL_SUBTASK_IDS)} className="text-indigo-600 font-bold hover:underline cursor-pointer">Marcar Todos</button>
+                    <span className="text-slate-300">|</span>
+                    <button type="button" onClick={() => setEmpPermisos([])} className="text-slate-400 font-bold hover:underline cursor-pointer">Desmarcar Todos</button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400 mb-2">
+                  Selecciona manualmente las tareas específicas que este colaborador podrá realizar en el sistema:
+                </p>
+                <div className="space-y-3 max-h-60 overflow-y-auto p-3 bg-slate-50 rounded-xl border border-slate-200 db-scroll">
+                  {MODULOS_SISTEMA.map(mod => {
+                    const ModIcon = mod.icon
+                    const isModChecked = empPermisos.includes(mod.path)
+                    const modSubIds = mod.subTareas.map(s => s.id)
+                    const allSubsChecked = modSubIds.every(id => empPermisos.includes(id))
+
+                    const toggleWholeModule = () => {
+                      if (isModChecked && allSubsChecked) {
+                        setEmpPermisos(prev => prev.filter(p => p !== mod.path && !modSubIds.includes(p)))
+                      } else {
+                        setEmpPermisos(prev => Array.from(new Set([...prev, mod.path, ...modSubIds])))
+                      }
+                    }
+
+                    return (
+                      <div key={mod.path} className="bg-white p-3 rounded-xl border border-slate-200/80 space-y-2">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isModChecked || allSubsChecked}
+                              onChange={toggleWholeModule}
+                              className="rounded text-indigo-600 focus:ring-indigo-400 w-4 h-4 cursor-pointer"
+                            />
+                            <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                              <ModIcon className="w-3.5 h-3.5 text-indigo-600" /> {mod.label}
+                            </span>
+                          </label>
+                          <span className="text-[9px] font-bold text-slate-400 uppercase bg-slate-100 px-1.5 py-0.5 rounded">
+                            {modSubIds.filter(id => empPermisos.includes(id)).length} / {modSubIds.length} tareas
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 pl-5">
+                          {mod.subTareas.map(sub => {
+                            const subChecked = empPermisos.includes(sub.id)
+                            const toggleSub = () => {
+                              setEmpPermisos(prev => {
+                                let next = subChecked ? prev.filter(p => p !== sub.id) : [...prev, sub.id]
+                                // If any subtask checked, ensure parent module path is included
+                                const hasAnySub = modSubIds.some(id => next.includes(id))
+                                if (hasAnySub && !next.includes(mod.path)) {
+                                  next.push(mod.path)
+                                } else if (!hasAnySub && next.includes(mod.path)) {
+                                  next = next.filter(p => p !== mod.path)
+                                }
+                                return next
+                              })
+                            }
+
+                            return (
+                              <label key={sub.id} className="flex items-center gap-2 cursor-pointer text-[11px] p-1 rounded hover:bg-slate-50">
+                                <input
+                                  type="checkbox"
+                                  checked={subChecked}
+                                  onChange={toggleSub}
+                                  className="rounded text-indigo-600 focus:ring-indigo-400 w-3.5 h-3.5 cursor-pointer"
+                                />
+                                <span className={subChecked ? 'font-semibold text-slate-700' : 'text-slate-400'}>
+                                  {sub.label}
+                                </span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
 
@@ -1694,7 +2765,7 @@ export default function RecursosHumanosSection() {
                   <select value={nomEmpleadoId} onChange={e => setNomEmpleadoId(e.target.value)}
                     className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-200 outline-none">
                     <option value="">Seleccionar...</option>
-                    {empleadosActivos.map(emp => <option key={emp.id} value={emp.id}>{emp.nombre} ({emp.sueldoTipo})</option>)}
+                    {(empleados || []).map(emp => <option key={emp.id} value={emp.id}>{emp.nombre} ({emp.sueldoTipo || 'bruto'})</option>)}
                   </select>
                 </div>
                 <div>
@@ -1778,7 +2849,7 @@ export default function RecursosHumanosSection() {
               {nomEmpleadoId && (
                 <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100 text-xs space-y-4">
                   <div className="border-b border-slate-200 pb-2">
-                    <h5 className="font-black text-[10px] text-slate-400 uppercase tracking-widest">Desglose de Nómina LFT ({nomEmp?.sueldoTipo})</h5>
+                    <h5 className="font-black text-[10px] text-slate-400 uppercase tracking-widest">Desglose de Nómina LFT ({nomEmp?.sueldoTipo || 'bruto'})</h5>
                   </div>
                   <div className="grid grid-cols-2 gap-x-6 gap-y-2">
                     <div className="flex justify-between text-slate-500"><span>Sueldo Diario (Efectivo):</span><span className="font-semibold text-slate-700">${formatCurrency(calcBase / (parseFloat(nomDiasTrabajados) || 1))}</span></div>
@@ -1837,6 +2908,494 @@ export default function RecursosHumanosSection() {
                 <button type="button" onClick={() => setShowNomForm(false)} className="py-3.5 px-6 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs uppercase tracking-wider cursor-pointer">Cancelar</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HORARIO DEL DÍA (ENTRADA / SALIDA / HORARIO QUEBRADO) */}
+      {customScheduleModal.open && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center p-4 animate-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 space-y-6 animate-in zoom-in-95">
+            {/* Header */}
+            <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="font-black text-slate-800 text-lg">Horario del Día</h3>
+                <p className="text-xs text-slate-400">
+                  {customScheduleModal.empNombre} &bull; <span className="font-extrabold text-indigo-600">{customScheduleModal.dayLabel}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomScheduleModal(prev => ({ ...prev, open: false }))}
+                className="text-slate-400 hover:text-slate-600 text-2xl font-bold font-mono cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCustomSchedule} className="space-y-5">
+              {/* Descanso Toggle */}
+              <div className="flex items-center justify-between bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+                <label className="flex items-center gap-3 cursor-pointer text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={customScheduleModal.isDescanso}
+                    onChange={e => setCustomScheduleModal(prev => ({ ...prev, isDescanso: e.target.checked }))}
+                    className="w-5 h-5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                  <span>Día de Descanso (Libre)</span>
+                </label>
+                {customScheduleModal.isDescanso && (
+                  <span className="bg-slate-200 text-slate-600 font-extrabold text-[10px] uppercase px-2.5 py-1 rounded-lg">
+                    DESCANSO ASIGNADO
+                  </span>
+                )}
+              </div>
+
+              {/* Time Blocks (only shown if not descanso) */}
+              {!customScheduleModal.isDescanso && (
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center">
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Tramos / Turnos del Día
+                    </label>
+                    <span className="text-[10px] font-bold text-indigo-600">
+                      {customScheduleModal.bloques.length > 1 ? '⚡ Horario Quebrado / Doble Turno' : 'Turno Único'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    {customScheduleModal.bloques.map((bloque, idx) => (
+                      <div key={idx} className="flex items-center gap-3 bg-indigo-50/50 p-3 rounded-2xl border border-indigo-100">
+                        <span className="text-xs font-black text-indigo-700 shrink-0 w-16">
+                          {idx === 0 ? 'Turno 1:' : `Turno ${idx + 1}:`}
+                        </span>
+                        
+                        <div className="flex-1 grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Entrada</span>
+                            <input
+                              type="time"
+                              required
+                              value={bloque.entrada}
+                              onChange={e => {
+                                const val = e.target.value
+                                setCustomScheduleModal(prev => {
+                                  const copy = [...prev.bloques]
+                                  copy[idx] = { ...copy[idx], entrada: val }
+                                  return { ...prev, bloques: copy }
+                                })
+                              }}
+                              className="w-full bg-white border border-slate-300 px-2.5 py-1.5 rounded-xl font-bold text-slate-800 text-xs outline-none focus:ring-2 focus:ring-indigo-300"
+                            />
+                          </div>
+
+                          <div>
+                            <span className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">Salida</span>
+                            <input
+                              type="time"
+                              required
+                              value={bloque.salida}
+                              onChange={e => {
+                                const val = e.target.value
+                                setCustomScheduleModal(prev => {
+                                  const copy = [...prev.bloques]
+                                  copy[idx] = { ...copy[idx], salida: val }
+                                  return { ...prev, bloques: copy }
+                                })
+                              }}
+                              className="w-full bg-white border border-slate-300 px-2.5 py-1.5 rounded-xl font-bold text-slate-800 text-xs outline-none focus:ring-2 focus:ring-indigo-300"
+                            />
+                          </div>
+                        </div>
+
+                        {customScheduleModal.bloques.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomScheduleModal(prev => ({
+                                ...prev,
+                                bloques: prev.bloques.filter((_, i) => i !== idx)
+                              }))
+                            }}
+                            className="text-rose-500 hover:text-rose-700 p-1.5 rounded-lg hover:bg-rose-50 cursor-pointer"
+                            title="Eliminar tramo"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomScheduleModal(prev => ({
+                        ...prev,
+                        bloques: [...prev.bloques, { entrada: '18:00', salida: '22:00' }]
+                      }))
+                    }}
+                    className="w-full py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold text-xs rounded-xl border border-indigo-200 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Agregar Segundo Turno (Horario Quebrado)
+                  </button>
+                </div>
+              )}
+
+              {/* Fast Presets */}
+              <div className="pt-2">
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                  Plantillas de Selección Rápida
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: '08:00 - 16:00', blocks: [{ entrada: '08:00', salida: '16:00' }] },
+                    { label: '09:00 - 17:00', blocks: [{ entrada: '09:00', salida: '17:00' }] },
+                    { label: '14:00 - 22:00', blocks: [{ entrada: '14:00', salida: '22:00' }] },
+                    { label: '09:00-14:00 / 18:00-22:00 (Quebrado)', blocks: [{ entrada: '09:00', salida: '14:00' }, { entrada: '18:00', salida: '22:00' }] },
+                  ].map((preset, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setCustomScheduleModal(prev => ({
+                          ...prev,
+                          isDescanso: false,
+                          bloques: preset.blocks
+                        }))
+                      }}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Footer Actions */}
+              <div className="flex gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setCustomScheduleModal(prev => ({ ...prev, open: false }))}
+                  className="w-1/2 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-3 rounded-xl text-xs cursor-pointer uppercase tracking-wider"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="w-1/2 bg-indigo-600 hover:bg-indigo-700 text-white font-black py-3 rounded-xl text-xs shadow-md shadow-indigo-100 cursor-pointer uppercase tracking-wider"
+                >
+                  Guardar Horario
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* TEMPLATE DE IMPRESIÓN EN HORIZONTAL (LANDSCAPE) DE HORARIO SEMANAL */}
+      <div id="print-horario-semana-template" className="hidden">
+        <style>{`
+          @page {
+            size: landscape;
+            margin: 8mm;
+          }
+          @media print {
+            body {
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          }
+        `}</style>
+        
+        <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif", padding: '10px', color: '#0f172a' }}>
+          {/* Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '3px solid #4f46e5', paddingBottom: '12px', marginBottom: '16px' }}>
+            <div>
+              <h1 style={{ fontSize: '20px', fontWeight: '900', margin: 0, textTransform: 'uppercase', color: '#0f172a', letterSpacing: '-0.02em' }}>
+                CALENDARIO DE HORARIOS Y ASISTENCIA SEMANAL
+              </h1>
+              <p style={{ fontSize: '11px', color: '#64748b', margin: '4px 0 0 0', fontWeight: '600' }}>
+                Planificación operativa oficial de turnos y descansos del personal.
+              </p>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div style={{ fontSize: '14px', fontWeight: '900', color: '#4f46e5' }}>CostMaster Pro</div>
+              <p style={{ fontSize: '11px', color: '#475569', margin: '2px 0 0 0', fontWeight: '700' }}>
+                PERSONAL ACTIVO: {empleadosActivos.length} Colaboradores
+              </p>
+            </div>
+          </div>
+
+          {/* Schedule Table */}
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+            <thead>
+              <tr style={{ backgroundColor: '#1e293b', color: '#ffffff' }}>
+                <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: '900', border: '1px solid #334155', width: '160px' }}>Colaborador</th>
+                <th style={{ padding: '10px 12px', textAlign: 'left', fontWeight: '900', border: '1px solid #334155', width: '110px' }}>Área / Puesto</th>
+                {DIAS_SEMANA.map(d => (
+                  <th key={d.id} style={{ padding: '10px 6px', textAlign: 'center', fontWeight: '900', border: '1px solid #334155', textTransform: 'uppercase' }}>
+                    {d.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {empleadosActivos.map((emp, idx) => {
+                const sched = emp.horarioSemanal || {}
+                return (
+                  <tr key={emp.id} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                    <td style={{ padding: '10px 12px', fontWeight: '800', border: '1px solid #cbd5e1', color: '#0f172a' }}>
+                      {emp.nombre}
+                    </td>
+                    <td style={{ padding: '10px 12px', fontWeight: '600', border: '1px solid #cbd5e1', color: '#475569' }}>
+                      {emp.area || 'General'}
+                    </td>
+                    {DIAS_SEMANA.map(d => {
+                      const rawVal = sched[d.id] || '—'
+                      const cellVal = normalizeScheduleValue(rawVal)
+                      const isDescanso = cellVal === 'Descanso'
+                      const isQuebrado = cellVal.includes('/')
+
+                      return (
+                        <td key={d.id} style={{ padding: '8px 4px', textAlign: 'center', border: '1px solid #cbd5e1', verticalAlign: 'middle' }}>
+                          {isDescanso ? (
+                            <span style={{ backgroundColor: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '10px', fontWeight: '800', display: 'inline-block' }}>
+                              DESCANSO
+                            </span>
+                          ) : isQuebrado ? (
+                            <div style={{ backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d', padding: '3px 4px', borderRadius: '6px', fontSize: '9px', fontWeight: '800', lineHeight: '1.3' }}>
+                              <span style={{ display: 'block', fontSize: '8px', color: '#b45309', textTransform: 'uppercase', fontWeight: '900' }}>QUEBRADO</span>
+                              {cellVal}
+                            </div>
+                          ) : cellVal !== '—' ? (
+                            <span style={{ backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', padding: '4px 6px', borderRadius: '6px', fontSize: '10px', fontWeight: '800', display: 'inline-block' }}>
+                              {cellVal}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8' }}>—</span>
+                          )}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+
+          {/* Footer with Notes & Signature */}
+          <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '16px', borderTop: '1px solid #cbd5e1' }}>
+            <div style={{ fontSize: '10px', color: '#64748b', maxWidth: '60%' }}>
+              <p style={{ margin: 0, fontWeight: '800', color: '#334155' }}>* NOTAS Y POLÍTICAS OPERATIVAS:</p>
+              <p style={{ margin: '2px 0 0 0' }}>- Todo cambio de turno debe ser notificado a la gerencia con al menos 24 horas de anticipación.</p>
+              <p style={{ margin: '2px 0 0 0' }}>- Asistir puntualmente con el uniforme completo y presentación limpia.</p>
+            </div>
+            
+            <div style={{ textAlign: 'center', width: '220px' }}>
+              <div style={{ borderBottom: '2px solid #0f172a', height: '35px', marginBottom: '6px' }}></div>
+              <p style={{ fontSize: '10px', fontWeight: '900', color: '#0f172a', margin: 0, textTransform: 'uppercase' }}>
+                FIRMA DE AUTORIZACIÓN
+              </p>
+              <p style={{ fontSize: '9px', color: '#64748b', margin: '2px 0 0 0' }}>Gerencia / Recursos Humanos</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* MODAL AUTO-CÁLCULO BATCH DE NÓMINAS */}
+      {showAutoBatchNominaModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center p-4 animate-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-xl w-full shadow-2xl border border-slate-100 space-y-6 animate-in zoom-in-95">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
+                  <Calculator className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-800 text-lg">Auto-Calcular Nómina del Periodo</h3>
+                  <p className="text-xs text-slate-400">Sincroniza días trabajados, horas extra y propinas desde Asistencia.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAutoBatchNominaModal(false)}
+                className="text-slate-400 hover:text-slate-600 text-2xl font-bold font-mono cursor-pointer"
+              >
+                &times;
+              </button>
+            </div>
+
+            <form onSubmit={handleGenerateBatchNomina} className="space-y-5">
+              <div className="grid grid-cols-3 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Identificador Periodo</label>
+                  <input
+                    type="text"
+                    required
+                    value={batchNomPeriodo}
+                    onChange={e => setBatchNomPeriodo(e.target.value)}
+                    placeholder="Ej. Semana 31"
+                    className="w-full bg-white border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Fecha Inicio</label>
+                  <input
+                    type="date"
+                    required
+                    value={batchNomInicio}
+                    onChange={e => setBatchNomInicio(e.target.value)}
+                    className="w-full bg-white border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Fecha Fin</label>
+                  <input
+                    type="date"
+                    required
+                    value={batchNomFin}
+                    onChange={e => setBatchNomFin(e.target.value)}
+                    className="w-full bg-white border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold text-slate-800"
+                  />
+                </div>
+              </div>
+
+              {/* Preview List */}
+              <div>
+                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                  Vista Previa de Colaboradores a Procesar ({empleadosActivos.length})
+                </label>
+                <div className="max-h-48 overflow-y-auto space-y-2 db-scroll pr-1">
+                  {empleadosActivos.map(emp => {
+                    const turnosEmp = turnos.filter(t => t.empleadoId === emp.id && t.fecha >= batchNomInicio && t.fecha <= batchNomFin)
+                    const worked = turnosEmp.length > 0 ? turnosEmp.filter(t => !t.estatusAsistencia || t.estatusAsistencia === 'a_tiempo' || t.estatusAsistencia === 'retardo').length : 7
+                    const extra = turnosEmp.reduce((s, t) => s + (t.horasExtra || 0), 0)
+                    return (
+                      <div key={emp.id} className="flex justify-between items-center bg-slate-50 px-3 py-2 rounded-xl text-xs border border-slate-200/70">
+                        <div>
+                          <span className="font-bold text-slate-800 block">{emp.nombre}</span>
+                          <span className="text-[10px] text-slate-400">{emp.area} &bull; ${formatCurrency(emp.salarioDiario || 0)}/día</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="font-extrabold text-indigo-700 block">{worked} días trabajados</span>
+                          {extra > 0 && <span className="text-[10px] text-amber-600 font-bold">+{extra}h extra</span>}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAutoBatchNominaModal(false)}
+                  className="w-1/2 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-3 rounded-xl text-xs cursor-pointer uppercase tracking-wider"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="w-1/2 bg-indigo-600 hover:bg-indigo-700 text-white font-black py-3 rounded-xl text-xs shadow-md shadow-indigo-100 cursor-pointer uppercase tracking-wider flex items-center justify-center gap-1.5"
+                >
+                  <Calculator className="w-4 h-4" /> Generar Nóminas
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE CONFIRMACIÓN DE NÓMINA Y CARGO A EGRESOS */}
+      {showConfirmNominaModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[120] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl overflow-hidden shadow-2xl w-full max-w-lg animate-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="bg-gradient-to-r from-emerald-700 to-teal-800 px-6 py-5 flex items-center justify-between text-white">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-white/10 rounded-2xl">
+                  <CheckCircle2 className="w-6 h-6 text-emerald-300" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-base">Confirmar Nómina de la Semana</h3>
+                  <p className="text-xs text-emerald-100">Cargo automático del costo total con impuestos a Egresos</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowConfirmNominaModal(false)}
+                className="text-white/70 hover:text-white transition-colors cursor-pointer text-xl font-bold"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-6 space-y-5 text-slate-700">
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-xs text-amber-900 font-semibold space-y-1">
+                  <p className="font-extrabold text-sm text-amber-950">¿Está seguro de confirmar esta información?</p>
+                  <p>Verifique que los colaboradores y el período de la semana sean los correctos. Al confirmar, el <strong>costo total de nómina con impuestos</strong> se cargará de inmediato a los egresos operativos.</p>
+                </div>
+              </div>
+
+              {/* Resumen Financiero Desglosado por Área */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3 text-xs">
+                <div className="flex justify-between items-center pb-2 border-b border-slate-200 font-bold text-slate-500 uppercase tracking-wider text-[10px]">
+                  <span>Desglose por Área Operativa</span>
+                  <span className="text-emerald-700 font-extrabold">{Object.keys(nominasPorArea).length} Áreas • {nominasFiltradas.length} Colaboradores</span>
+                </div>
+
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1 db-scroll">
+                  {Object.values(nominasPorArea).map(item => (
+                    <div key={item.area} className="flex justify-between items-center bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-black text-slate-800 text-xs">{item.area}</span>
+                          <span className="bg-indigo-50 text-indigo-700 text-[9px] font-bold px-1.5 py-0.2 rounded">
+                            {item.count} colab.
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 font-medium block truncate max-w-[240px]" title={item.nombres.join(', ')}>
+                          {item.nombres.join(', ')}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-extrabold text-indigo-800 text-xs block">${formatCurrency(item.costoTotal)}</span>
+                        <span className="text-[9px] text-slate-400 font-semibold">Netos: ${formatCurrency(item.totalNeto)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-3 border-t border-slate-200 flex justify-between items-center text-sm font-black text-slate-900">
+                  <span>TOTAL A CARGAR A EGRESOS:</span>
+                  <span className="text-emerald-700 text-base font-extrabold">
+                    ${formatCurrency(Object.values(nominasPorArea).reduce((s, a) => s + a.costoTotal, 0))}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowConfirmNominaModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAndCommitNominaToEgresos}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-all shadow-md flex items-center gap-2 cursor-pointer uppercase tracking-wider"
+              >
+                <Check className="w-4 h-4" /> Confirmar y Cargar a Egresos
+              </button>
+            </div>
           </div>
         </div>
       )}

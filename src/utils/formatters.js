@@ -1,8 +1,37 @@
-export function formatCurrency(num) {
-  return (parseFloat(num) || 0).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+export function formatCurrency(num, decimals = 2) {
+  const val = parseFloat(num) || 0;
+  return val.toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
+}
+
+export function formatNumber(num, minDecimals = 0, maxDecimals = 2) {
+  const val = parseFloat(num) || 0;
+  return val.toLocaleString('en-US', {
+    minimumFractionDigits: minDecimals,
+    maximumFractionDigits: maxDecimals,
+  });
+}
+
+export function formatPercentage(num, decimals = 2) {
+  const val = parseFloat(num) || 0;
+  return val.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimals,
+  }) + '%';
+}
+
+export function formatInputNumber(val) {
+  if (val === undefined || val === null || val === '') return '';
+  const str = val.toString().replace(/[^0-9.]/g, '');
+  if (!str) return '';
+  const parts = str.split('.');
+  const integerPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (parts.length > 1) {
+    return `${integerPart}.${parts[1].slice(0, 4)}`;
+  }
+  return integerPart;
 }
 
 export function getYYYYMM(dateStr) {
@@ -18,6 +47,7 @@ export function getGroupBadgeClass(grupo) {
     case 'Lacteos': return 'bg-blue-100 text-blue-700';
     case 'Vegetales': return 'bg-emerald-100 text-emerald-700';
     case 'Bebidas': return 'bg-purple-100 text-purple-700';
+    case 'Empaque y Desechable': return 'bg-orange-100 text-orange-700 border border-orange-200';
     default: return 'bg-slate-100 text-slate-700';
   }
 }
@@ -28,7 +58,7 @@ export function formatDateES(dateStr) {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
-export const GRUPOS = ['Proteinas', 'Mariscos', 'Abarrotes', 'Lacteos', 'Vegetales', 'Bebidas'];
+export const GRUPOS = ['Proteinas', 'Mariscos', 'Abarrotes', 'Lacteos', 'Vegetales', 'Bebidas', 'Empaque y Desechable'];
 export const UNIDADES = ['kg', 'gr', 'lt', 'ml', 'pz', 'oz'];
 export const TIPOS_EVENTO = [
   { value: '', label: 'Seleccionar Ramo...' },
@@ -41,3 +71,24 @@ export const TIPOS_EVENTO = [
   { value: 'Boda', label: 'Nupcial VIP' },
   { value: 'Otro', label: 'Sin clasificar' },
 ];
+
+export const CATEGORIAS_GASTO = {
+  Fijo: [
+    'Nómina Fija y Cargas Sociales LFT',
+    'Renta del local y Mantenimiento de Inmueble',
+    'Licencias y Permisos (Alcohol, Salubridad, Protección Civil)',
+    'Servicios de Telefonía e Internet',
+    'Suscripciones de Software (POS, Facturación, Música)',
+    'Honorarios Profesionales (Contador, Abogado, Asesores)',
+    'Seguros (Responsabilidad Civil, Incendios y Contenidos)',
+    'Servicios Recurrentes (Fumigación, Trampa de Grasa, Alarma)',
+    'Otro Gasto Fijo'
+  ],
+  Variable: [
+    'Servicios Públicos Operativos (Gas, Luz, Agua)',
+    'Productos de Limpieza e Higiene (Detergentes, Papel, Lavandería)',
+    'Mantenimiento y Repuestos (Equipos, Loza, Cristalería, Cubiertos)',
+    'Publicidad y Marketing Directo (Redes Sociales y Promociones)',
+    'Otro Gasto Variable'
+  ]
+};

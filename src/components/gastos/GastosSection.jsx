@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDateES } from '../../utils/formatters'
+import { formatCurrency, formatDateES, CATEGORIAS_GASTO } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DateFilter, { filterByDate } from '../common/DateFilter'
 import DeleteModal from '../common/DeleteModal'
@@ -27,6 +27,7 @@ export default function GastosSection() {
   const [monto, setMonto] = useState('')
   const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0])
   const [tipo, setTipo] = useState('Fijo')
+  const [subcategoria, setSubcategoria] = useState('')
   const [notas, setNotas] = useState('')
 
   // Filters
@@ -43,6 +44,7 @@ export default function GastosSection() {
     setMonto('')
     setFecha(new Date().toISOString().split('T')[0])
     setTipo('Fijo')
+    setSubcategoria(CATEGORIAS_GASTO.Fijo[0])
     setNotas('')
     setShowForm(true)
   }
@@ -52,7 +54,9 @@ export default function GastosSection() {
     setConcepto(g.concepto || '')
     setMonto(g.monto || '')
     setFecha(g.fecha || '')
-    setTipo(g.tipo || 'Fijo')
+    const tGasto = g.tipo || 'Fijo'
+    setTipo(tGasto)
+    setSubcategoria(g.subcategoria || (CATEGORIAS_GASTO[tGasto] ? CATEGORIAS_GASTO[tGasto][0] : ''))
     setNotas(g.notas || '')
     setShowForm(true)
   }
@@ -73,11 +77,13 @@ export default function GastosSection() {
       return
     }
 
+    const defaultSubcat = CATEGORIAS_GASTO[tipo] ? CATEGORIAS_GASTO[tipo][0] : ''
     const data = {
       concepto,
       monto: parsedMonto,
       fecha,
       tipo,
+      subcategoria: subcategoria || defaultSubcat,
       notas
     }
 
@@ -175,11 +181,29 @@ export default function GastosSection() {
                   <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Tipo de Gasto</label>
                   <select
                     value={tipo}
-                    onChange={e => setTipo(e.target.value)}
+                    onChange={e => {
+                      const nextType = e.target.value
+                      setTipo(nextType)
+                      setSubcategoria(CATEGORIAS_GASTO[nextType] ? CATEGORIAS_GASTO[nextType][0] : '')
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-red-200"
                   >
-                    <option value="Fijo">Fijo (Renta, Sueldos)</option>
-                    <option value="Variable">Variable (Luz, Mto)</option>
+                    <option value="Fijo">Fijo (Renta, Licencias, Suscripciones...)</option>
+                    <option value="Variable">Variable (Luz, Gas, Agua, Limpieza...)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Clasificación Específica ({tipo}) *</label>
+                  <select
+                    value={subcategoria || (CATEGORIAS_GASTO[tipo] ? CATEGORIAS_GASTO[tipo][0] : '')}
+                    onChange={e => setSubcategoria(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-red-200 text-xs font-bold text-slate-800"
+                    required
+                  >
+                    {(CATEGORIAS_GASTO[tipo] || []).map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -266,13 +290,14 @@ export default function GastosSection() {
                           {formatDateES(g.fecha)}
                         </td>
                         <td className="px-6 py-4">
-                          <div className="font-semibold text-slate-700">{g.concepto}</div>
-                          {g.notas && <div className="text-[10px] text-slate-400 italic font-semibold">{g.notas}</div>}
+                          <div className="font-bold text-slate-800">{g.concepto}</div>
+                          {g.subcategoria && <div className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider">{g.subcategoria}</div>}
+                          {g.notas && <div className="text-[10px] text-slate-400 italic">{g.notas}</div>}
                         </td>
                         <td className="px-6 py-4 text-center">
                           <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              g.tipo === 'Fijo' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'
+                            className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase ${
+                              g.tipo === 'Fijo' ? 'bg-blue-50 text-blue-700 border border-blue-100' : 'bg-purple-50 text-purple-700 border border-purple-100'
                             }`}
                           >
                             {g.tipo || 'Fijo'}

@@ -540,7 +540,7 @@ export default function Dashboard() {
             <td style="padding:12px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(totalIngresos)}</td>
           </tr>
           <tr>
-            <td style="padding:12px; border-bottom:1px solid #ddd;">IVA por Pagar</td>
+            <td style="padding:12px; border-bottom:1px solid #ddd;">IVA Retenido</td>
             <td style="padding:12px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(totalIvaCollected)}</td>
           </tr>
           <tr>
@@ -639,28 +639,55 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Main KPI Summary Cards */}
+      {/* 🌟 Main KPI Executive Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="glass-card p-4 rounded-2xl border-l-4 border-blue-500">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ingresos</p>
-          <h3 className="text-xl font-black mt-1 text-slate-800">${formatCurrency(totalIngresos)}</h3>
+        <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-slate-900 text-white p-5 rounded-3xl shadow-lg shadow-blue-500/10 border border-blue-400/20 relative overflow-hidden transition-all hover:scale-[1.02]">
+          <div className="flex justify-between items-start">
+            <span className="text-[11px] font-black uppercase tracking-wider text-blue-200 block">Ventas Netas Totales</span>
+            <span className="bg-blue-400/20 text-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-400/30">
+              Ingresos
+            </span>
+          </div>
+          <h3 className="text-2xl font-black mt-2 text-white tracking-tight">${formatCurrency(totalIngresos)}</h3>
+          <span className="text-[10px] text-blue-200/80 mt-2 block font-medium">Facturado y cobrado en período</span>
         </div>
-        <div className="glass-card p-4 rounded-2xl border-l-4 border-red-500 relative group cursor-help">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Egresos Totales</p>
-          <h3 className="text-xl font-black mt-1 text-slate-800">${formatCurrency(totalEgresos)}</h3>
-          <div className="absolute bottom-full left-0 mb-2 hidden group-hover:block w-64 bg-slate-900 text-white text-xs p-3 rounded-lg shadow-xl z-10 font-medium">
-            Gastos + Compras + Carga Patronal + Comisiones Bancarias.
+
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 relative group cursor-help transition-all hover:scale-[1.02] hover:shadow-md">
+          <div className="flex justify-between items-start">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 block">Egresos Operativos</span>
+            <span className="bg-rose-50 text-rose-600 text-[10px] font-bold px-2 py-0.5 rounded-full border border-rose-100">
+              Gastos + Compras
+            </span>
+          </div>
+          <h3 className="text-2xl font-black mt-2 text-slate-900 tracking-tight">${formatCurrency(totalEgresos)}</h3>
+          <span className="text-[10px] text-slate-400 mt-2 block font-medium">Incluye compras, nómina y servicios</span>
+          <div className="absolute bottom-full left-0 mb-2 hidden group-hover:block w-64 bg-slate-900 text-white text-xs p-3 rounded-2xl shadow-xl z-20 font-medium">
+            Gastos Operativos + Compras de Insumos + Cargas Sociales LFT + TPVs.
           </div>
         </div>
-        <div className="glass-card p-4 rounded-2xl border-l-4 border-purple-500">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">IVA por Pagar</p>
-          <h3 className="text-xl font-black mt-1 text-slate-800">${formatCurrency(totalIvaCollected)}</h3>
+
+        <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 transition-all hover:scale-[1.02] hover:shadow-md">
+          <div className="flex justify-between items-start">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 block">IVA Retenido (SAT)</span>
+            <span className="bg-purple-50 text-purple-600 text-[10px] font-bold px-2 py-0.5 rounded-full border border-purple-100">
+              Impuestos
+            </span>
+          </div>
+          <h3 className="text-2xl font-black mt-2 text-slate-900 tracking-tight">${formatCurrency(totalIvaCollected)}</h3>
+          <span className="text-[10px] text-slate-400 mt-2 block font-medium">IVA trasladado en ventas</span>
         </div>
-        <div className="glass-card p-4 rounded-2xl border-l-4 border-emerald-500 bg-emerald-50">
-          <p className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Ganancia Neta</p>
-          <h3 className={`text-xl font-black mt-1 ${gananciaNeta >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+
+        <div className="bg-gradient-to-br from-emerald-600 via-emerald-700 to-teal-900 text-white p-5 rounded-3xl shadow-lg shadow-emerald-500/10 border border-emerald-400/20 transition-all hover:scale-[1.02]">
+          <div className="flex justify-between items-start">
+            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-200 block">Ganancia Neta Real</span>
+            <span className="bg-emerald-400/20 text-emerald-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-400/30">
+              Utilidad
+            </span>
+          </div>
+          <h3 className={`text-2xl font-black mt-2 tracking-tight ${gananciaNeta >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
             ${formatCurrency(gananciaNeta)}
           </h3>
+          <span className="text-[10px] text-emerald-200/80 mt-2 block font-medium">Utilidad disponible libre de polvo y paja</span>
         </div>
       </div>
 

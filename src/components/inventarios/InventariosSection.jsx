@@ -1,66 +1,72 @@
-import { useState, useMemo, useEffect, Fragment } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDateES, GRUPOS } from '../../utils/formatters'
+import { UNIDADES, formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
-import DateFilter, { filterByDate } from '../common/DateFilter'
 import DeleteModal from '../common/DeleteModal'
-import {
-  Printer, FileSpreadsheet, Trash2, Pencil, ClipboardList,
-  AlertTriangle, CheckCircle2, Settings2, Plus, ChevronDown,
-  ChevronUp, Eye, Package, ArrowDownUp, Filter, Flame,
-  TrendingDown, ShieldAlert, AlertOctagon, BarChart3, Search, Calendar, User, Soup
-} from 'lucide-react'
 import ProduccionesSection from '../producciones/ProduccionesSection'
+import { hasPermission } from '../../utils/permissions'
+import {
+  Printer, FileSpreadsheet, Trash2, Search, Plus, AlertCircle,
+  Package, ClipboardList, TrendingDown, Flame, BarChart3,
+  ShieldAlert, Settings2, AlertOctagon, Soup, User, Eye, Layers, Check, Sparkles, AlertTriangle
+} from 'lucide-react'
 
-// ── Location presets for grouping ────────────────────────────
-const UBICACIONES_DEFAULT = [
-  'Refrigerador Principal', 'Refrigerador Secundario', 'Congelador',
-  'Rack Abarrotes', 'Rack Bebidas', 'Barra', 'Almacén Seco', 'Otro'
-]
-
-// ── Tolerance threshold for discrepancy alerts ───────────────
-const TOLERANCIA_DEFAULT = 10 // percent
-
-// ── Tipos de merma ──────────────────────────────────────────
+// Tipos / Causas de merma
 const TIPOS_MERMA = [
-  { value: 'operativa', label: 'Merma Operativa', desc: 'Recortes, limpieza, cáscaras, huesos' },
-  { value: 'caducidad', label: 'Caducidad / Vencimiento', desc: 'Producto expirado no utilizado' },
-  { value: 'error_cocina', label: 'Error en Cocina', desc: 'Platillo mal preparado, quemado' },
-  { value: 'error_barra', label: 'Error en Barra', desc: 'Bebida mal preparada, derramada' },
-  { value: 'robo', label: 'Robo / Extravío', desc: 'Faltante sin justificación' },
-  { value: 'devolucion', label: 'Devolución Cliente', desc: 'Platillo devuelto por queja' },
-  { value: 'otro', label: 'Otro', desc: 'Causa no clasificada' },
+  { value: 'operativa', label: 'Merma Operativa (Preparación / Cocina)' },
+  { value: 'caducidad', label: 'Caducidad / Vencimiento' },
+  { value: 'caida', label: 'Caída / Accidente en Almacén o Servicio' },
+  { value: 'calidad', label: 'Dañado / Defecto de Calidad' },
+  { value: 'mal_manejo', label: 'Mal Manejo / Almacenamiento Incorrecto' },
+  { value: 'otro', label: 'Otro / Motivo Específico' }
 ]
 
-function getTipoLabel(value) {
-  return TIPOS_MERMA.find(t => t.value === value)?.label || value
+function getTipoLabel(tipo) {
+  const found = TIPOS_MERMA.find(t => t.value === tipo)
+  return found ? found.label : tipo
 }
 
 function getTipoBadgeClass(tipo) {
   switch (tipo) {
-    case 'operativa': return 'bg-amber-100 text-amber-700 border border-amber-200'
-    case 'caducidad': return 'bg-red-100 text-red-700 border border-red-200'
-    case 'error_cocina': return 'bg-orange-100 text-orange-700 border border-orange-200'
-    case 'error_barra': return 'bg-purple-100 text-purple-700 border border-purple-200'
-    case 'robo': return 'bg-rose-100 text-rose-800 border border-rose-200'
-    case 'devolucion': return 'bg-blue-100 text-blue-700 border border-blue-200'
-    default: return 'bg-slate-100 text-slate-700 border border-slate-200'
+    case 'operativa': return 'bg-amber-100 text-amber-800 border border-amber-300'
+    case 'caducidad': return 'bg-red-100 text-red-800 border border-red-300'
+    case 'caida': return 'bg-purple-100 text-purple-800 border border-purple-300'
+    case 'calidad': return 'bg-rose-100 text-rose-800 border border-rose-300'
+    default: return 'bg-slate-100 text-slate-700 border border-slate-300'
   }
 }
+
+const filterByDate = (list, dateKey, dateFilter) => {
+  if (!dateFilter || !dateFilter.startDate || !dateFilter.endDate) return list
+  const start = new Date(dateFilter.startDate)
+  const end = new Date(dateFilter.endDate)
+  end.setHours(23, 59, 59, 999)
+
+  return list.filter(item => {
+    if (!item[dateKey]) return false
+    const d = new Date(item[dateKey])
+    return d >= start && d <= end
+  })
+}
+
+const generateTempId = () => Date.now() + Math.random().toString(36).substr(2, 9)
 
 export default function InventariosSection() {
   const {
     insumos, presentaciones, compras, ventasLog, productos, subRecetas,
     inventarios, formatosInventario, mermas, configMermas, lotes, producciones,
-    areas,
+    areas, empleados = [],
     addInventario, updateInventario,
     addFormatoInventario, updateFormatoInventario,
-    addMerma, updateMerma, setConfigMermas,
+    addMerma, updateMerma, setConfigMermas, addRequisicion,
     deleteItem, showMessage,
-    fetchInventarios, fetchFormatosInventario, fetchCompras, fetchVentasLog, fetchMermas, fetchLotes, fetchProducciones
+    fetchInventarios, fetchFormatosInventario, fetchCompras, fetchVentasLog, fetchMermas, fetchLotes, fetchProducciones,
+    usuarioLogueado
   } = useApp()
 
-  // Load all on-demand data on mount
+  const isAdmin = usuarioLogueado?.rango === 'administrador'
+  const activeUserName = usuarioLogueado?.nombre || usuarioLogueado?.name || (empleados.length > 0 ? (empleados[0].nombre || empleados[0].name) : '')
+
   useEffect(() => {
     fetchInventarios()
     fetchFormatosInventario()
@@ -71,21 +77,22 @@ export default function InventariosSection() {
     fetchProducciones()
   }, [fetchInventarios, fetchFormatosInventario, fetchCompras, fetchVentasLog, fetchMermas, fetchLotes, fetchProducciones])
 
-  // ── Main Section Tabs ──────────────────────────────────────
-  const [mainTab, setMainTab] = useState('teorico') // 'teorico' | 'fisico' | 'mermas'
+  // Main Section Tabs
+  const [mainTab, setMainTab] = useState('teorico') // 'teorico' | 'fisico' | 'mermas' | 'producciones'
 
-  // ── Filters & Search ───────────────────────────────────────
+  // Filters & Search
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedGrupo, setSelectedGrupo] = useState('')
   const [selectedArea, setSelectedArea] = useState('')
   const [dateFilter, setDateFilter] = useState(null)
 
-  // ── Modals & Temporary States ──────────────────────────────
+  // Modals & Temporary States
   const [deleteModal, setDeleteModal] = useState({ open: false, type: '', id: null })
-  const [viewingAuditId, setViewingAuditId] = useState(null)
   const [showConfigMermas, setShowConfigMermas] = useState(false)
-  const [showFormatosList, setShowFormatosList] = useState(false)
-  const [expandedRows, setExpandedRows] = useState({})
+
+  // Viewing waste sheet modal
+  const [showViewingMermaModal, setShowViewingMermaModal] = useState(false)
+  const [viewingMerma, setViewingMerma] = useState(null)
 
   // ══════════════════════════════════════════════════════════
   //  1. INVENTARIO TEÓRICO CALCULATIONS
@@ -101,7 +108,9 @@ export default function InventariosSection() {
         grupo: ins.grupo,
         unidad: ins.unidad,
         cantidadTeorica: 0,
-        costoUnitario: ins.costoPromedio || ins.costoNeto || ins.costo || 0
+        costoUnitario: ins.costoPromedio || ins.costoNeto || ins.costo || 0,
+        stockMinimo: parseFloat(ins.stockMinimo) || 0,
+        stockMaximo: parseFloat(ins.stockMaximo) || 0
       }
     })
 
@@ -147,36 +156,46 @@ export default function InventariosSection() {
       }
     })
 
-    // Apply productions (adds to sub-recipe, consumes ingredients)
+    // Apply productions (adds to sub-recipe, consumes ingredients per sub-recipe item status)
     producciones.forEach(prod => {
       const items = prod.items || [{
         subRecetaId: prod.subRecetaId,
         subRecetaNombre: prod.subRecetaNombre,
         cantidad: prod.cantidad,
+        cantidadReal: prod.cantidadReal,
+        estado: prod.estado,
         unidad: prod.unidad,
         costoUnitario: prod.costoUnitario,
         totalCosto: prod.totalCosto
       }]
 
       items.forEach(item => {
+        const itemStatus = (item.estado || prod.estado || '').toLowerCase()
+        if (itemStatus === 'pendiente' || itemStatus === 'no realizada' || itemStatus === 'no_realizada') {
+          return
+        }
+
+        const qtyActual = item.cantidadReal !== undefined && item.cantidadReal !== null
+          ? parseFloat(item.cantidadReal)
+          : (parseFloat(item.cantidad) || 0)
+
+        if (qtyActual <= 0) return
+
         if (item.subRecetaId && teorico[item.subRecetaId]) {
-          // Find sub-recipe to get area and ingredients
           const sub = subRecetas.find(s => s.id === item.subRecetaId)
           const subArea = sub?.area || 'Cocina'
 
           if (!selectedArea || subArea === selectedArea) {
-            // Increase produced sub-recipe stock in this area
-            teorico[item.subRecetaId].cantidadTeorica += (item.cantidad || 0)
+            teorico[item.subRecetaId].cantidadTeorica += qtyActual
           }
           
           if (sub && sub.items && sub.rend > 0) {
-            const ratio = (item.cantidad || 0) / sub.rend
+            const ratio = qtyActual / sub.rend
             sub.items.forEach(ing => {
               const ingId = ing.id || ing.insumoId
               if (teorico[ingId]) {
-                // If filtering by area, only deduct from ingredient stock in this area
                 if (selectedArea && subArea !== selectedArea) return
-                teorico[ingId].cantidadTeorica -= (ing.cantidad || 0) * ratio
+                teorico[ingId].cantidadTeorica -= (parseFloat(ing.cantidad) || 0) * ratio
               }
             })
           }
@@ -195,483 +214,325 @@ export default function InventariosSection() {
             const itemId = item.id || item.insumoId
             if (teorico[itemId]) {
               if (selectedArea && prodArea !== selectedArea) return
-              teorico[itemId].cantidadTeorica -= (item.cantidad || 0) * (ventaItem.cantidad || 1)
+              teorico[itemId].cantidadTeorica -= (parseFloat(item.cantidad) || 0) * (parseFloat(ventaItem.cantidad) || 1)
             }
           })
         }
       })
-
-      // Subtract selected extras ingredients from this sale item
-      if (venta.extras && Array.isArray(venta.extras)) {
-        venta.extras.forEach(extra => {
-          if (extra.insumoId && teorico[extra.insumoId]) {
-            const extraArea = extra.area || 'Cocina'
-            if (selectedArea && extraArea !== selectedArea) return
-            teorico[extra.insumoId].cantidadTeorica -= (extra.cantidad || 0) * (venta.cantidad || 1)
-          }
-        })
-      }
     })
 
-    // Subtract registered mermas
+    // Subtract registered mermas (handles both waste sheets with items and legacy mermas)
     mermas.forEach(m => {
-      const tItem = m.tipoItem || 'ins'
-      if (tItem === 'prod') {
-        const prod = productos.find(p => p.id === m.insumoId)
-        if (prod && prod.items) {
-          const prodArea = prod.area || 'Cocina'
-          prod.items.forEach(item => {
-            const itemId = item.id || item.insumoId
-            if (teorico[itemId]) {
-              if (selectedArea && prodArea !== selectedArea) return
-              teorico[itemId].cantidadTeorica -= (item.cantidad || 0) * (m.cantidad || 0)
-            }
-          })
+      const items = m.items || [m]
+      items.forEach(item => {
+        const tItem = item.tipoItem || item.tipo || 'ins'
+        const qty = parseFloat(item.cantidad) || 0
+        if (qty <= 0) return
+
+        if (tItem === 'prod') {
+          // Platillo completo: deduct recipe ingredients
+          const prod = productos.find(p => p.id === (item.insumoId || item.productoId))
+          if (prod && prod.items) {
+            const prodArea = prod.area || 'Cocina'
+            if (selectedArea && prodArea !== selectedArea) return
+            prod.items.forEach(ing => {
+              const ingId = ing.id || ing.insumoId
+              if (teorico[ingId]) {
+                teorico[ingId].cantidadTeorica -= (parseFloat(ing.cantidad) || 0) * qty
+              }
+            })
+          }
+        } else if (tItem === 'sub') {
+          // Sub-receta: deduct sub-recipe stock or ingredients
+          const subId = item.insumoId || item.subRecetaId
+          const sub = subRecetas.find(s => s.id === subId)
+          const subArea = sub?.area || 'Cocina'
+          if (selectedArea && subArea !== selectedArea) return
+
+          if (teorico[subId]) {
+            teorico[subId].cantidadTeorica -= qty
+          } else if (sub && sub.items && sub.rend > 0) {
+            const ratio = qty / sub.rend
+            sub.items.forEach(ing => {
+              const ingId = ing.id || ing.insumoId
+              if (teorico[ingId]) {
+                teorico[ingId].cantidadTeorica -= (parseFloat(ing.cantidad) || 0) * ratio
+              }
+            })
+          }
+        } else if (tItem === 'pres') {
+          // Presentación: deduct (cantidad * contentFactor) from insumoId stock
+          const presId = item.insumoId || item.presentacionId
+          const pres = presentaciones.find(p => p.id === presId)
+          if (pres && pres.insumoId && teorico[pres.insumoId]) {
+            const contentFactor = parseFloat(pres.contenido ?? pres.rendimiento ?? pres.rend ?? item.contentFactor ?? 1) || 1
+            const cantBase = qty * contentFactor
+            teorico[pres.insumoId].cantidadTeorica -= cantBase
+          } else if (item.insumoId && teorico[item.insumoId]) {
+            teorico[item.insumoId].cantidadTeorica -= qty
+          }
+        } else {
+          // Insumo directo: deduct qty from insumo stock
+          const insId = item.insumoId
+          if (insId && teorico[insId]) {
+            const ins = insumos.find(i => i.id === insId)
+            const insArea = ins?.area || 'Cocina'
+            if (selectedArea && insArea !== selectedArea) return
+            teorico[insId].cantidadTeorica -= qty
+          }
         }
-      } else {
-        if (m.insumoId && teorico[m.insumoId]) {
-          const ins = insumos.find(i => i.id === m.insumoId)
-          const insArea = ins?.area || 'Cocina'
-          if (selectedArea && insArea !== selectedArea) return
-          teorico[m.insumoId].cantidadTeorica -= (m.cantidad || 0)
-        }
-      }
+      })
     })
 
     return teorico
   }, [insumos, presentaciones, compras, lotes, ventasLog, productos, mermas, subRecetas, producciones, selectedArea])
 
-  // Valuation of total theoretical inventory
+  // Valuation of total theoretical inventory (preserves exact inventory transformation balance)
   const capitalTeoricoTotal = useMemo(() => {
     return Object.values(inventarioTeorico).reduce((sum, item) => {
-      const cant = Math.max(0, item.cantidadTeorica)
-      return sum + (cant * item.costoUnitario)
+      const cant = item.cantidadTeorica || 0
+      return sum + (cant * (item.costoUnitario || 0))
     }, 0)
   }, [inventarioTeorico])
 
   // Filtered list for Theoretical Tab
   const filteredTeorico = useMemo(() => {
     return Object.values(inventarioTeorico).filter(item => {
-      const ins = insumos.find(i => i.id === item.insumoId)
-      const sub = subRecetas.find(s => s.id === item.insumoId)
       const matchesSearch = (item.nombre || '').toLowerCase().includes(searchQuery.toLowerCase())
       const matchesGrupo = selectedGrupo ? item.grupo === selectedGrupo : true
-      
-      let matchesArea = true
-      if (selectedArea) {
-        const isDefaultArea = ins ? (ins.area === selectedArea) : (sub ? (sub.area === selectedArea) : false)
-        const hasStock = item.cantidadTeorica > 0
-        const hasPurchaseInArea = compras.some(c => 
-          c.area === selectedArea && 
-          c.items && 
-          c.items.some(it => {
-            const pres = presentaciones.find(p => p.id === it.presentacionId)
-            return pres && pres.insumoId === item.insumoId
-          })
-        )
-        matchesArea = isDefaultArea || hasStock || hasPurchaseInArea
-      }
-      return matchesSearch && matchesGrupo && matchesArea
-    }).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''))
-  }, [inventarioTeorico, searchQuery, selectedGrupo, selectedArea, insumos, subRecetas, compras, presentaciones])
-
-
-  // ══════════════════════════════════════════════════════════
-  //  2. INVENTARIO FÍSICO (AUDIT) LOGIC
-  // ══════════════════════════════════════════════════════════
-  const [showConteoForm, setShowConteoForm] = useState(false)
-  const [editingConteoId, setEditingConteoId] = useState(null)
-  const [conteoFecha, setConteoFecha] = useState(new Date().toISOString().split('T')[0])
-  const [conteoNombre, setConteoNombre] = useState('')
-  const [conteoNotas, setConteoNotas] = useState('')
-  const [conteoFormatoId, setConteoFormatoId] = useState('')
-  const [conteoLineas, setConteoLineas] = useState([])
-  const [conteoSearchInsumo, setConteoSearchInsumo] = useState('')
-  const [conteoFilterGrupo, setConteoFilterGrupo] = useState('')
-  const [conteoFilterUbicacion, setConteoFilterUbicacion] = useState('')
-
-  // Formato helpers
-  function getInsumosForFormat(formato) {
-    let filtered = [...insumos]
-    if (formato?.filtroGrupo) {
-      filtered = filtered.filter(i => i.grupo === formato.filtroGrupo)
-    }
-    if (formato?.filtroProveedor) {
-      const presIds = presentaciones
-        .filter(p => (p.proveedor || '').toLowerCase().includes(formato.filtroProveedor.toLowerCase()))
-        .map(p => p.insumoId)
-      filtered = filtered.filter(i => presIds.includes(i.id))
-    }
-    if (formato?.ordenManual && formato.ordenManual.length > 0) {
-      const orderMap = {}
-      formato.ordenManual.forEach((id, idx) => { orderMap[id] = idx })
-      filtered.sort((a, b) => {
-        const oa = orderMap[a.id] !== undefined ? orderMap[a.id] : 9999
-        const ob = orderMap[b.id] !== undefined ? orderMap[b.id] : 9999
-        return oa - ob
-      })
-    } else {
-      filtered.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''))
-    }
-    return filtered
-  }
-
-  function handleNewConteo() {
-    setEditingConteoId(null)
-    setConteoFecha(new Date().toISOString().split('T')[0])
-    setConteoNombre(`Auditoría Física ${formatDateES(new Date().toISOString().split('T')[0])}`)
-    setConteoNotas('')
-    setConteoFormatoId('')
-    setConteoLineas(insumos.map(ins => ({
-      insumoId: ins.id,
-      nombre: ins.nombre,
-      grupo: ins.grupo,
-      unidad: ins.unidad,
-      ubicacion: '',
-      cantidadFisicaSuela: '',
-      conteoPresentaciones: {},
-      cantidadFisica: '',
-      cantidadTeorica: inventarioTeorico[ins.id]?.cantidadTeorica || 0
-    })))
-    setShowConteoForm(true)
-  }
-
-  function handleApplyFormat(formatoId) {
-    setConteoFormatoId(formatoId)
-    const fmt = formatosInventario.find(f => f.id === formatoId)
-    if (!fmt) return
-    const filteredInsumos = getInsumosForFormat(fmt)
-    setConteoLineas(filteredInsumos.map(ins => ({
-      insumoId: ins.id,
-      nombre: ins.nombre,
-      grupo: ins.grupo,
-      unidad: ins.unidad,
-      ubicacion: fmt.ubicaciones?.[0] || '',
-      cantidadFisicaSuela: '',
-      conteoPresentaciones: {},
-      cantidadFisica: '',
-      cantidadTeorica: inventarioTeorico[ins.id]?.cantidadTeorica || 0
-    })))
-  }
-
-  function handleEditConteo(inv) {
-    setEditingConteoId(inv.id)
-    setConteoFecha(inv.fecha)
-    setConteoNombre(inv.nombre || '')
-    setConteoNotas(inv.notes || inv.notas || '')
-    setConteoFormatoId(inv.formatoId || '')
-    setConteoLineas((inv.lineas || []).map(l => ({
-      ...l,
-      cantidadFisicaSuela: l.cantidadFisicaSuela !== undefined ? l.cantidadFisicaSuela : l.cantidadFisica,
-      conteoPresentaciones: l.conteoPresentaciones || {},
-    })))
-    setShowConteoForm(true)
-  }
-
-  function handleLineChange(idx, field, value) {
-    setConteoLineas(prev => {
-      const copy = [...prev]
-      copy[idx] = { ...copy[idx], [field]: value }
-      if (field === 'cantidadFisica') {
-        copy[idx].cantidadFisicaSuela = value
-        copy[idx].conteoPresentaciones = {}
-      }
-      return copy
+      return matchesSearch && matchesGrupo
     })
-  }
+  }, [inventarioTeorico, searchQuery, selectedGrupo])
 
-  function handleLooseChange(idx, val) {
-    setConteoLineas(prev => {
-      const copy = [...prev]
-      const line = { ...copy[idx] }
-      line.cantidadFisicaSuela = val
-      
-      const loose = parseFloat(val) || 0
-      let presTotal = 0
-      const insPres = presentaciones.filter(p => p.insumoId === line.insumoId)
-      insPres.forEach(p => {
-        const count = parseFloat(line.conteoPresentaciones?.[p.id]) || 0
-        const yieldVal = parseFloat(p.rend ?? p.rendimiento ?? 1)
-        presTotal += count * yieldVal
-      })
-      
-      line.cantidadFisica = val === '' && presTotal === 0 ? '' : (loose + presTotal).toString()
-      copy[idx] = line
-      return copy
+  const handleAutoGenerarRequisicion = async () => {
+    const lowStockItems = Object.values(inventarioTeorico).filter(item => {
+      const cant = parseFloat(item.cantidadTeorica || 0)
+      const min = parseFloat(item.stockMinimo || 0)
+      return min > 0 && cant <= min
     })
-  }
 
-  function handlePresCountChange(idx, presId, val) {
-    setConteoLineas(prev => {
-      const copy = [...prev]
-      const line = { ...copy[idx] }
-      const nextConteoPres = { ...line.conteoPresentaciones, [presId]: val }
-      line.conteoPresentaciones = nextConteoPres
-      
-      const loose = parseFloat(line.cantidadFisicaSuela) || 0
-      let presTotal = 0
-      const insPres = presentaciones.filter(p => p.insumoId === line.insumoId)
-      insPres.forEach(p => {
-        const count = parseFloat(nextConteoPres[p.id]) || 0
-        const yieldVal = parseFloat(p.rend ?? p.rendimiento ?? 1)
-        presTotal += count * yieldVal
-      })
-      
-      line.cantidadFisica = line.cantidadFisicaSuela === '' && val === '' && presTotal === 0 ? '' : (loose + presTotal).toString()
-      copy[idx] = line
-      return copy
-    })
-  }
-
-  function handleSubmitConteo(e) {
-    e.preventDefault()
-    if (!conteoNombre.trim()) {
-      showMessage('Ingrese un nombre para este conteo.')
+    if (lowStockItems.length === 0) {
+      if (showMessage) showMessage('ℹ️ Todos los insumos tienen stock saludable. No hay ítems en stock bajo.')
       return
     }
 
-    const lineasConDescuadre = conteoLineas.map(l => {
-      const fisico = parseFloat(l.cantidadFisica)
-      const teorico = l.cantidadTeorica || 0
-      const diferencia = isNaN(fisico) ? 0 : fisico - teorico
-      const porcentaje = teorico !== 0 ? ((diferencia / Math.abs(teorico)) * 100) : (fisico !== 0 ? 100 : 0)
+    const items = lowStockItems.map(item => {
+      const cant = parseFloat(item.cantidadTeorica || 0)
+      const min = parseFloat(item.stockMinimo || 0)
+      const max = parseFloat(item.stockMaximo || 0)
+      const cantSugerida = max > cant ? (max - cant) : (min * 2 - cant)
+      const qtyFinal = Math.max(1, Math.ceil(cantSugerida))
+      const unitCost = item.costoUnitario || 0
+
+      const pres = (presentaciones || []).find(p => p.insumoId === item.insumoId)
+
       return {
-        ...l,
-        cantidadFisica: isNaN(fisico) ? 0 : fisico,
-        cantidadFisicaSuela: l.cantidadFisicaSuela,
-        conteoPresentaciones: l.conteoPresentaciones || {},
-        diferencia,
-        porcentajeDiferencia: Math.round(porcentaje * 100) / 100,
-        alerta: isNaN(fisico) ? false : Math.abs(porcentaje) > TOLERANCIA_DEFAULT
+        insumoId: item.insumoId,
+        insumoNombre: item.nombre,
+        presentacionNombre: pres ? (pres.nombre || pres.nombrePresentacion) : item.nombre,
+        cantidad: qtyFinal,
+        unidad: item.unidad || 'u',
+        costoUnitario: unitCost,
+        costoTotal: Math.round((qtyFinal * unitCost) * 100) / 100,
+        proveedorHabitual: pres?.prov || 'Proveedor General'
       }
     })
 
-    const alertasCount = lineasConDescuadre.filter(l => l.alerta).length
-    const totalDiferenciaCosto = lineasConDescuadre.reduce((sum, l) => {
-      const costo = inventarioTeorico[l.insumoId]?.costoUnitario || 0
-      return sum + (l.diferencia * costo)
-    }, 0)
-
-    const data = {
-      fecha: conteoFecha,
-      nombre: conteoNombre,
-      notes: conteoNotas,
-      notas: conteoNotas,
-      formatoId: conteoFormatoId,
-      lineas: lineasConDescuadre,
-      totalItems: lineasConDescuadre.length,
-      alertas: alertasCount,
-      diferenciaCostoTotal: Math.round(totalDiferenciaCosto * 100) / 100,
-      estado: alertasCount > 0 ? 'Con Descuadres' : 'OK',
-      creadoEn: new Date().toISOString()
+    const newReqData = {
+      fecha: new Date().toISOString().split('T')[0],
+      solicitante: activeUserName || 'Gerente de Almacén',
+      area: 'Cocina',
+      titulo: `Requisición Sugerida por Stock Bajo (${items.length} insumos)`,
+      grupo: 'Auto-Generada',
+      estado: 'Pendiente',
+      items,
+      costoEstimadoTotal: items.reduce((s, i) => s + (i.costoTotal || 0), 0),
+      notas: 'Generada automáticamente por el motor de Alertas de Stock Bajo (CostMaster Pro Engine).'
     }
 
-    if (editingConteoId) {
-      updateInventario(editingConteoId, data)
-    } else {
-      addInventario(data)
-    }
-
-    if (alertasCount > 0) {
-      showMessage(`⚠️ Auditoría Guardada: ${alertasCount} descuadres detectados. Diferencia: $${formatCurrency(Math.abs(totalDiferenciaCosto))}`)
-    } else {
-      showMessage('✅ Auditoría Guardada sin discrepancias.')
-    }
-
-    setShowConteoForm(false)
-    setEditingConteoId(null)
+    const created = await addRequisicion(newReqData)
+    if (showMessage) showMessage(`⚡ ¡Requisición #${created.id} creada automáticamente con ${items.length} insumos de stock bajo!`)
   }
-
-  function handlePrintBlankFormat() {
-    const printContainer = document.getElementById('print-container')
-    if (!printContainer) return
-
-    const fmt = formatosInventario.find(f => f.id === conteoFormatoId)
-    const formatName = fmt ? fmt.nombre : 'Inventario Completo'
-    const todayStr = new Date().toLocaleDateString('es-MX', {
-      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-    })
-
-    let tableRowsHtml = ''
-    conteoLineas.forEach((line, idx) => {
-      const insPres = presentaciones.filter(p => p.insumoId === line.insumoId)
-      let presColumnsHtml = ''
-      if (insPres.length > 0) {
-        presColumnsHtml = insPres.map(p => {
-          const yieldVal = p.rend ?? p.rendimiento ?? 1
-          return `<div style="margin-bottom: 5px; font-size: 11px;">
-            <strong>${p.nombre || p.nombrePresentacion}</strong> (${yieldVal} ${line.unidad}): _________
-          </div>`
-        }).join('')
-      } else {
-        presColumnsHtml = `<span style="color: #94a3b8; font-style: italic; font-size: 11px;">Solo unidad base</span>`
-      }
-
-      tableRowsHtml += `
-        <tr style="border-bottom: 1px solid #e2e8f0;">
-          <td style="padding: 10px; text-align: center; font-size: 12px; color: #64748b;">${idx + 1}</td>
-          <td style="padding: 10px; font-size: 12px; font-weight: bold; color: #1e293b;">
-            ${line.nombre}
-            <div style="font-size: 10px; color: #94a3b8; font-weight: normal; margin-top: 2px;">${line.grupo}</div>
-          </td>
-          <td style="padding: 10px; text-align: center; font-size: 12px; color: #475569; font-weight: bold; text-transform: uppercase;">${line.unidad}</td>
-          <td style="padding: 10px; font-size: 12px; color: #64748b;">
-            <div style="border: 1px dashed #cbd5e1; height: 35px; border-radius: 6px; width: 100%;"></div>
-          </td>
-          <td style="padding: 10px; font-size: 11px; color: #334155;">
-            ${presColumnsHtml}
-          </td>
-        </tr>
-      `
-    })
-
-    printContainer.innerHTML = `
-      <div style="font-family: 'Segoe UI', system-ui, sans-serif; padding: 30px; color: #1e293b; background-color: #fff;">
-        <!-- Header -->
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #4f46e5; padding-bottom: 15px; margin-bottom: 25px;">
-          <div>
-            <h1 style="font-size: 24px; font-weight: 800; margin: 0; color: #4f46e5; tracking-tight">HOJA DE INVENTARIO FÍSICO</h1>
-            <p style="font-size: 12px; color: #64748b; margin: 5px 0 0 0; font-weight: bold;">Plantilla: <span style="color: #334155;">${formatName}</span></p>
-          </div>
-          <div style="text-align: right;">
-            <p style="font-size: 11px; color: #64748b; margin: 0;">Fecha de Impresión</p>
-            <p style="font-size: 12px; color: #334155; margin: 3px 0 0 0; font-weight: bold;">${todayStr}</p>
-          </div>
-        </div>
-
-        <!-- Meta fields to fill out by hand -->
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 30px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 15px;">
-          <div>
-            <span style="font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase; display: block;">Auditor / Responsable:</span>
-            <div style="border-bottom: 1px solid #cbd5e1; margin-top: 15px; height: 15px;"></div>
-          </div>
-          <div>
-            <span style="font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase; display: block;">Fecha / Hora Real Conteo:</span>
-            <div style="border-bottom: 1px solid #cbd5e1; margin-top: 15px; height: 15px;"></div>
-          </div>
-          <div>
-            <span style="font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase; display: block;">Firma de Aprobación:</span>
-            <div style="border-bottom: 1px solid #cbd5e1; margin-top: 15px; height: 15px;"></div>
-          </div>
-        </div>
-
-        <!-- Table -->
-        <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
-          <thead>
-            <tr style="background-color: #f1f5f9; text-align: left; border-bottom: 2px solid #cbd5e1;">
-              <th style="padding: 12px 10px; font-size: 10px; font-weight: 800; color: #475569; text-transform: uppercase; tracking-wider; width: 40px; text-align: center;">#</th>
-              <th style="padding: 12px 10px; font-size: 10px; font-weight: 800; color: #475569; text-transform: uppercase; tracking-wider; width: 220px;">Insumo / Artículo</th>
-              <th style="padding: 12px 10px; font-size: 10px; font-weight: 800; color: #475569; text-transform: uppercase; tracking-wider; width: 80px; text-align: center;">U. Base</th>
-              <th style="padding: 12px 10px; font-size: 10px; font-weight: 800; color: #475569; text-transform: uppercase; tracking-wider; width: 140px;">Conteo Loose (Suelto)</th>
-              <th style="padding: 12px 10px; font-size: 10px; font-weight: 800; color: #475569; text-transform: uppercase; tracking-wider;">Conteo Presentaciones (Cajas/Bultos)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${tableRowsHtml}
-          </tbody>
-        </table>
-
-        <!-- Instructions Footer -->
-        <div style="margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 15px; font-size: 10px; color: #94a3b8; text-align: center; font-style: italic;">
-          Por favor anote las cantidades contadas y luego regístrelas en el sistema CostMaster Pro bajo la auditoría: "${formatName}".
-        </div>
-      </div>
-    `
-
-    printContainer.style.display = 'block'
-    setTimeout(() => {
-      window.print()
-      printContainer.style.display = 'none'
-    }, 300)
-  }
-
-  const filteredConteoLineas = useMemo(() => {
-    return conteoLineas.filter(l => {
-      const matchesSearch = (l.nombre || '').toLowerCase().includes(conteoSearchInsumo.toLowerCase())
-      const matchesGrupo = conteoFilterGrupo ? l.grupo === conteoFilterGrupo : true
-      const matchesUbicacion = conteoFilterUbicacion ? l.ubicacion === conteoFilterUbicacion : true
-      return matchesSearch && matchesGrupo && matchesUbicacion
-    })
-  }, [conteoLineas, conteoSearchInsumo, conteoFilterGrupo, conteoFilterUbicacion])
-
-  // Historial de auditorías físicas ordenadas por fecha
-  const filteredAudits = useMemo(() => {
-    let list = filterByDate(inventarios, 'fecha', dateFilter)
-    if (searchQuery.trim() && mainTab === 'fisico') {
-      const q = searchQuery.toLowerCase()
-      list = list.filter(inv =>
-        (inv.nombre || '').toLowerCase().includes(q) ||
-        (inv.notas || '').toLowerCase().includes(q)
-      )
-    }
-    return [...list].sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
-  }, [inventarios, dateFilter, searchQuery, mainTab])
-
-  // Formatos form states
-  const [showFmtForm, setShowFmtForm] = useState(false)
-  const [editingFmtId, setEditingFmtId] = useState(null)
-  const [fmtNombre, setFmtNombre] = useState('')
-  const [fmtFiltroGrupo, setFmtFiltroGrupo] = useState('')
-  const [fmtFiltroProveedor, setFmtFiltroProveedor] = useState('')
-  const [fmtUbicaciones, setFmtUbicaciones] = useState([])
-
-  function handleNewFormat() {
-    setEditingFmtId(null)
-    setFmtNombre('')
-    setFmtFiltroGrupo('')
-    setFmtFiltroProveedor('')
-    setFmtUbicaciones([])
-    setShowFmtForm(true)
-  }
-
-  function handleEditFormat(fmt) {
-    setEditingFmtId(fmt.id)
-    setFmtNombre(fmt.nombre || '')
-    setFmtFiltroGrupo(fmt.filtroGrupo || '')
-    setFmtFiltroProveedor(fmt.filtroProveedor || '')
-    setFmtUbicaciones(fmt.ubicaciones || [])
-    setShowFmtForm(true)
-  }
-
-  function handleSubmitFormat(e) {
-    e.preventDefault()
-    if (!fmtNombre.trim()) {
-      showMessage('Ingrese un nombre para el formato.')
-      return
-    }
-    const data = {
-      nombre: fmtNombre,
-      filtroGrupo: fmtFiltroGrupo,
-      filtroProveedor: fmtFiltroProveedor,
-      ubicaciones: fmtUbicaciones,
-      ordenManual: []
-    }
-    if (editingFmtId) {
-      updateFormatoInventario(editingFmtId, data)
-    } else {
-      addFormatoInventario(data)
-    }
-    setShowFmtForm(false)
-    setEditingFmtId(null)
-  }
-
 
   // ══════════════════════════════════════════════════════════
-  //  3. MERMAS (WASTE) LOGIC
+  //  2. MERMAS (WASTE SHEET BATCH LOGIC)
   // ══════════════════════════════════════════════════════════
-  const [showMermaForm, setShowMermaForm] = useState(false)
-  const [editingMermaId, setEditingMermaId] = useState(null)
   const [mermaFecha, setMermaFecha] = useState(new Date().toISOString().split('T')[0])
-  const [mermaTipo, setMermaTipo] = useState('operativa')
+  const [mermaResponsable, setMermaResponsable] = useState(activeUserName)
+  const [mermaNotas, setMermaNotas] = useState('')
+
+  // Queue item states
+  const [mermaItemType, setMermaItemType] = useState('ins') // 'pres' | 'ins' | 'sub' | 'prod'
   const [mermaInsumoSearch, setMermaInsumoSearch] = useState('')
   const [mermaInsumoId, setMermaInsumoId] = useState('')
   const [showMermaInsumoDropdown, setShowMermaInsumoDropdown] = useState(false)
-  const [mermaItemType, setMermaItemType] = useState('ins') // 'ins' | 'sub' | 'prod'
   const [mermaCantidad, setMermaCantidad] = useState('')
   const [mermaUnidad, setMermaUnidad] = useState('')
   const [mermaCostoUnit, setMermaCostoUnit] = useState(0)
-  const [mermaResponsable, setMermaResponsable] = useState('')
-  const [mermaNotas, setMermaNotas] = useState('')
+  const [mermaTipo, setMermaTipo] = useState('operativa')
+  const [mermaMotivoItem, setMermaMotivoItem] = useState('')
+  const [mermaContentFactor, setMermaContentFactor] = useState(1)
+
+  const [tempMermaList, setTempMermaList] = useState([])
+
+  // ══════════════════════════════════════════════════════════
+  //  INVENTARIO FÍSICO STATES & HANDLERS
+  // ══════════════════════════════════════════════════════════
+  const [showFisicoForm, setShowFisicoForm] = useState(false)
+  const [fisicoFecha, setFisicoFecha] = useState(new Date().toISOString().split('T')[0])
+  const [fisicoAuditor, setFisicoAuditor] = useState(activeUserName)
+  const [fisicoNotas, setFisicoNotas] = useState('')
+  const [fisicoCounts, setFisicoCounts] = useState({})
+  const [fisicoPresCounts, setFisicoPresCounts] = useState({})
+  const [fisicoBaseCounts, setFisicoBaseCounts] = useState({})
+  const [showViewingFisicoModal, setShowViewingFisicoModal] = useState(false)
+  const [viewingFisico, setViewingFisico] = useState(null)
+
+  // ── PRINTABLE FORMAT STATES ──
+  const [showPrintFormatModal, setShowPrintFormatModal] = useState(false)
+  const [formatAreaFilter, setFormatAreaFilter] = useState('')
+  const [formatGrupoFilter, setFormatGrupoFilter] = useState('')
+  const [formatSortBy, setFormatSortBy] = useState('nombre')
+  const [formatIncludePresentaciones, setFormatIncludePresentaciones] = useState(true)
+
+  const gruposUnicos = useMemo(() => {
+    const set = new Set()
+    insumos.forEach(i => { if (i.grupo) set.add(i.grupo) })
+    subRecetas.forEach(s => set.add('Sub-recetas'))
+    return Array.from(set).sort()
+  }, [insumos, subRecetas])
+
+  const itemsFormatoFiltrados = useMemo(() => {
+    return Object.values(inventarioTeorico).filter(item => {
+      // Filter by Area
+      if (formatAreaFilter) {
+        const ins = insumos.find(i => i.id === item.insumoId)
+        const sub = subRecetas.find(s => s.id === item.insumoId)
+        const itemArea = ins?.area || sub?.area || 'Cocina'
+        if (itemArea !== formatAreaFilter) return false
+      }
+
+      // Filter by Grupo
+      if (formatGrupoFilter) {
+        if (item.grupo !== formatGrupoFilter) return false
+      }
+
+      return true
+    }).sort((a, b) => {
+      if (formatSortBy === 'grupo') {
+        const gComp = (a.grupo || '').localeCompare(b.grupo || '')
+        if (gComp !== 0) return gComp
+      }
+      return (a.nombre || '').localeCompare(b.nombre || '')
+    })
+  }, [inventarioTeorico, insumos, subRecetas, formatAreaFilter, formatGrupoFilter, formatSortBy])
+
+  useEffect(() => {
+    if (!fisicoAuditor && activeUserName) {
+      setFisicoAuditor(activeUserName)
+    }
+  }, [activeUserName, fisicoAuditor])
+
+  const handleStartNewAuditFisico = () => {
+    const initialCounts = {}
+    const initialPres = {}
+    const initialBase = {}
+
+    Object.values(inventarioTeorico).forEach(item => {
+      const cantTeorica = item.cantidadTeorica ? parseFloat(item.cantidadTeorica.toFixed(2)) : 0
+      initialCounts[item.insumoId] = cantTeorica
+
+      const presList = presentaciones.filter(p => p.insumoId === item.insumoId)
+      if (presList.length > 0) {
+        presList.forEach(p => {
+          initialPres[`${item.insumoId}_${p.id}`] = ''
+        })
+        initialBase[item.insumoId] = ''
+      }
+    })
+
+    setFisicoCounts(initialCounts)
+    setFisicoPresCounts(initialPres)
+    setFisicoBaseCounts(initialBase)
+    setFisicoFecha(new Date().toISOString().split('T')[0])
+    setFisicoNotas('')
+    setShowFisicoForm(true)
+  }
+
+  const handleSaveAuditFisico = async (e) => {
+    e.preventDefault()
+    const itemsCaptured = []
+    let totalValorFisico = 0
+    let totalVariacionCosto = 0
+
+    Object.values(inventarioTeorico).forEach(item => {
+      const cantTeorica = parseFloat(item.cantidadTeorica || 0)
+      const presList = presentaciones.filter(p => p.insumoId === item.insumoId)
+
+      let cantFisica = 0
+      let presBreakdown = []
+
+      if (presList.length > 0) {
+        let presTotalBase = 0
+        presList.forEach(p => {
+          const key = `${item.insumoId}_${p.id}`
+          const pQty = parseFloat(fisicoPresCounts[key] || 0)
+          const contentFactor = parseFloat(p.contenido ?? p.rendimiento ?? p.rend ?? 1) || 1
+          if (pQty > 0) {
+            presTotalBase += pQty * contentFactor
+            presBreakdown.push({
+              presentacionId: p.id,
+              nombre: p.nombre,
+              cantidadPres: pQty,
+              contentFactor
+            })
+          }
+        })
+        const suelto = parseFloat(fisicoBaseCounts[item.insumoId] || 0)
+        cantFisica = presTotalBase + suelto
+      } else {
+        cantFisica = parseFloat(fisicoCounts[item.insumoId] ?? cantTeorica)
+      }
+
+      const diff = cantFisica - cantTeorica
+      const costoUnit = parseFloat(item.costoUnitario || 0)
+      const valFisico = cantFisica * costoUnit
+      const varCosto = diff * costoUnit
+
+      totalValorFisico += valFisico
+      totalVariacionCosto += varCosto
+
+      itemsCaptured.push({
+        insumoId: item.insumoId,
+        nombre: item.nombre,
+        grupo: item.grupo,
+        unidad: item.unidad,
+        cantidadTeorica: Math.round(cantTeorica * 100) / 100,
+        cantidadFisica: Math.round(cantFisica * 100) / 100,
+        variacion: Math.round(diff * 100) / 100,
+        costoUnitario: costoUnit,
+        valorFisico: Math.round(valFisico * 100) / 100,
+        variacionCosto: Math.round(varCosto * 100) / 100,
+        isSubReceta: !!item.isSubReceta,
+        presBreakdown
+      })
+    })
+
+    const data = {
+      fecha: fisicoFecha,
+      auditor: fisicoAuditor || activeUserName || 'Usuario Activo',
+      notas: fisicoNotas,
+      items: itemsCaptured,
+      valorTotal: Math.round(totalValorFisico * 100) / 100,
+      variacionTotal: Math.round(totalVariacionCosto * 100) / 100,
+      totalArticulos: itemsCaptured.length,
+      creadoEn: new Date().toISOString()
+    }
+
+    await addInventario(data)
+    setShowFisicoForm(false)
+    showMessage('Auditoría de inventario físico registrada exitosamente.')
+  }
 
   // Config mermas defaults
   const [cfgLimitePct, setCfgLimitePct] = useState(configMermas.limitePorcentaje || 3)
@@ -704,15 +565,12 @@ export default function InventariosSection() {
       list = list.filter(m =>
         (m.insumoNombre || '').toLowerCase().includes(q) ||
         (m.responsable || '').toLowerCase().includes(q) ||
-        (m.notas || '').toLowerCase().includes(q)
+        (m.notas || '').toLowerCase().includes(q) ||
+        (m.items && m.items.some(i => (i.insumoNombre || '').toLowerCase().includes(q)))
       )
     }
-    if (selectedGrupo && mainTab === 'mermas') {
-      const insIds = insumos.filter(i => i.grupo === selectedGrupo).map(i => i.id)
-      list = list.filter(m => insIds.includes(m.insumoId))
-    }
     return [...list].sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
-  }, [mermas, dateFilter, searchQuery, selectedGrupo, mainTab, insumos])
+  }, [mermas, dateFilter, searchQuery, mainTab])
 
   const mermasCostoTotal = useMemo(() => {
     return filteredMermas.reduce((sum, m) => sum + (m.costoTotal || 0), 0)
@@ -726,115 +584,192 @@ export default function InventariosSection() {
 
   const mermasExcedeLimite = mermasPorcentaje > cfgLimitePct
 
+  // Unified autocomplete search (searches across Presentaciones, Insumos, Sub-Recetas and Platillos at OUR COST!)
   const dropdownMermasFiltrados = useMemo(() => {
-    const q = mermaInsumoSearch.toLowerCase()
-    if (mermaItemType === 'ins') {
-      return insumos.filter(i =>
-        (i.nombre || '').toLowerCase().includes(q)
-      ).map(i => ({
-        id: i.id,
-        nombre: i.nombre,
-        unidad: i.unidad || 'kg',
-        costo: i.costoPromedio || i.costoNeto || i.costo || 0
-      }))
-    } else if (mermaItemType === 'sub') {
-      return subRecetas.filter(s =>
-        (s.nombre || '').toLowerCase().includes(q)
-      ).map(s => ({
-        id: s.id,
-        nombre: s.nombre,
-        unidad: s.unidad || 'L',
-        costo: s.costoUnitario || 0
-      }))
-    } else {
-      return productos.filter(p =>
-        (p.nombre || '').toLowerCase().includes(q)
-      ).map(p => ({
-        id: p.id,
-        nombre: p.nombre,
-        unidad: 'unids',
-        costo: p.costoReceta || 0
-      }))
-    }
-  }, [mermaItemType, insumos, subRecetas, productos, mermaInsumoSearch])
+    const q = mermaInsumoSearch.trim().toLowerCase()
+    if (!q) return []
 
-  function handleNewMerma() {
-    setEditingMermaId(null)
-    setMermaFecha(new Date().toISOString().split('T')[0])
-    setMermaTipo('operativa')
-    setMermaInsumoSearch('')
-    setMermaInsumoId('')
-    setMermaItemType('ins')
-    setMermaCantidad('')
-    setMermaUnidad('')
-    setMermaCostoUnit(0)
-    setMermaResponsable('')
-    setMermaNotas('')
-    setShowMermaForm(true)
-  }
+    const list = []
 
-  function handleEditMerma(m) {
-    setEditingMermaId(m.id)
-    setMermaFecha(m.fecha)
-    setMermaTipo(m.tipo)
-    setMermaInsumoSearch(m.insumoNombre || '')
-    setMermaInsumoId(m.insumoId || '')
-    setMermaItemType(m.tipoItem || 'ins')
-    setMermaCantidad(m.cantidad || '')
-    setMermaUnidad(m.unidad || '')
-    setMermaCostoUnit(m.costoUnitario || 0)
-    setMermaResponsable(m.responsable || '')
-    setMermaNotas(m.notas || '')
-    setShowMermaForm(true)
-  }
+    // 1. Presentaciones
+    presentaciones.forEach(p => {
+      if ((p.nombre || '').toLowerCase().includes(q)) {
+        const ins = insumos.find(i => i.id === p.insumoId)
+        const contentFactor = parseFloat(p.contenido ?? p.rendimiento ?? p.rend ?? 1) || 1
+        const insCost = ins ? parseFloat(ins.costoPromedio || ins.costoNeto || ins.costo || 0) : 0
+        const presCost = parseFloat(p.costo || p.precioCompra || (insCost * contentFactor)) || 0
+        const presUnit = p.unidadPresentacion || p.unidad || (ins ? `pres (${contentFactor} ${ins.unidad})` : 'pres')
+        list.push({
+          id: p.id,
+          insumoId: p.insumoId || p.id,
+          tipoItem: 'pres',
+          tipoLabel: 'Presentación',
+          nombre: `${p.nombre} (${contentFactor} ${ins?.unidad || ''})`,
+          unidad: presUnit,
+          contentFactor,
+          costo: presCost
+        })
+      }
+    })
+
+    // 2. Insumos Base
+    insumos.forEach(i => {
+      if ((i.nombre || '').toLowerCase().includes(q)) {
+        list.push({
+          id: i.id,
+          insumoId: i.id,
+          tipoItem: 'ins',
+          tipoLabel: 'Insumo Base',
+          nombre: i.nombre,
+          unidad: i.unidad || 'kg',
+          contentFactor: 1,
+          costo: parseFloat(i.costoPromedio || i.costoNeto || i.costo || 0)
+        })
+      }
+    })
+
+    // 3. Sub-Recetas
+    subRecetas.forEach(s => {
+      if ((s.nombre || '').toLowerCase().includes(q)) {
+        list.push({
+          id: s.id,
+          insumoId: s.id,
+          tipoItem: 'sub',
+          tipoLabel: 'Sub-Receta',
+          nombre: s.nombre,
+          unidad: s.unidad || 'L',
+          contentFactor: 1,
+          costo: parseFloat(s.costoUnitario || 0)
+        })
+      }
+    })
+
+    // 4. Platillos Completos (strictly OUR COST, NEVER sale price p.precio!)
+    productos.forEach(p => {
+      if ((p.nombre || '').toLowerCase().includes(q)) {
+        let recipeCost = parseFloat(p.costoReceta || p.costo || 0)
+        if (!recipeCost && p.items && Array.isArray(p.items)) {
+          recipeCost = p.items.reduce((sum, item) => {
+            const ingId = item.id || item.insumoId
+            const ins = insumos.find(i => i.id === ingId)
+            const sub = subRecetas.find(s => s.id === ingId)
+            const itemCost = ins ? parseFloat(ins.costoPromedio || ins.costoNeto || ins.costo || 0) : (sub ? parseFloat(sub.costoUnitario || 0) : 0)
+            return sum + (itemCost * (parseFloat(item.cantidad) || 0))
+          }, 0)
+        }
+        list.push({
+          id: p.id,
+          insumoId: p.id,
+          tipoItem: 'prod',
+          tipoLabel: 'Platillo',
+          nombre: p.nombre,
+          unidad: p.unidad || 'porción',
+          contentFactor: 1,
+          costo: recipeCost
+        })
+      }
+    })
+
+    return list.slice(0, 30)
+  }, [insumos, presentaciones, subRecetas, productos, mermaInsumoSearch])
 
   function handleSelectMermaInsumo(item) {
     setMermaInsumoSearch(item.nombre)
-    setMermaInsumoId(item.id)
+    setMermaInsumoId(item.insumoId || item.id)
+    setMermaItemType(item.tipoItem)
     setMermaUnidad(item.unidad)
-    setMermaCostoUnit(item.costo)
+    setMermaCostoUnit(item.costo || 0)
+    setMermaContentFactor(item.contentFactor || 1)
     setShowMermaInsumoDropdown(false)
   }
 
-  function handleSubmitMerma(e) {
+  function handleAddTempMermaItem(e) {
     e.preventDefault()
-    if (!mermaInsumoId) {
+    if (!mermaInsumoId && !mermaInsumoSearch) {
       showMessage('Seleccione un artículo de la lista.')
       return
     }
     const qty = parseFloat(mermaCantidad) || 0
     if (qty <= 0) {
-      showMessage('La cantidad debe ser mayor que cero.')
+      showMessage('La cantidad mermada debe ser mayor a cero.')
       return
     }
-    const totalCost = qty * mermaCostoUnit
 
-    const data = {
-      fecha: mermaFecha,
-      tipo: mermaTipo,
+    const itemCostTotal = qty * mermaCostoUnit
+
+    const newItem = {
+      idTemp: generateTempId(),
+      tipoItem: mermaItemType,
       insumoId: mermaInsumoId,
       insumoNombre: mermaInsumoSearch,
       cantidad: qty,
-      unidad: mermaUnidad,
+      unidad: mermaUnidad || 'u',
       costoUnitario: mermaCostoUnit,
-      costoTotal: Math.round(totalCost * 100) / 100,
-      responsable: mermaResponsable,
-      notes: mermaNotas,
+      costoTotal: Math.round(itemCostTotal * 100) / 100,
+      tipo: mermaTipo,
+      motivo: mermaMotivoItem,
+      contentFactor: mermaContentFactor
+    }
+
+    setTempMermaList(prev => [...prev, newItem])
+    
+    // Reset item input fields
+    setMermaInsumoId('')
+    setMermaInsumoSearch('')
+    setMermaCantidad('')
+    setMermaMotivoItem('')
+    showMessage(`" ${newItem.insumoNombre} " agregado a la hoja de mermas.`)
+  }
+
+  function handleRemoveTempMermaItem(idTemp) {
+    setTempMermaList(prev => prev.filter(x => x.idTemp !== idTemp))
+  }
+
+  const handleRegisterAllMerma = async () => {
+    if (tempMermaList.length === 0) return
+
+    const items = tempMermaList.map(item => {
+      const parsedQty = parseFloat(item.cantidad) || 0
+      const unitCost = parseFloat(item.costoUnitario) || 0
+      return {
+        tipoItem: item.tipoItem,
+        insumoId: item.insumoId,
+        insumoNombre: item.insumoNombre,
+        cantidad: parsedQty,
+        unidad: item.unidad,
+        costoUnitario: unitCost,
+        costoTotal: Math.round((parsedQty * unitCost) * 100) / 100,
+        tipo: item.tipo,
+        motivo: item.motivo || '',
+        contentFactor: item.contentFactor || 1
+      }
+    }).filter(item => item.cantidad > 0)
+
+    if (items.length === 0) {
+      showMessage('Ingrese una cantidad válida para registrar las mermas.')
+      return
+    }
+
+    const totalCostHoja = items.reduce((sum, i) => sum + (i.costoTotal || 0), 0)
+
+    const data = {
+      fecha: mermaFecha,
+      responsable: mermaResponsable || activeUserName || 'Usuario Activo',
       notas: mermaNotas,
-      tipoItem: mermaItemType,
-      creadoEn: editingMermaId ? undefined : new Date().toISOString()
+      items,
+      costoTotal: Math.round(totalCostHoja * 100) / 100,
+      tipoItem: items[0]?.tipoItem || 'ins',
+      insumoNombre: items.length === 1 ? items[0].insumoNombre : `Hoja de Merma (${items.length} ítems)`,
+      cantidad: items.length === 1 ? items[0].cantidad : items.length,
+      unidad: items.length === 1 ? items[0].unidad : 'ítems',
+      tipo: items[0]?.tipo || 'operativa',
+      creadoEn: new Date().toISOString()
     }
 
-    if (editingMermaId) {
-      updateMerma(editingMermaId, data)
-      showMessage('Merma modificada.')
-    } else {
-      addMerma(data)
-      showMessage('Merma registrada con éxito.')
-    }
-
-    setShowMermaForm(false)
-    setEditingMermaId(null)
+    await addMerma(data)
+    setTempMermaList([])
+    setMermaNotas('')
+    showMessage('Hoja de mermas registrada exitosamente y descontada del inventario.')
   }
 
   function handleSaveConfigMermas(e) {
@@ -847,7 +782,7 @@ export default function InventariosSection() {
     setShowConfigMermas(false)
   }
 
-  // ── Generic Delete Actions ─────────────────────────────────
+  // Generic Delete Actions
   function triggerDelete(type, id) {
     setDeleteModal({ open: true, type, id })
   }
@@ -859,15 +794,15 @@ export default function InventariosSection() {
 
   return (
     <div className="space-y-6">
-      {/* ── Sub-navigation Tabs ── */}
+      {/* Sub-navigation Tabs */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
-        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
+        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl w-full sm:w-auto overflow-x-auto db-scroll">
           {[
-            { key: 'teorico', label: 'Inventario Teórico', icon: Package, color: 'text-emerald-600' },
-            { key: 'fisico', label: 'Inventario Físico', icon: ClipboardList, color: 'text-indigo-600' },
-            { key: 'mermas', label: 'Mermas', icon: Flame, color: 'text-rose-600' },
-            { key: 'producciones', label: 'Registro de Producciones', icon: Soup, color: 'text-blue-600' }
-          ].map(t => (
+            { key: 'teorico', subKey: 'almacen_existencias', label: 'Inventario Teórico', icon: Package, color: 'text-emerald-600' },
+            { key: 'fisico', subKey: 'almacen_auditoria', label: 'Inventario Físico', icon: ClipboardList, color: 'text-indigo-600' },
+            { key: 'mermas', subKey: 'almacen_mermas', label: 'Mermas', icon: Flame, color: 'text-rose-600' },
+            { key: 'producciones', subKey: 'almacen_produccion', label: 'Registro de Producciones', icon: Soup, color: 'text-blue-600' }
+          ].filter(t => hasPermission(usuarioLogueado, t.subKey)).map(t => (
             <button
               key={t.key}
               onClick={() => {
@@ -887,146 +822,142 @@ export default function InventariosSection() {
           ))}
         </div>
 
-        {/* Global Date Filter for physical counts & waste tab */}
-        {mainTab !== 'teorico' && mainTab !== 'producciones' && (
-          <div className="w-full sm:w-auto">
-            <DateFilter onChange={setDateFilter} />
+        {mainTab === 'teorico' && (
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                placeholder="Buscar insumo..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-2 rounded-xl outline-none focus:ring-2 focus:ring-emerald-200 text-xs font-semibold"
+              />
+            </div>
           </div>
         )}
       </div>
 
-      {/* ════════════════════════════════════════════════════════ */}
-      {/*  TAB 1: INVENTARIO TEÓRICO                               */}
-      {/* ════════════════════════════════════════════════════════ */}
+      {/* ── TAB 1: INVENTARIO TEÓRICO ── */}
       {mainTab === 'teorico' && (
         <div className="space-y-6 animate-in">
-          {/* Top Info Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="glass-card rounded-2xl p-5 border-l-4 border-emerald-500 shadow-sm flex items-center gap-4">
               <div className="p-3 bg-emerald-50 rounded-xl text-emerald-600">
                 <Package className="w-8 h-8" />
               </div>
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Capital en Existencias</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Valor Teórico en Almacén</p>
                 <p className="font-black text-slate-800 text-2xl">${formatCurrency(capitalTeoricoTotal)}</p>
               </div>
             </div>
-            <div className="glass-card rounded-2xl p-5 border-l-4 border-indigo-500 shadow-sm flex items-center gap-4">
-              <div className="p-3 bg-indigo-50 rounded-xl text-indigo-600">
+            <div className="glass-card rounded-2xl p-5 shadow-sm flex items-center gap-4 bg-white">
+              <div className="p-3 bg-slate-50 rounded-xl text-slate-600">
                 <ClipboardList className="w-8 h-8" />
               </div>
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Insumos Catalogados</p>
-                <p className="font-black text-slate-800 text-2xl">{insumos.length}</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Total de Artículos en Almacén</p>
+                <p className="font-black text-slate-800 text-2xl">{Object.keys(inventarioTeorico).length}</p>
               </div>
             </div>
-            <div className="glass-card rounded-2xl p-5 border-l-4 border-slate-500 shadow-sm flex items-center gap-4">
-              <div className="p-3 bg-slate-50 rounded-xl text-slate-600">
-                <ArrowDownUp className="w-8 h-8" />
-              </div>
+
+            <div className="glass-card rounded-2xl p-5 border-l-4 border-amber-500 shadow-sm flex items-center justify-between gap-3 bg-amber-50/40">
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Existencias Totales</p>
-                <p className="font-black text-slate-800 text-2xl">
-                  {Object.values(inventarioTeorico).filter(i => i.cantidadTeorica > 0).length} Activos
+                <p className="text-[10px] font-bold text-amber-900 uppercase tracking-widest leading-none mb-1">Stock Bajo (Reorden)</p>
+                <p className="font-black text-amber-950 text-2xl">
+                  {Object.values(inventarioTeorico).filter(i => (parseFloat(i.stockMinimo || 0) > 0) && (parseFloat(i.cantidadTeorica || 0) <= parseFloat(i.stockMinimo || 0))).length} Ítems
                 </p>
               </div>
-            </div>
-          </div>
-
-          {/* Filters Bar */}
-          <div className="glass-card rounded-2xl p-4 shadow-sm bg-white flex flex-col md:flex-row gap-4 items-center justify-between">
-            <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto items-center">
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
-                <input
-                  type="text"
-                  placeholder="Buscar insumo..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-emerald-200 text-sm"
-                />
-              </div>
-              <select
-                value={selectedGrupo}
-                onChange={e => setSelectedGrupo(e.target.value)}
-                className="w-full sm:w-48 bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-emerald-200 text-sm font-semibold text-slate-600"
-              >
-                <option value="">Todos los grupos</option>
-                {GRUPOS.map(g => <option key={g} value={g}>{g}</option>)}
-              </select>
-              <select
-                value={selectedArea}
-                onChange={e => setSelectedArea(e.target.value)}
-                className="w-full sm:w-48 bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-emerald-200 text-sm font-semibold text-slate-600"
-              >
-                <option value="">Todas las áreas</option>
-                {areas.map(a => <option key={a.id} value={a.nombre}>{a.nombre}</option>)}
-                {areas.length === 0 && (
-                  <>
-                    <option value="Cocina">Cocina</option>
-                    <option value="Barra">Barra</option>
-                    <option value="Cafetería">Cafetería</option>
-                    <option value="Repostería">Repostería</option>
-                  </>
-                )}
-              </select>
-            </div>
-
-            <div className="flex gap-2 w-full md:w-auto">
               <button
-                onClick={() => printDataTable('tabla-teorico', 'Inventario Teórico')}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                type="button"
+                onClick={handleAutoGenerarRequisicion}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold px-3.5 py-2.5 rounded-xl shadow-md transition-all cursor-pointer text-xs flex items-center gap-1.5 shrink-0"
+                title="Generar Requisición Automática con insumos en Stock Bajo"
               >
-                <Printer className="w-4 h-4" /> Imprimir
-              </button>
-              <button
-                onClick={() => exportTableToExcel('tabla-teorico', 'inventario_teorico')}
-                className="flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4" /> Excel
+                <Sparkles className="w-4 h-4 text-amber-200" /> Auto-Requisición
               </button>
             </div>
           </div>
 
-          {/* Theoretical Inventory Table */}
-          <div className="glass-card rounded-3xl overflow-hidden shadow-md">
+          <div className="glass-card rounded-3xl overflow-hidden shadow-md bg-white border border-slate-100">
             <div className="overflow-x-auto db-scroll">
-              <table id="tabla-teorico" className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
                   <tr>
-                    <th className="px-6 py-4">Insumo</th>
-                    <th className="px-6 py-4">Categoría</th>
-                    <th className="px-6 py-4 text-right">Existencia Teórica</th>
-                    <th className="px-6 py-4">Unidad</th>
-                    <th className="px-6 py-4 text-right">Costo Unitario</th>
-                    <th className="px-6 py-4 text-right">Valorización</th>
+                    <th className="px-5 py-4">Artículo / Insumo</th>
+                    <th className="px-4 py-4">Grupo</th>
+                    <th className="px-4 py-4 text-right">Stock Mínimo</th>
+                    <th className="px-4 py-4 text-right">Stock Máximo</th>
+                    <th className="px-5 py-4 text-right">Existencia Teórica</th>
+                    <th className="px-4 py-4 text-center">Estado Alerta</th>
+                    <th className="px-5 py-4 text-right">Costo Unitario</th>
+                    <th className="px-6 py-4 text-right">Valor Estimado Total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
+                <tbody className="divide-y divide-slate-100">
                   {filteredTeorico.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-slate-400 italic">
-                        No se encontraron insumos con los criterios de búsqueda.
+                      <td colSpan="8" className="px-6 py-12 text-center text-slate-400 italic">
+                        No hay insumos ni sub-recetas en el catálogo.
                       </td>
                     </tr>
                   ) : (
-                     filteredTeorico.map(item => {
-                      const qty = item.cantidadTeorica
-                      const val = Math.max(0, qty) * item.costoUnitario
+                    filteredTeorico.map(item => {
+                      const cant = parseFloat(item.cantidadTeorica || 0)
+                      const min = parseFloat(item.stockMinimo || 0)
+                      const max = parseFloat(item.stockMaximo || 0)
+                      const totalVal = cant * (item.costoUnitario || 0)
+
+                      let statusBadge = null
+                      if (min > 0 && cant <= min) {
+                        statusBadge = (
+                          <span className="bg-rose-100 text-rose-800 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-rose-300">
+                            🔴 Stock Bajo
+                          </span>
+                        )
+                      } else if (max > 0 && cant > max) {
+                        statusBadge = (
+                          <span className="bg-amber-100 text-amber-800 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-amber-300">
+                            🟡 Sobre-Stock
+                          </span>
+                        )
+                      } else {
+                        statusBadge = (
+                          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-emerald-300">
+                            🟢 Óptimo
+                          </span>
+                        )
+                      }
+
                       return (
                         <tr key={item.insumoId} className="hover:bg-slate-50 transition-colors">
-                          <td className="px-6 py-3.5 font-bold text-slate-700">{item.nombre}</td>
-                          <td className="px-6 py-3.5 text-xs font-semibold text-slate-500">{item.grupo}</td>
-                          <td className={`px-6 py-3.5 text-right font-black ${
-                            qty > 0 ? 'text-slate-800' : 
-                            qty < 0 ? 'text-red-600 bg-red-50/50' : 
-                            'text-slate-300'
-                          }`}>
-                            {qty.toFixed(2)}
+                          <td className="px-5 py-4 font-bold text-slate-800 flex items-center gap-2">
+                            {item.nombre}
+                            {item.isSubReceta && (
+                              <span className="bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded text-[9px] font-black uppercase border border-blue-200">
+                                Sub-Receta
+                              </span>
+                            )}
                           </td>
-                          <td className="px-6 py-3.5 text-xs text-slate-400 font-bold uppercase">{item.unidad}</td>
-                          <td className="px-6 py-3.5 text-right font-bold text-slate-500">${formatCurrency(item.costoUnitario)}</td>
-                          <td className="px-6 py-3.5 text-right font-black text-emerald-600 bg-emerald-50/20">${formatCurrency(val)}</td>
+                          <td className="px-4 py-4 font-semibold text-slate-500">{item.grupo || 'General'}</td>
+                          <td className="px-4 py-4 text-right font-bold text-rose-700">
+                            {min > 0 ? `${min.toFixed(2)} ${item.unidad}` : <span className="text-slate-300">-</span>}
+                          </td>
+                          <td className="px-4 py-4 text-right font-bold text-amber-700">
+                            {max > 0 ? `${max.toFixed(2)} ${item.unidad}` : <span className="text-slate-300">-</span>}
+                          </td>
+                          <td className="px-5 py-4 text-right font-black text-slate-900 text-sm">
+                            {cant.toFixed(2)} <span className="text-[10px] text-slate-400 font-bold uppercase">{item.unidad}</span>
+                          </td>
+                          <td className="px-4 py-4 text-center font-bold">
+                            {statusBadge}
+                          </td>
+                          <td className="px-5 py-4 text-right font-semibold text-slate-600">
+                            ${formatCurrency(item.costoUnitario || 0)}
+                          </td>
+                          <td className="px-6 py-4 text-right font-black text-emerald-700 bg-emerald-50/30">
+                            ${formatCurrency(totalVal)}
+                          </td>
                         </tr>
                       )
                     })
@@ -1038,617 +969,332 @@ export default function InventariosSection() {
         </div>
       )}
 
-      {/* ════════════════════════════════════════════════════════ */}
-      {/*  TAB 2: INVENTARIO FÍSICO (AUDITS)                       */}
-      {/* ════════════════════════════════════════════════════════ */}
+      {/* ── TAB 2: INVENTARIO FÍSICO (AUDITORÍAS) ── */}
       {mainTab === 'fisico' && (
         <div className="space-y-6 animate-in">
-          {/* Conteo Form Mode */}
-          {showConteoForm ? (
-            <div className="glass-card rounded-3xl border-t-4 border-indigo-600 shadow-xl overflow-hidden bg-white">
-              <form onSubmit={handleSubmitConteo}>
-                <div className="p-6 sm:p-8 border-b border-slate-100 bg-white">
-                  <div className="flex justify-between items-start mb-4">
-                    <h3 className="font-black text-xl text-slate-800">
-                      {editingConteoId ? 'Editar Auditoría Física' : 'Nueva Auditoría Física (Conteo)'}
-                    </h3>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={handlePrintBlankFormat}
-                        className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-2 cursor-pointer transition-colors"
-                        title="Imprimir formato en blanco para llenar a mano"
-                      >
-                        <Printer className="w-4 h-4" /> Imprimir Formato Blanco
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowFormatosList(!showFormatosList)}
-                        className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-2 cursor-pointer transition-colors"
-                      >
-                        <Settings2 className="w-4 h-4" /> Plantillas de Conteo
-                      </button>
-                    </div>
-                  </div>
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="glass-card rounded-2xl p-5 border-l-4 border-indigo-500 shadow-sm flex items-center gap-4 bg-white">
+              <div className="p-3 bg-indigo-50 rounded-xl text-indigo-600">
+                <ClipboardList className="w-8 h-8" />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Total Auditorías Realizadas</p>
+                <p className="font-black text-slate-800 text-2xl">{inventarios.length}</p>
+              </div>
+            </div>
 
-                  {/* Formatos Panel dropdown */}
-                  {showFormatosList && (
-                    <div className="mb-6 p-4 bg-slate-50 rounded-2xl border border-slate-200 animate-in">
-                      <div className="flex justify-between items-center mb-3">
-                        <h4 className="font-bold text-xs text-indigo-800 uppercase tracking-wider">Seleccionar Plantilla de Conteo</h4>
-                        <button
-                          type="button"
-                          onClick={() => { setShowFormatosList(false); handleNewFormat() }}
-                          className="bg-indigo-600 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg hover:bg-indigo-700 flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" /> Crear Nueva Plantilla
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <button
-                          type="button"
-                          onClick={() => { handleApplyFormat(''); setShowFormatosList(false) }}
-                          className={`p-3 rounded-xl border text-left font-bold text-xs transition-all cursor-pointer ${
-                            !conteoFormatoId ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          Todos los insumos
-                        </button>
-                        {formatosInventario.map(fmt => (
-                          <button
-                            key={fmt.id}
-                            type="button"
-                            onClick={() => { handleApplyFormat(fmt.id); setShowFormatosList(false) }}
-                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                              conteoFormatoId === fmt.id ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                            }`}
-                          >
-                            <span className="font-bold text-xs">{fmt.nombre}</span>
-                            <span className="text-[9px] opacity-80 mt-1 block">
-                              {fmt.filtroGrupo ? `Categoría: ${fmt.filtroGrupo}` : 'Grupo Libre'}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+            <div className="glass-card rounded-2xl p-5 shadow-sm flex items-center gap-4 bg-white">
+              <div className="p-3 bg-emerald-50 rounded-xl text-emerald-600">
+                <Package className="w-8 h-8" />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Última Valuación Físico</p>
+                <p className="font-black text-emerald-600 text-2xl">
+                  ${formatCurrency(inventarios[0]?.valorTotal || capitalTeoricoTotal)}
+                </p>
+              </div>
+            </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Fecha de Auditoría</label>
-                      <input
-                        type="date"
-                        value={conteoFecha}
-                        onChange={e => setConteoFecha(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm font-semibold"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Nombre / Identificador</label>
-                      <input
-                        type="text"
-                        value={conteoNombre}
-                        onChange={e => setConteoNombre(e.target.value)}
-                        placeholder="Ej. Auditoría de Fin de Mes"
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm"
-                        required
-                      />
-                    </div>
-                    <div className="lg:col-span-2">
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Notas / Observaciones</label>
-                      <input
-                        type="text"
-                        value={conteoNotas}
-                        onChange={e => setConteoNotas(e.target.value)}
-                        placeholder="Escriba aquí aclaraciones sobre esta auditoría..."
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm"
-                      />
-                    </div>
-                  </div>
+            <div className="glass-card rounded-2xl p-5 shadow-sm flex items-center gap-4 bg-white">
+              <div className="p-3 bg-slate-50 rounded-xl text-slate-600">
+                <TrendingDown className="w-8 h-8" />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Variación Última Auditoría</p>
+                <p className={`font-black text-2xl ${(inventarios[0]?.variacionTotal || 0) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                  ${formatCurrency(inventarios[0]?.variacionTotal || 0)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Row */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <h3 className="font-bold text-lg text-slate-800">Auditorías de Inventario Físico</h3>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPrintFormatModal(true)}
+                className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+              >
+                <Printer className="w-4 h-4 text-indigo-600" /> Imprimir Formatos de Conteo
+              </button>
+              <button
+                type="button"
+                onClick={handleStartNewAuditFisico}
+                className="bg-indigo-600 text-white font-bold px-6 py-2.5 rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+              >
+                <Plus className="w-4 h-4" /> Nueva Auditoría Físico
+              </button>
+            </div>
+          </div>
+
+          {/* New Audit Form */}
+          {showFisicoForm && (
+            <form onSubmit={handleSaveAuditFisico} className="glass-card p-6 sm:p-8 rounded-3xl border-t-4 border-indigo-600 shadow-xl bg-white animate-in space-y-6">
+              <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+                <h4 className="font-black text-slate-800 text-lg">Levantamiento de Inventario Físico</h4>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFisicoForm(false)}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold px-4 py-2 rounded-xl text-xs cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 py-2 rounded-xl text-xs shadow-md shadow-indigo-100 cursor-pointer uppercase tracking-wider"
+                  >
+                    Guardar Auditoría
+                  </button>
                 </div>
+              </div>
 
-                {/* Filters within Count Form */}
-                <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-                  <Filter className="w-4 h-4 text-slate-400 hidden sm:block" />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Fecha Auditoría *</label>
+                  <input
+                    type="date"
+                    value={fisicoFecha}
+                    onChange={e => setFisicoFecha(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm font-semibold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Auditor / Responsable *</label>
+                  <select
+                    value={fisicoAuditor}
+                    onChange={e => setFisicoAuditor(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm font-semibold"
+                    required
+                  >
+                    {usuarioLogueado && <option value={usuarioLogueado.nombre || usuarioLogueado.name}>{usuarioLogueado.nombre || usuarioLogueado.name} (Usuario Activo)</option>}
+                    {empleados.map(emp => (
+                      <option key={emp.id || emp.nombre} value={emp.nombre || emp.name}>{emp.nombre || emp.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Notas / Observaciones</label>
                   <input
                     type="text"
-                    value={conteoSearchInsumo}
-                    onChange={e => setConteoSearchInsumo(e.target.value)}
-                    placeholder="Buscar insumo en conteo..."
-                    className="bg-white border border-slate-200 px-3 py-2 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-200 w-full sm:w-48"
+                    placeholder="Ej. Cierre de mes julio..."
+                    value={fisicoNotas}
+                    onChange={e => setFisicoNotas(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm"
                   />
-                  <select
-                    value={conteoFilterGrupo}
-                    onChange={e => setConteoFilterGrupo(e.target.value)}
-                    className="bg-white border border-slate-200 px-3 py-2 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-200"
-                  >
-                    <option value="">Todos los grupos</option>
-                    {GRUPOS.map(g => <option key={g} value={g}>{g}</option>)}
-                  </select>
-                  <select
-                    value={conteoFilterUbicacion}
-                    onChange={e => setConteoFilterUbicacion(e.target.value)}
-                    className="bg-white border border-slate-200 px-3 py-2 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-200"
-                  >
-                    <option value="">Todas las ubicaciones</option>
-                    {UBICACIONES_DEFAULT.map(u => <option key={u} value={u}>{u}</option>)}
-                  </select>
-                  <div className="text-xs text-slate-400 font-bold ml-auto">
-                    Mostrando {filteredConteoLineas.length} de {conteoLineas.length} insumos
-                  </div>
                 </div>
+              </div>
 
-                {/* Audit Grid */}
-                <div className="db-scroll max-h-[50vh] overflow-y-auto">
-                  <table className="w-full text-left text-sm border-collapse min-w-[800px]">
-                    <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase sticky top-0 border-b border-slate-200 z-10">
-                      <tr>
-                        <th className="px-6 py-3 w-8">#</th>
-                        <th className="px-6 py-3">Insumo</th>
-                        <th className="px-6 py-3">Ubicación sugerida</th>
-                        <th className="px-6 py-3 text-right">Existencia Teórica</th>
-                        <th className="px-6 py-3 text-center" style={{ width: 140 }}>Conteo Real</th>
-                        <th className="px-6 py-3 text-right">Diferencia</th>
-                        <th className="px-6 py-3 text-center">Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {filteredConteoLineas.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="px-6 py-8 text-center text-slate-400 italic">
-                            Ningún insumo coincide con los filtros.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredConteoLineas.map((linea, idx) => {
-                          const realIdx = conteoLineas.findIndex(l => l.insumoId === linea.insumoId)
-                          const fisico = parseFloat(linea.cantidadFisica)
-                          const teorico = linea.cantidadTeorica || 0
-                          const isCalculated = !isNaN(fisico)
-                          const diff = isCalculated ? fisico - teorico : 0
-                          const pct = isCalculated && teorico !== 0 ? (diff / Math.abs(teorico)) * 100 : 0
-                          const hasAlert = isCalculated && Math.abs(pct) > TOLERANCIA_DEFAULT
-                          const insPres = presentaciones.filter(p => p.insumoId === linea.insumoId)
-                          const hasPres = insPres.length > 0
+              {/* Items Capture Table */}
+              <div className="overflow-x-auto db-scroll border border-slate-200 rounded-2xl">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
+                    <tr>
+                      <th className="px-6 py-4">Artículo / Insumo</th>
+                      <th className="px-6 py-4 text-right">Existencia Teórica</th>
+                      <th className="px-6 py-4 text-right">Conteo Físico Real</th>
+                      <th className="px-6 py-4 text-right">Diferencia</th>
+                      <th className="px-6 py-4 text-right">Costo Unitario</th>
+                      <th className="px-6 py-4 text-right">Valor Físico</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 bg-white">
+                    {Object.values(inventarioTeorico).map(item => {
+                      const presList = presentaciones.filter(p => p.insumoId === item.insumoId)
+                      const cantTeorica = parseFloat(item.cantidadTeorica || 0)
 
-                          return (
-                            <Fragment key={linea.insumoId}>
-                              <tr className={`transition-colors ${hasAlert ? 'bg-red-50/50' : 'hover:bg-slate-50/50'}`}>
-                                <td className="px-6 py-2.5 text-slate-400 text-xs">{idx + 1}</td>
-                                <td className="px-6 py-2.5">
-                                  <div className="flex items-center flex-wrap gap-1">
-                                    <span className="font-bold text-slate-700 block">{linea.nombre}</span>
-                                    {hasPres && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setExpandedRows(prev => ({ ...prev, [linea.insumoId]: !prev[linea.insumoId] }))}
-                                        className="text-indigo-600 hover:text-indigo-800 p-1 hover:bg-indigo-50 rounded text-[10px] font-black uppercase flex items-center gap-0.5 cursor-pointer ml-1"
-                                        title="Desglosar conteo por presentación"
-                                      >
-                                        {expandedRows[linea.insumoId] ? <ChevronUp className="w-3 h-3 inline" /> : <ChevronDown className="w-3 h-3 inline" />}
-                                        Desglose
-                                      </button>
-                                    )}
-                                  </div>
-                                  <span className="text-[10px] text-slate-400 font-semibold">{linea.grupo}</span>
-                                </td>
-                                <td className="px-6 py-2.5">
-                                  <select
-                                    value={linea.ubicacion || ''}
-                                    onChange={e => handleLineChange(realIdx, 'ubicacion', e.target.value)}
-                                    className="bg-slate-50 border border-slate-200 px-2 py-1.5 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-200 w-full"
-                                  >
-                                    <option value="">Seleccionar...</option>
-                                    {UBICACIONES_DEFAULT.map(u => <option key={u} value={u}>{u}</option>)}
-                                  </select>
-                                </td>
-                                <td className="px-6 py-2.5 text-right font-medium text-slate-500">
-                                  {teorico.toFixed(2)} <span className="text-[10px] text-slate-400 font-bold uppercase">{linea.unidad}</span>
-                                </td>
-                                <td className="px-6 py-2.5 text-center">
-                                  <div className="flex items-center gap-1 justify-center">
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      placeholder="0.00"
-                                      value={linea.cantidadFisica}
-                                      onChange={e => handleLineChange(realIdx, 'cantidadFisica', e.target.value)}
-                                      className={`w-24 text-center font-bold px-2 py-1.5 rounded-lg border outline-none focus:ring-2 focus:ring-indigo-200 text-xs ${
-                                        hasAlert
-                                          ? 'bg-red-50 border-red-300 text-red-700'
-                                          : 'bg-white border-slate-200 text-slate-800'
-                                      }`}
-                                    />
-                                  </div>
-                                </td>
-                                <td className={`px-6 py-2.5 text-right font-bold text-xs ${
-                                  !isCalculated ? 'text-slate-300' :
-                                  diff > 0 ? 'text-emerald-600' :
-                                  diff < 0 ? 'text-red-600' : 'text-slate-500'
-                                }`}>
-                                  {!isCalculated ? '—' : (
-                                    <>
-                                      {diff > 0 ? '+' : ''}{diff.toFixed(2)}
-                                      <span className="text-[9px] ml-1 font-normal block">
-                                        ({pct > 0 ? '+' : ''}{pct.toFixed(1)}%)
+                      let cantFisica = 0
+                      if (presList.length > 0) {
+                        let presTotalBase = 0
+                        presList.forEach(p => {
+                          const pQty = parseFloat(fisicoPresCounts[`${item.insumoId}_${p.id}`] || 0)
+                          const contentFactor = parseFloat(p.contenido ?? p.rendimiento ?? p.rend ?? 1) || 1
+                          presTotalBase += pQty * contentFactor
+                        })
+                        const suelto = parseFloat(fisicoBaseCounts[item.insumoId] || 0)
+                        cantFisica = presTotalBase + suelto
+                      } else {
+                        cantFisica = parseFloat(fisicoCounts[item.insumoId] ?? cantTeorica)
+                      }
+
+                      const diff = cantFisica - cantTeorica
+                      const costoUnit = parseFloat(item.costoUnitario || 0)
+                      const valFisico = cantFisica * costoUnit
+
+                      return (
+                        <tr key={item.insumoId} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-6 py-4 font-bold text-slate-800">
+                            <div>{item.nombre}</div>
+                            <span className="text-[10px] text-slate-400 block font-normal">{item.grupo || 'General'}</span>
+
+                            {/* Presentaciones registradas */}
+                            {presList.length > 0 && (
+                              <div className="mt-2 space-y-1 bg-slate-50 p-2 rounded-xl border border-slate-200/60 max-w-sm">
+                                <span className="text-[9px] font-black text-indigo-700 uppercase tracking-widest block mb-1">
+                                  Conteo por Presentación:
+                                </span>
+                                {presList.map(p => {
+                                  const contentFactor = parseFloat(p.contenido ?? p.rendimiento ?? p.rend ?? 1) || 1
+                                  return (
+                                    <div key={p.id} className="flex items-center justify-between text-[11px] gap-2">
+                                      <span className="text-slate-600 font-semibold truncate" title={p.nombre}>
+                                        {p.nombre} <span className="text-[9px] text-slate-400">({contentFactor} {item.unidad})</span>:
                                       </span>
-                                    </>
-                                  )}
-                                </td>
-                                <td className="px-6 py-2.5 text-center">
-                                  {!isCalculated ? (
-                                    <span className="text-slate-300 text-[10px] uppercase font-bold">Pendiente</span>
-                                  ) : hasAlert ? (
-                                    <span className="inline-flex items-center gap-1 text-red-600 text-[10px] font-black bg-red-100 px-2 py-1 rounded-full border border-red-200">
-                                      <AlertTriangle className="w-3 h-3" /> DESCUADRE
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-emerald-600 text-[10px] font-black bg-emerald-100 px-2 py-1 rounded-full border border-emerald-200">
-                                      <CheckCircle2 className="w-3 h-3" /> CORRECTO
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                              {expandedRows[linea.insumoId] && hasPres && (
-                                <tr className="bg-indigo-50/20">
-                                  <td colSpan={7} className="px-10 py-3 border-b border-indigo-100/50">
-                                    <div className="flex flex-wrap gap-4 items-center">
-                                      <span className="text-[10px] font-black text-indigo-700/80 uppercase tracking-widest">Desglose de Conteo:</span>
-                                      <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-1.5 rounded-xl shadow-sm">
-                                        <label className="text-xs font-bold text-slate-500">Suelto ({linea.unidad}):</label>
+                                      <div className="flex items-center gap-1 shrink-0">
                                         <input
                                           type="number"
-                                          step="0.01"
-                                          value={linea.cantidadFisicaSuela || ''}
-                                          onChange={e => handleLooseChange(realIdx, e.target.value)}
-                                          placeholder="0.00"
-                                          className="w-16 text-center font-bold text-xs bg-slate-50 rounded outline-none border-none p-1"
+                                          step="0.1"
+                                          min="0"
+                                          placeholder="0"
+                                          value={fisicoPresCounts[`${item.insumoId}_${p.id}`] ?? ''}
+                                          onChange={e => {
+                                            const val = e.target.value
+                                            setFisicoPresCounts(prev => ({ ...prev, [`${item.insumoId}_${p.id}`]: val }))
+                                          }}
+                                          className="w-16 text-right bg-white border border-slate-300 px-2 py-1 rounded-lg outline-none focus:ring-2 focus:ring-indigo-300 font-extrabold text-slate-800 text-xs shadow-sm"
                                         />
+                                        <span className="text-[9px] text-slate-400 font-bold uppercase">Empaques</span>
                                       </div>
-                                      {insPres.map(p => {
-                                        const yieldVal = parseFloat(p.rend ?? p.rendimiento ?? 1)
-                                        return (
-                                          <div key={p.id} className="flex items-center gap-2 bg-white border border-slate-200 px-3 py-1.5 rounded-xl shadow-sm">
-                                            <label className="text-xs font-bold text-slate-500">{p.nombre || p.nombrePresentacion} ({yieldVal} {linea.unidad}):</label>
-                                            <input
-                                              type="number"
-                                              step="0.01"
-                                              value={linea.conteoPresentaciones?.[p.id] || ''}
-                                              onChange={e => handlePresCountChange(realIdx, p.id, e.target.value)}
-                                              placeholder="0.00"
-                                              className="w-16 text-center font-bold text-xs bg-slate-50 rounded outline-none border-none p-1"
-                                            />
-                                          </div>
-                                        )
-                                      })}
                                     </div>
-                                  </td>
-                                </tr>
-                              )}
-                            </Fragment>
-                          )
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </td>
 
-                <div className="p-6 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row justify-between items-center gap-4">
-                  <div className="text-xs text-slate-500 font-bold">
-                    Insumos contados: {conteoLineas.filter(l => l.cantidadFisica !== '').length} de {conteoLineas.length}
-                  </div>
-                  <div className="flex gap-3 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={() => { setShowConteoForm(false); setEditingConteoId(null) }}
-                      className="flex-1 sm:flex-initial bg-white border border-slate-200 text-slate-600 font-bold px-6 py-3 rounded-xl hover:bg-slate-50 transition-all cursor-pointer text-sm"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      className="flex-1 sm:flex-initial bg-indigo-600 text-white font-bold px-8 py-3 rounded-xl hover:bg-indigo-700 shadow-lg shadow-indigo-200 transition-all cursor-pointer text-sm"
-                    >
-                      Guardar Auditoría
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* Plantilla Editor Form (Inline modal-style panel) */}
-              {showFmtForm && (
-                <div className="glass-card p-6 rounded-3xl border-t-4 border-indigo-600 shadow-xl bg-white animate-in max-w-xl mx-auto">
-                  <h4 className="font-black text-slate-800 text-lg mb-4">
-                    {editingFmtId ? 'Editar Plantilla de Conteo' : 'Nueva Plantilla de Conteo'}
-                  </h4>
-                  <form onSubmit={handleSubmitFormat} className="space-y-4">
-                    <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Nombre de la Plantilla</label>
-                      <input
-                        type="text"
-                        value={fmtNombre}
-                        onChange={e => setFmtNombre(e.target.value)}
-                        placeholder="Ej. Insumos Fríos / Bitácora"
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm"
-                        required
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Filtrar por Categoría</label>
-                        <select
-                          value={fmtFiltroGrupo}
-                          onChange={e => setFmtFiltroGrupo(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm text-slate-600 font-semibold"
-                        >
-                          <option value="">Todas las categorías</option>
-                          {GRUPOS.map(g => <option key={g} value={g}>{g}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Filtrar por Proveedor</label>
-                        <input
-                          type="text"
-                          value={fmtFiltroProveedor}
-                          onChange={e => setFmtFiltroProveedor(e.target.value)}
-                          placeholder="Nombre proveedor..."
-                          className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Ubicaciones del Formato</label>
-                      <div className="flex flex-wrap gap-1.5 mb-2">
-                        {fmtUbicaciones.length === 0 ? (
-                          <span className="text-xs text-slate-400 italic">Ninguna seleccionada</span>
-                        ) : fmtUbicaciones.map(ub => (
-                          <span key={ub} className="bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border border-indigo-100">
-                            {ub}
-                            <button
-                              type="button"
-                              onClick={() => setFmtUbicaciones(prev => prev.filter(u => u !== ub))}
-                              className="text-red-500 hover:text-red-700 font-bold cursor-pointer"
-                            >
-                              &times;
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                      <select
-                        onChange={e => {
-                          const val = e.target.value
-                          if (val && !fmtUbicaciones.includes(val)) {
-                            setFmtUbicaciones(prev => [...prev, val])
-                          }
-                          e.target.value = ''
-                        }}
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm text-slate-600"
-                        defaultValue=""
-                      >
-                        <option value="" disabled>Agregar ubicación...</option>
-                        {UBICACIONES_DEFAULT.filter(u => !fmtUbicaciones.includes(u)).map(u => (
-                          <option key={u} value={u}>{u}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => { setShowFmtForm(false); setEditingFmtId(null) }}
-                        className="w-1/2 bg-slate-100 text-slate-600 font-bold py-3 rounded-xl hover:bg-slate-200 transition-all cursor-pointer text-xs"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="submit"
-                        className="w-1/2 bg-indigo-600 text-white font-bold py-3 rounded-xl hover:bg-indigo-700 transition-all shadow-lg cursor-pointer text-xs"
-                      >
-                        Guardar Plantilla
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              )}
+                          <td className="px-6 py-4 text-right font-semibold text-slate-500 align-top">
+                            {cantTeorica.toFixed(2)} <span className="text-[9px] uppercase">{item.unidad}</span>
+                          </td>
 
-              {/* Physical Audit Main Panel */}
-              <div className="flex justify-between items-center">
-                <h3 className="font-bold text-lg text-slate-800">Historial de Auditorías Físicas</h3>
-                <button
-                  onClick={handleNewConteo}
-                  className="bg-indigo-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-200 flex items-center gap-2 cursor-pointer text-sm"
-                >
-                  <Plus className="w-5 h-5" /> Nueva Auditoría Física
-                </button>
-              </div>
+                          <td className="px-6 py-4 text-right align-top">
+                            {presList.length > 0 ? (
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <span className="text-[10px] text-slate-400 font-bold">Suelto ({item.unidad}):</span>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    placeholder="0.00"
+                                    value={fisicoBaseCounts[item.insumoId] ?? ''}
+                                    onChange={e => {
+                                      const val = e.target.value
+                                      setFisicoBaseCounts(prev => ({ ...prev, [item.insumoId]: val }))
+                                    }}
+                                    className="w-20 text-right bg-white border border-slate-300 px-2.5 py-1 rounded-lg outline-none focus:ring-2 focus:ring-indigo-300 font-bold text-slate-800 text-xs shadow-sm"
+                                  />
+                                </div>
+                                <div className="text-[11px] font-black text-indigo-700 bg-indigo-50 px-2 py-1 rounded-md text-right">
+                                  Total: {cantFisica.toFixed(2)} <span className="text-[9px] uppercase">{item.unidad}</span>
+                                </div>
+                              </div>
+                            ) : (
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={fisicoCounts[item.insumoId] ?? cantTeorica}
+                                onChange={e => {
+                                  const val = e.target.value
+                                  setFisicoCounts(prev => ({ ...prev, [item.insumoId]: val }))
+                                }}
+                                className="w-28 text-right bg-slate-50 border border-slate-300 px-3 py-1.5 rounded-lg outline-none focus:ring-2 focus:ring-indigo-300 font-bold text-slate-800 text-xs"
+                              />
+                            )}
+                          </td>
 
-              {/* Search in Historial */}
-              <div className="glass-card p-4 rounded-2xl bg-white shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
-                <div className="relative w-full md:w-80">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
-                  <input
-                    type="text"
-                    placeholder="Buscar auditorías..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-sm"
-                  />
-                </div>
-                <div className="text-xs text-slate-400 font-bold">
-                  Mostrando {filteredAudits.length} conteos de auditoría
-                </div>
-              </div>
-
-              {/* Audits Table */}
-              <div className="glass-card rounded-3xl overflow-hidden shadow-md">
-                <div className="overflow-x-auto db-scroll">
-                  <table className="w-full text-left text-sm border-collapse">
-                    <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
-                      <tr>
-                        <th className="px-6 py-4">Fecha</th>
-                        <th className="px-6 py-4">Nombre / Auditoría</th>
-                        <th className="px-6 py-4 text-center">Items Auditados</th>
-                        <th className="px-6 py-4 text-center">Alertas Descuadre</th>
-                        <th className="px-6 py-4 text-right">Diferencia Costo</th>
-                        <th className="px-6 py-4 text-center">Estado</th>
-                        <th className="px-6 py-4 text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {filteredAudits.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="px-6 py-12 text-center text-slate-400 italic">
-                            No se han registrado auditorías físicas en este periodo.
+                          <td className={`px-6 py-4 text-right font-extrabold align-top ${diff < 0 ? 'text-rose-600' : diff > 0 ? 'text-emerald-600' : 'text-slate-400'}`}>
+                            {diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)} <span className="text-[9px] uppercase">{item.unidad}</span>
+                          </td>
+                          <td className="px-6 py-4 text-right font-medium text-slate-600 align-top">
+                            ${formatCurrency(costoUnit)}
+                          </td>
+                          <td className="px-6 py-4 text-right font-black text-indigo-700 bg-indigo-50/20 align-top">
+                            ${formatCurrency(valFisico)}
                           </td>
                         </tr>
-                      ) : (
-                        filteredAudits.map(inv => (
-                          <tr key={inv.id} className="hover:bg-slate-50 transition-colors">
-                            <td className="px-6 py-4 font-bold text-slate-500">{formatDateES(inv.fecha)}</td>
-                            <td className="px-6 py-4">
-                              <span className="font-bold text-slate-800 block">{inv.nombre}</span>
-                              {inv.notas && <span className="text-xs text-slate-400 mt-1 block italic">{inv.notas}</span>}
-                            </td>
-                            <td className="px-6 py-4 text-center font-bold text-slate-600">{inv.totalItems || (inv.lineas || []).length}</td>
-                            <td className={`px-6 py-4 text-center font-black ${inv.alertas > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
-                              {inv.alertas || 0}
-                            </td>
-                            <td className={`px-6 py-4 text-right font-black ${
-                              inv.diferenciaCostoTotal < 0 ? 'text-red-600 bg-red-50/30' :
-                              inv.diferenciaCostoTotal > 0 ? 'text-emerald-600 bg-emerald-50/30' : 'text-slate-500'
-                            }`}>
-                              ${formatCurrency(inv.diferenciaCostoTotal || 0)}
-                            </td>
-                            <td className="px-6 py-4 text-center">
-                              {inv.estado === 'OK' ? (
-                                <span className="inline-flex items-center gap-1 text-emerald-600 text-[10px] font-black bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200 uppercase">
-                                  Completo OK
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-amber-600 text-[10px] font-black bg-amber-100 px-2 py-0.5 rounded-full border border-amber-200 uppercase">
-                                  Con Descuadre
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-6 py-4 text-right">
-                              <div className="flex items-center justify-end gap-2.5">
-                                <button
-                                  onClick={() => setViewingAuditId(viewingAuditId === inv.id ? null : inv.id)}
-                                  className="text-indigo-600 hover:text-indigo-800 transition-colors p-1.5 hover:bg-indigo-50 rounded-lg cursor-pointer"
-                                  title="Ver detalle"
-                                >
-                                  <Eye className="w-4 h-4" />
-                                </button>
-                                <button
-                                  onClick={() => handleEditConteo(inv)}
-                                  className="text-slate-500 hover:text-slate-700 transition-colors p-1.5 hover:bg-slate-100 rounded-lg cursor-pointer"
-                                  title="Editar"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                                <button
-                                  onClick={() => triggerDelete('inventario', inv.id)}
-                                  className="text-slate-400 hover:text-red-500 transition-colors p-1.5 hover:bg-red-50 rounded-lg cursor-pointer"
-                                  title="Eliminar"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
-
-              {/* Sub-view: Audit Details Drawer */}
-              {viewingAuditId && (
-                <div className="glass-card p-6 bg-slate-900 text-white rounded-3xl animate-in shadow-xl relative border border-slate-800">
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <h4 className="font-black text-lg text-amber-400">Detalles de Auditoría</h4>
-                      <p className="text-xs text-slate-400">Items y diferencias valoradas en esa fecha.</p>
-                    </div>
-                    <button
-                      onClick={() => setViewingAuditId(null)}
-                      className="text-slate-400 hover:text-white font-bold p-1 hover:bg-slate-800 rounded-lg cursor-pointer"
-                    >
-                      Cerrar Vista
-                    </button>
-                  </div>
-                  <div className="max-h-60 overflow-y-auto db-scroll pr-1.5">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                          <th className="py-2">Insumo</th>
-                          <th className="py-2 text-right">Teórico</th>
-                          <th className="py-2 text-right">Físico</th>
-                          <th className="py-2 text-right">Diferencia</th>
-                          <th className="py-2 text-center">Estado</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {(inventarios.find(i => i.id === viewingAuditId)?.lineas || []).map(linea => {
-                          const diff = (linea.cantidadFisica || 0) - (linea.cantidadTeorica || 0)
-                          const insPres = presentaciones.filter(p => p.insumoId === linea.insumoId)
-                          const breakdownParts = []
-                          const suelaValue = parseFloat(linea.cantidadFisicaSuela)
-                          if (!isNaN(suelaValue) && suelaValue > 0) {
-                            breakdownParts.push(`${suelaValue} ${linea.unidad}`)
-                          }
-                          Object.entries(linea.conteoPresentaciones || {}).forEach(([presId, count]) => {
-                            const countNum = parseFloat(count)
-                            if (!isNaN(countNum) && countNum > 0) {
-                              const p = insPres.find(x => x.id === presId) || presentaciones.find(x => x.id === presId)
-                              if (p) {
-                                breakdownParts.push(`${countNum} × ${p.nombre || p.nombrePresentacion || 'Pres.'}`)
-                              }
-                            }
-                          })
-                          const breakdownStr = breakdownParts.join(' + ')
-
-                          return (
-                            <tr key={linea.insumoId} className="hover:bg-slate-800/40">
-                              <td className="py-2.5 font-bold">{linea.nombre}</td>
-                              <td className="py-2.5 text-right text-slate-400">{(linea.cantidadTeorica || 0).toFixed(2)}</td>
-                              <td className="py-2.5 text-right font-bold">
-                                {(linea.cantidadFisica || 0).toFixed(2)}
-                                {breakdownStr && (
-                                  <span className="text-[10px] text-slate-400 font-normal block">({breakdownStr})</span>
-                                )}
-                              </td>
-                              <td className={`py-2.5 text-right font-black ${
-                                diff > 0 ? 'text-emerald-400' : diff < 0 ? 'text-red-400' : 'text-slate-500'
-                              }`}>
-                                {diff > 0 ? '+' : ''}{diff.toFixed(2)}
-                              </td>
-                              <td className="py-2.5 text-center">
-                                {linea.alerta ? (
-                                  <span className="text-[9px] font-bold text-red-400 bg-red-950/40 px-2 py-0.5 rounded border border-red-900/60 uppercase">DIF</span>
-                                ) : (
-                                  <span className="text-[9px] font-bold text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-900/60 uppercase">OK</span>
-                                )}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
+            </form>
           )}
+
+          {/* Registered Audits Table */}
+          <div className="glass-card rounded-3xl overflow-hidden shadow-md bg-white border border-slate-100">
+            <div className="overflow-x-auto db-scroll">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
+                  <tr>
+                    <th className="px-6 py-4">Fecha / Auditor</th>
+                    <th className="px-6 py-4">Notas / Observaciones</th>
+                    <th className="px-6 py-4 text-right">Artículos Auditados</th>
+                    <th className="px-6 py-4 text-right">Valor Total Físico</th>
+                    <th className="px-6 py-4 text-right">Variación Total</th>
+                    <th className="px-6 py-4 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {inventarios.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="px-6 py-12 text-center text-slate-400 italic">
+                        No hay auditorías físicas registradas. Haz clic en "Nueva Auditoría Físico" para comenzar.
+                      </td>
+                    </tr>
+                  ) : (
+                    inventarios.map(inv => (
+                      <tr key={inv.id} className="hover:bg-slate-50 transition-colors">
+                        <td className="px-6 py-4">
+                          <p className="font-extrabold text-slate-800">{formatDateES(inv.fecha)}</p>
+                          <span className="text-[10px] text-indigo-600 font-bold">👤 {inv.auditor || 'Auditor'}</span>
+                        </td>
+                        <td className="px-6 py-4 text-slate-500 font-medium italic">
+                          {inv.notas || 'Sin notas'}
+                        </td>
+                        <td className="px-6 py-4 text-right font-bold text-slate-700">
+                          {inv.totalArticulos || (inv.items ? inv.items.length : 0)} ítems
+                        </td>
+                        <td className="px-6 py-4 text-right font-black text-indigo-700 bg-indigo-50/20">
+                          ${formatCurrency(inv.valorTotal || 0)}
+                        </td>
+                        <td className={`px-6 py-4 text-right font-black ${(inv.variacionTotal || 0) < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                          ${formatCurrency(inv.variacionTotal || 0)}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={() => {
+                                setViewingFisico(inv)
+                                setShowViewingFisicoModal(true)
+                              }}
+                              className="text-slate-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer"
+                              title="Visualizar e Imprimir Auditoría"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => triggerDelete('inventario', inv.id)}
+                              className="text-slate-300 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                              title="Eliminar Auditoría"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* ════════════════════════════════════════════════════════ */}
-      {/*  TAB 3: MERMAS (WASTE)                                   */}
-      {/* ════════════════════════════════════════════════════════ */}
+      {/* ── TAB 3: MERMAS (WASTE SHEET BATCH REGISTRATION) ── */}
       {mainTab === 'mermas' && (
         <div className="space-y-6 animate-in">
           {/* Critical limit banner */}
@@ -1666,7 +1312,7 @@ export default function InventariosSection() {
             </div>
           )}
 
-          {/* waste dashboard cards */}
+          {/* Waste dashboard cards */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div className="glass-card rounded-2xl p-5 border-l-4 border-rose-500 shadow-sm flex items-center gap-4">
               <div className="p-3 bg-rose-50 rounded-xl text-rose-600">
@@ -1694,7 +1340,7 @@ export default function InventariosSection() {
                 <TrendingDown className="w-8 h-8" />
               </div>
               <div>
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Registros de Merma</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Hojas de Merma</p>
                 <p className="font-black text-slate-800 text-2xl">{filteredMermas.length}</p>
               </div>
             </div>
@@ -1711,65 +1357,301 @@ export default function InventariosSection() {
             </div>
           </div>
 
-          {/* Action Row */}
-          <div className="flex justify-between items-center gap-4">
-            <h3 className="font-bold text-lg text-slate-800">Bitácora de Mermas</h3>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setShowConfigMermas(!showConfigMermas)}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 cursor-pointer transition-all"
-              >
-                <Settings2 className="w-4 h-4" /> Configuración Límite
-              </button>
-              <button
-                onClick={handleNewMerma}
-                className="bg-rose-600 text-white font-bold px-6 py-2.5 rounded-xl hover:bg-rose-700 transition-all shadow-lg shadow-rose-200 flex items-center gap-2 cursor-pointer text-sm"
-              >
-                <Plus className="w-5 h-5" /> Registrar Merma
-              </button>
+          {/* ── HOJA DE MERMAS REGISTRATION FORM & QUEUE ── */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left Form: Sheet Header & Add Items */}
+            <div className="lg:col-span-6">
+              <div className="glass-card p-6 rounded-3xl border-t-4 border-rose-600 bg-white shadow-lg space-y-5">
+                <h3 className="font-black text-slate-800 text-base">Registrar Hoja de Mermas (Entrega de Empleado)</h3>
+
+                <form onSubmit={handleAddTempMermaItem} className="space-y-4">
+                  {/* Sheet Date & Responsable */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Fecha de Merma *</label>
+                      <input
+                        type="date"
+                        value={mermaFecha}
+                        onChange={e => setMermaFecha(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-semibold text-slate-700"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Responsable (Empleado) *</label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <select
+                          value={mermaResponsable}
+                          onChange={e => setMermaResponsable(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-semibold text-slate-700"
+                          required
+                        >
+                          <option value="">-- Seleccionar Empleado --</option>
+                          {usuarioLogueado && (
+                            <option value={usuarioLogueado.nombre || usuarioLogueado.name}>
+                              {usuarioLogueado.nombre || usuarioLogueado.name} (Usuario Activo)
+                            </option>
+                          )}
+                          {empleados.map(emp => {
+                            const empName = emp.nombre || emp.name
+                            if (usuarioLogueado && empName === (usuarioLogueado.nombre || usuarioLogueado.name)) return null
+                            return (
+                              <option key={emp.id || empName} value={empName}>
+                                {empName} {emp.rol ? `(${emp.rol})` : ''}
+                              </option>
+                            )
+                          })}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Autocomplete Search Item (Unified across Presentaciones, Insumos, Sub-recetas, and Platillos) */}
+                  <div className="relative">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">
+                      Buscar Insumo, Sub-Receta, Platillo o Presentación *
+                    </label>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Escribe el nombre del artículo a mermar..."
+                        value={mermaInsumoSearch}
+                        onChange={e => {
+                          setMermaInsumoSearch(e.target.value)
+                          setMermaInsumoId('')
+                          setShowMermaInsumoDropdown(true)
+                        }}
+                        onFocus={() => setShowMermaInsumoDropdown(true)}
+                        onBlur={() => setTimeout(() => setShowMermaInsumoDropdown(false), 200)}
+                        className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-semibold text-slate-800"
+                        required
+                      />
+                    </div>
+
+                    {showMermaInsumoDropdown && (
+                      <div className="absolute z-30 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
+                        {dropdownMermasFiltrados.length === 0 ? (
+                          <div className="px-4 py-3 text-xs text-slate-500 italic">
+                            {mermaInsumoSearch.trim() ? 'No se encontraron resultados' : 'Escribe para buscar cualquier insumo, sub-receta o platillo...'}
+                          </div>
+                        ) : (
+                          dropdownMermasFiltrados.map(item => (
+                            <div
+                              key={`${item.tipoItem}-${item.id}`}
+                              onMouseDown={() => handleSelectMermaInsumo(item)}
+                              className="px-4 py-2.5 hover:bg-rose-50 cursor-pointer text-slate-700 border-b border-slate-100 font-semibold flex justify-between items-center text-xs transition-colors"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-slate-800">{item.nombre}</span>
+                                <span className="bg-rose-100 text-rose-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded border border-rose-200">
+                                  {item.tipoLabel}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-black text-rose-600">
+                                ${formatCurrency(item.costo)} <span className="text-[9px] text-slate-400 font-bold uppercase">/ {item.unidad}</span>
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quantity, Unit & Motive */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Cantidad Mermada *</label>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          placeholder="0.00"
+                          value={mermaCantidad}
+                          onChange={e => setMermaCantidad(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-bold text-slate-800"
+                          required
+                        />
+                        <div className="bg-slate-100 border border-slate-200 px-3.5 py-3 rounded-xl font-extrabold text-xs uppercase text-slate-600 flex items-center justify-center whitespace-nowrap min-w-[70px] shadow-sm">
+                          {mermaUnidad || 'u'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Causa de Merma *</label>
+                      <select
+                        value={mermaTipo}
+                        onChange={e => setMermaTipo(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-xs font-semibold text-slate-700"
+                      >
+                        {TIPOS_MERMA.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Cost preview badge (OUR COST) */}
+                  {mermaInsumoId && (
+                    <div className="bg-rose-50 border border-rose-100 rounded-xl p-3 flex justify-between items-center text-xs">
+                      <span className="font-bold text-rose-900">Costo Unitario de Producción/Insumo (NUESTRO COSTO):</span>
+                      <span className="font-black text-rose-700 text-sm">${formatCurrency(mermaCostoUnit)}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Notas / Motivo del Ítem</label>
+                    <input
+                      type="text"
+                      placeholder="Ej. Se derramó al preparar el lote..."
+                      value={mermaMotivoItem}
+                      onChange={e => setMermaMotivoItem(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-xs font-medium"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-3.5 rounded-xl shadow-md shadow-rose-100 flex items-center justify-center gap-2 cursor-pointer text-sm uppercase tracking-wide"
+                  >
+                    <Plus className="w-5 h-5" /> Agregar a la Hoja de Merma
+                  </button>
+                </form>
+              </div>
+            </div>
+
+            {/* Right Panel: Waste Sheet Queue (Cola de Mermas) */}
+            <div className="lg:col-span-6">
+              <div className="glass-card p-6 rounded-3xl shadow-sm border border-slate-100 bg-white space-y-4 min-h-[460px] flex flex-col justify-between">
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <h4 className="font-bold text-xs text-slate-400 uppercase tracking-widest">Cola de Merma (Ítems en esta Hoja)</h4>
+                    {tempMermaList.length > 0 && (
+                      <button
+                        onClick={handleRegisterAllMerma}
+                        className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] px-3.5 py-2 rounded-lg shadow-sm transition-all cursor-pointer uppercase tracking-wider flex items-center gap-1 animate-in fade-in"
+                      >
+                        Registrar Hoja ({tempMermaList.length} Ítems)
+                      </button>
+                    )}
+                  </div>
+                  
+                  {tempMermaList.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic py-20 text-center">No hay ítems agregados a la hoja de merma.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto pr-1">
+                      {tempMermaList.map((item, idx) => (
+                        <div key={item.idTemp || idx} className="flex justify-between items-center py-3">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-800 text-sm">{item.insumoNombre}</span>
+                              <span className="bg-rose-100 text-rose-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded border border-rose-200">
+                                {item.tipoItem === 'pres' ? 'Presentación' : item.tipoItem === 'sub' ? 'Sub-Receta' : item.tipoItem === 'prod' ? 'Platillo' : 'Insumo'}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2 text-[9px] font-extrabold uppercase items-center">
+                              <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                {item.cantidad} {item.unidad}
+                              </span>
+                              <span className={`px-1.5 py-0.5 rounded ${getTipoBadgeClass(item.tipo)}`}>
+                                {getTipoLabel(item.tipo)}
+                              </span>
+                              {item.motivo && (
+                                <span className="bg-slate-50 text-slate-500 px-1.5 py-0.5 rounded normal-case font-semibold italic text-[10px]">
+                                  {item.motivo}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <div className="text-right">
+                              <p className="font-black text-rose-600 text-xs">${formatCurrency(item.costoTotal)}</p>
+                              <p className="text-[9px] text-slate-400 font-bold">${formatCurrency(item.costoUnitario)} / {item.unidad}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveTempMermaItem(item.idTemp)}
+                              className="text-slate-300 hover:text-red-500 p-1 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4.5 h-4.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {tempMermaList.length > 0 && (
+                  <div className="bg-rose-50 border border-rose-100 p-4 rounded-2xl flex justify-between items-center">
+                    <span className="font-extrabold text-xs text-rose-900 uppercase tracking-widest">Costo Total de Pérdida en Hoja:</span>
+                    <span className="font-black text-rose-700 text-lg">
+                      ${formatCurrency(tempMermaList.reduce((sum, i) => sum + (i.costoTotal || 0), 0))}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Config Mermas Drawer */}
+          {/* Search & Header for Registered Waste Sheets */}
+          <div className="glass-card p-4 rounded-2xl bg-white shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
+            <div className="relative w-full md:w-80">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
+              <input
+                type="text"
+                placeholder="Buscar por insumo, responsable, causa..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowConfigMermas(!showConfigMermas)}
+                className="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+              >
+                <Settings2 className="w-4 h-4" /> Límites & Alertas
+              </button>
+              <div className="text-xs text-slate-400 font-bold ml-2">
+                Mostrando {filteredMermas.length} hojas de pérdida
+              </div>
+            </div>
+          </div>
+
+          {/* Config Mermas Inline Panel */}
           {showConfigMermas && (
-            <div className="glass-card p-6 bg-slate-50 rounded-3xl border border-slate-200 animate-in max-w-xl mx-auto">
-              <h4 className="font-black text-slate-800 text-sm uppercase tracking-wider mb-4">Configurar Umbrales de Mermas</h4>
+            <div className="glass-card p-6 rounded-3xl border-t-4 border-slate-800 shadow-xl bg-white animate-in max-w-xl mx-auto">
+              <h4 className="font-black text-slate-800 text-lg mb-4">Configurar Límite Operativo de Mermas</h4>
               <form onSubmit={handleSaveConfigMermas} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Límite Permitido (%)</label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={cfgLimitePct}
-                      onChange={e => setCfgLimitePct(e.target.value)}
-                      className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-bold text-slate-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Base de Cálculo</label>
-                    <select
-                      value={cfgBaseCalculo}
-                      onChange={e => setCfgBaseCalculo(e.target.value)}
-                      className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm text-slate-600 font-semibold"
-                    >
-                      <option value="ventas">Ventas del Período</option>
-                      <option value="compras">Compras del Período</option>
-                    </select>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 pt-2">
+                <div>
+                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Límite Máximo Permitido (%)</label>
                   <input
-                    type="checkbox"
-                    id="cfgAlertaEmail"
-                    checked={cfgAlertaEmail}
-                    onChange={e => setCfgAlertaEmail(e.target.checked)}
-                    className="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 border-slate-300"
+                    type="number"
+                    step="0.1"
+                    value={cfgLimitePct}
+                    onChange={e => setCfgLimitePct(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-bold"
+                    required
                   />
-                  <label htmlFor="cfgAlertaEmail" className="text-xs text-slate-600 font-bold uppercase cursor-pointer">
-                    Enviar alertas automáticas por correo
-                  </label>
                 </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Base de Cálculo</label>
+                  <select
+                    value={cfgBaseCalculo}
+                    onChange={e => setCfgBaseCalculo(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm text-slate-600 font-semibold"
+                  >
+                    <option value="ventas">Ventas Totales ($)</option>
+                    <option value="compras">Compras Totales ($)</option>
+                  </select>
+                </div>
+
                 <div className="flex gap-2 pt-2">
                   <button
                     type="button"
@@ -1789,270 +1671,106 @@ export default function InventariosSection() {
             </div>
           )}
 
-          {/* New Merma Registration form */}
-          {showMermaForm && (
-            <div className="glass-card p-6 sm:p-8 rounded-3xl border-t-4 border-rose-600 shadow-xl bg-white animate-in max-w-2xl mx-auto">
-              <h4 className="font-black text-slate-800 text-lg mb-6">
-                {editingMermaId ? 'Editar Registro de Merma' : 'Registrar Nueva Merma / Desperdicio'}
-              </h4>
-              <form onSubmit={handleSubmitMerma} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Fecha</label>
-                    <input
-                      type="date"
-                      value={mermaFecha}
-                      onChange={e => setMermaFecha(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-semibold"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Causa / Tipo de Merma</label>
-                    <select
-                      value={mermaTipo}
-                      onChange={e => setMermaTipo(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm text-slate-600 font-semibold"
-                    >
-                      {TIPOS_MERMA.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Tipo de Artículo */}
-                <div>
-                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1 font-semibold">Tipo de Artículo</label>
-                  <div className="flex p-1 bg-slate-100 rounded-xl max-w-md">
-                    {[
-                      { value: 'ins', label: 'Insumo Base' },
-                      { value: 'sub', label: 'Sub-Receta' },
-                      { value: 'prod', label: 'Platillo / Menú' }
-                    ].map(t => (
-                      <button
-                        key={t.value}
-                        type="button"
-                        onClick={() => {
-                          setMermaItemType(t.value)
-                          setMermaInsumoSearch('')
-                          setMermaInsumoId('')
-                          setMermaUnidad('')
-                          setMermaCostoUnit(0)
-                        }}
-                        className={`flex-1 text-center py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                          mermaItemType === t.value ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Search Article Selector */}
-                <div className="relative">
-                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">
-                    {mermaItemType === 'ins' && 'Seleccionar Insumo del Catálogo'}
-                    {mermaItemType === 'sub' && 'Seleccionar Sub-receta'}
-                    {mermaItemType === 'prod' && 'Seleccionar Platillo / Menú'}
-                  </label>
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
-                    <input
-                      type="text"
-                      placeholder={`Escriba para buscar un ${
-                        mermaItemType === 'ins' ? 'insumo' :
-                        mermaItemType === 'sub' ? 'sub-receta' : 'platillo'
-                      }...`}
-                      value={mermaInsumoSearch}
-                      onChange={e => {
-                        setMermaInsumoSearch(e.target.value)
-                        setMermaInsumoId('')
-                        setShowMermaInsumoDropdown(true)
-                      }}
-                      onFocus={() => setShowMermaInsumoDropdown(true)}
-                      onBlur={() => setTimeout(() => setShowMermaInsumoDropdown(false), 200)}
-                      className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-semibold"
-                      required
-                    />
-                  </div>
-
-                  {/* Dropdown search results */}
-                  {showMermaInsumoDropdown && dropdownMermasFiltrados.length > 0 && (
-                    <div className="absolute left-0 right-0 top-16 bg-white border border-slate-200 rounded-xl shadow-xl z-30 max-h-48 overflow-y-auto db-scroll">
-                      {dropdownMermasFiltrados.map(item => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onMouseDown={() => handleSelectMermaInsumo(item)}
-                          className="w-full text-left px-4 py-2.5 text-sm hover:bg-slate-50 transition-colors font-bold text-slate-700 block border-b border-slate-50"
-                        >
-                          {item.nombre} <span className="text-[10px] text-slate-400 font-semibold uppercase ml-2">({item.unidad})</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Cantidad Desperdiciada</label>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="number"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={mermaCantidad}
-                        onChange={e => setMermaCantidad(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm font-bold text-center"
-                        required
-                      />
-                      <span className="bg-slate-100 px-3.5 py-3 rounded-xl text-xs font-black uppercase text-slate-500 border border-slate-200 flex items-center justify-center">
-                        {mermaUnidad || '—'}
-                      </span>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Costo Unitario Ref.</label>
-                    <div className="bg-slate-100 border border-slate-200 px-4 py-3 rounded-xl text-sm font-bold text-slate-500">
-                      ${formatCurrency(mermaCostoUnit)}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Costo de Pérdida Estimado</label>
-                    <div className="bg-rose-50 border border-rose-100 px-4 py-3 rounded-xl text-sm font-black text-rose-600">
-                      ${formatCurrency((parseFloat(mermaCantidad) || 0) * mermaCostoUnit)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Responsable / Reportado Por</label>
-                    <input
-                      type="text"
-                      value={mermaResponsable}
-                      onChange={e => setMermaResponsable(e.target.value)}
-                      placeholder="Nombre del cocinero/empleado..."
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Notas / Detalles adicionales</label>
-                    <input
-                      type="text"
-                      value={mermaNotas}
-                      onChange={e => setMermaNotas(e.target.value)}
-                      placeholder="Ej. Se quemó la salsa en estufa 2"
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-3 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => { setShowMermaForm(false); setEditingMermaId(null) }}
-                    className="w-1/3 bg-slate-100 text-slate-600 font-bold py-3.5 rounded-xl hover:bg-slate-200 transition-colors text-sm cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="w-2/3 bg-rose-600 text-white font-bold py-3.5 rounded-xl hover:bg-rose-700 transition-colors text-sm cursor-pointer shadow-lg shadow-rose-100"
-                  >
-                    {editingMermaId ? 'Actualizar Registro' : 'Registrar Merma'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* Filter / Search for Mermas */}
-          <div className="glass-card p-4 rounded-2xl bg-white shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
-              <input
-                type="text"
-                placeholder="Buscar mermas por insumo/responsable..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-rose-200 text-sm"
-              />
-            </div>
-            <div className="text-xs text-slate-400 font-bold">
-              Mostrando {filteredMermas.length} registros de pérdidas
-            </div>
-          </div>
-
-          {/* Mermas log list */}
-          <div className="glass-card rounded-3xl overflow-hidden shadow-md">
+          {/* Mermas History Table */}
+          <div className="glass-card rounded-3xl overflow-hidden shadow-md bg-white border border-slate-100">
             <div className="overflow-x-auto db-scroll">
-              <table className="w-full text-left text-sm border-collapse">
+              <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
                   <tr>
-                    <th className="px-6 py-4">Fecha</th>
-                    <th className="px-6 py-4">Insumo</th>
-                    <th className="px-6 py-4">Tipo</th>
-                    <th className="px-6 py-4 text-right">Cantidad</th>
-                    <th className="px-6 py-4 text-right">Costo Unitario</th>
-                    <th className="px-6 py-4 text-right">Costo Total</th>
-                    <th className="px-6 py-4">Responsable</th>
+                    <th className="px-6 py-4">Fecha / Responsable</th>
+                    <th className="px-6 py-4">Detalle de Ítems Mermados</th>
+                    <th className="px-6 py-4 text-right">Costo Total Pérdida</th>
                     <th className="px-6 py-4 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {filteredMermas.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-6 py-12 text-center text-slate-400 italic">
+                      <td colSpan="4" className="px-6 py-12 text-center text-slate-400 italic">
                         No hay mermas registradas en este periodo.
                       </td>
                     </tr>
                   ) : (
-                    filteredMermas.map(m => (
-                      <tr key={m.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-6 py-4 font-bold text-slate-500">{formatDateES(m.fecha)}</td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-800">{m.insumoNombre}</span>
-                            {m.tipoItem && m.tipoItem !== 'ins' && (
-                              <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase ${
-                                m.tipoItem === 'sub' ? 'bg-blue-100 text-blue-700 border border-blue-200' : 'bg-amber-100 text-amber-700 border border-amber-200'
-                              }`}>
-                                {m.tipoItem === 'sub' ? 'Sub-Receta' : 'Platillo'}
-                              </span>
-                            )}
-                          </div>
-                          {m.notas && <span className="text-xs text-slate-400 block italic">{m.notas}</span>}
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2 py-1 rounded text-[9px] font-bold uppercase ${getTipoBadgeClass(m.tipo)}`}>
-                            {getTipoLabel(m.tipo)}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-right font-bold text-slate-700">
-                          {m.cantidad} <span className="text-[10px] text-slate-400 font-bold uppercase">{m.unidad}</span>
-                        </td>
-                        <td className="px-6 py-4 text-right font-medium text-slate-500">${formatCurrency(m.costoUnitario || 0)}</td>
-                        <td className="px-6 py-4 text-right font-black text-rose-600 bg-rose-50/20">${formatCurrency(m.costoTotal || 0)}</td>
-                        <td className="px-6 py-4 font-medium text-slate-700">👤 {m.responsable || '—'}</td>
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => handleEditMerma(m)}
-                              className="text-slate-500 hover:text-slate-700 transition-colors p-1.5 hover:bg-slate-100 rounded-lg cursor-pointer"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              onClick={() => triggerDelete('merma', m.id)}
-                              className="text-slate-400 hover:text-red-500 transition-colors p-1.5 hover:bg-red-50 rounded-lg cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                    filteredMermas.map(m => {
+                      const itemList = m.items || [{
+                        insumoNombre: m.insumoNombre,
+                        cantidad: m.cantidad,
+                        unidad: m.unidad,
+                        costoUnitario: m.costoUnitario,
+                        costoTotal: m.costoTotal,
+                        tipo: m.tipo,
+                        tipoItem: m.tipoItem
+                      }]
+
+                      return (
+                        <tr key={m.id} className="hover:bg-slate-50 transition-colors">
+                          {/* Fecha / Responsable */}
+                          <td className="px-6 py-4 align-middle whitespace-nowrap">
+                            <div className="space-y-1">
+                              <p className="font-extrabold text-slate-700 text-xs">{formatDateES(m.fecha)}</p>
+                              <div className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
+                                <User className="w-3 h-3 text-emerald-600 shrink-0" /> {m.responsable || 'Empleado'}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Detalle de ítems */}
+                          <td className="px-6 py-4 align-middle">
+                            <div className="space-y-1.5 divide-y divide-slate-100">
+                              {itemList.map((item, idx) => (
+                                <div key={idx} className={`${idx > 0 ? 'pt-1.5' : ''} flex flex-wrap items-center gap-x-3 gap-y-1`}>
+                                  <span className="font-extrabold text-slate-800 text-xs">{item.insumoNombre}</span>
+                                  
+                                  <span className="bg-rose-100 text-rose-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded border border-rose-200">
+                                    {item.tipoItem === 'pres' ? 'Presentación' : item.tipoItem === 'sub' ? 'Sub-Receta' : item.tipoItem === 'prod' ? 'Platillo' : 'Insumo'}
+                                  </span>
+
+                                  <span className="bg-slate-100 text-slate-700 font-bold text-[10px] px-2 py-0.5 rounded">
+                                    {item.cantidad} {item.unidad}
+                                  </span>
+
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${getTipoBadgeClass(item.tipo)}`}>
+                                    {getTipoLabel(item.tipo)}
+                                  </span>
+
+                                  <span className="font-extrabold text-slate-700 text-[11px]">
+                                    ${formatCurrency(item.costoTotal || 0)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+
+                          {/* Costo Total Pérdida */}
+                          <td className="px-6 py-4 text-right font-black text-rose-600 bg-rose-50/20 align-middle text-sm">
+                            ${formatCurrency(m.costoTotal || 0)}
+                          </td>
+
+                          {/* Acciones */}
+                          <td className="px-6 py-4 text-right align-middle">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                onClick={() => {
+                                  setViewingMerma(m)
+                                  setShowViewingMermaModal(true)
+                                }}
+                                className="text-slate-400 hover:text-blue-600 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                                title="Visualizar e Imprimir Hoja de Merma"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => triggerDelete('merma', m.id)}
+                                className="text-slate-300 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                                title="Anular Hoja de Merma"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })
                   )}
                 </tbody>
               </table>
@@ -2068,7 +1786,468 @@ export default function InventariosSection() {
         </div>
       )}
 
-      {/* ── Global Delete Modal ── */}
+      {/* MODAL DE VISUALIZACIÓN E IMPRESIÓN DE AUDITORÍA FÍSICA */}
+      {showViewingFisicoModal && viewingFisico && (() => {
+        const handlePrintFisicoSheet = () => {
+          const printContainer = document.getElementById('print-container')
+          if (!printContainer) return
+          const content = document.getElementById('print-fisico-modal-content').innerHTML
+          printContainer.innerHTML = content
+          printContainer.style.display = 'block'
+          setTimeout(() => {
+            window.print()
+            printContainer.style.display = 'none'
+          }, 300)
+        }
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center animate-in no-print p-4 sm:p-6">
+            <div className="bg-white rounded-3xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[90vh] border border-slate-100 animate-in zoom-in-95 duration-200 overflow-hidden">
+              <div className="bg-slate-900 text-white px-8 py-5 flex justify-between items-center border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <ClipboardList className="w-6 h-6 text-indigo-400" />
+                  <div>
+                    <h3 className="font-extrabold text-lg text-white">Auditoría de Inventario Físico</h3>
+                    <p className="text-xs text-slate-400">Comprobante oficial de conteo físico vs teórico.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowViewingFisicoModal(false)
+                    setViewingFisico(null)
+                  }}
+                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-2xl font-bold font-mono"
+                >
+                  &times;
+                </button>
+              </div>
+
+              <div id="print-fisico-modal-content" className="flex-1 overflow-y-auto p-8 space-y-6 db-scroll bg-slate-50/50">
+                <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #6366f1', paddingBottom: '16px', marginBottom: '24px', backgroundColor: '#ffffff', padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0' }}>
+                    <div>
+                      <h2 style={{ fontSize: '22px', fontWeight: '900', margin: '0', color: '#0f172a', letterSpacing: '-0.02em' }}>ACTA DE AUDITORÍA FÍSICA DE ALMACÉN</h2>
+                      <p style={{ fontSize: '13px', color: '#64748b', margin: '6px 0 0 0', fontWeight: '500' }}>Levantamiento físico de existencias y concilación de variaciones.</p>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <p style={{ fontSize: '11px', color: '#64748b', margin: '0', fontWeight: '800', textTransform: 'uppercase' }}>FECHA</p>
+                      <p style={{ fontSize: '15px', color: '#1e293b', margin: '3px 0 6px 0', fontWeight: '900' }}>{formatDateES(viewingFisico.fecha)}</p>
+                      <div style={{ display: 'inline-block', backgroundColor: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', padding: '3px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '800' }}>
+                        👤 Auditor: {viewingFisico.auditor || 'Auditor'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '14px', overflow: 'hidden', backgroundColor: '#fff', marginBottom: '20px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                          <th style={{ padding: '10px 14px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase' }}>Artículo / Insumo</th>
+                          <th style={{ padding: '10px 14px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Teórico</th>
+                          <th style={{ padding: '10px 14px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Físico Real</th>
+                          <th style={{ padding: '10px 14px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Diferencia</th>
+                          <th style={{ padding: '10px 14px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Costo Unit.</th>
+                          <th style={{ padding: '10px 14px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Valor Físico</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(viewingFisico.items || []).map((item, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '8px 14px', color: '#1e293b', fontWeight: '700' }}>{item.nombre}</td>
+                            <td style={{ padding: '8px 14px', color: '#64748b', textAlign: 'right' }}>{item.cantidadTeorica} {item.unidad}</td>
+                            <td style={{ padding: '8px 14px', color: '#0f172a', fontWeight: '900', textAlign: 'right' }}>{item.cantidadFisica} {item.unidad}</td>
+                            <td style={{ padding: '8px 14px', color: (item.variacion || 0) < 0 ? '#e11d48' : '#059669', fontWeight: '900', textAlign: 'right' }}>
+                              {(item.variacion || 0) > 0 ? `+${item.variacion}` : item.variacion} {item.unidad}
+                            </td>
+                            <td style={{ padding: '8px 14px', color: '#475569', textAlign: 'right' }}>${formatCurrency(item.costoUnitario || 0)}</td>
+                            <td style={{ padding: '8px 14px', color: '#4338ca', fontWeight: '900', textAlign: 'right' }}>${formatCurrency(item.valorFisico || 0)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#e0e7ff', border: '1px solid #c7d2fe', padding: '16px', borderRadius: '14px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: '800', color: '#3730a3', textTransform: 'uppercase' }}>VALUACIÓN TOTAL FÍSICA EN ALMACÉN:</span>
+                    <span style={{ fontSize: '20px', fontWeight: '900', color: '#312e81' }}>${formatCurrency(viewingFisico.valorTotal || 0)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 px-8 py-5 flex justify-between items-center rounded-b-3xl border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowViewingFisicoModal(false)
+                    setViewingFisico(null)
+                  }}
+                  className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-extrabold text-xs px-6 py-3 rounded-xl transition-all cursor-pointer uppercase tracking-wider"
+                >
+                  CERRAR
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintFisicoSheet}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs px-7 py-3 rounded-xl shadow-md shadow-indigo-100 transition-all cursor-pointer flex items-center gap-2 uppercase tracking-wider"
+                >
+                  <Printer className="w-4.5 h-4.5" /> IMPRIMIR AUDITORÍA FÍSICA
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* MODAL PARA CONFIGURAR E IMPRIMIR FORMATOS DE CONTEO (POR ÁREAS O GRUPOS) */}
+      {showPrintFormatModal && (() => {
+        const handlePrintFormatSheet = () => {
+          const printContainer = document.getElementById('print-container')
+          if (!printContainer) return
+          const content = document.getElementById('print-format-modal-content').innerHTML
+          printContainer.innerHTML = content
+          printContainer.style.display = 'block'
+          setTimeout(() => {
+            window.print()
+            printContainer.style.display = 'none'
+          }, 300)
+        }
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center animate-in no-print p-2 sm:p-4">
+            <div className="bg-white rounded-3xl w-full max-w-[96%] lg:max-w-6xl shadow-2xl flex flex-col max-h-[96vh] border border-slate-100 animate-in zoom-in-95 duration-200 overflow-hidden">
+              {/* Modal Header */}
+              <div className="bg-slate-900 text-white px-8 py-5 flex justify-between items-center border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <Printer className="w-6 h-6 text-indigo-400" />
+                  <div>
+                    <h3 className="font-extrabold text-lg text-white">Generar Formatos de Conteo para Imprimir</h3>
+                    <p className="text-xs text-slate-400">Imprime hojas físicas de conteo divididas por área o agrupación.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPrintFormatModal(false)}
+                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-2xl font-bold font-mono"
+                >
+                  &times;
+                </button>
+              </div>
+
+              {/* Filters Configuration Row */}
+              <div className="p-6 bg-slate-50 border-b border-slate-200 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Filtrar por Área / Depto</label>
+                    <select
+                      value={formatAreaFilter}
+                      onChange={e => setFormatAreaFilter(e.target.value)}
+                      className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-xs font-semibold text-slate-700"
+                    >
+                      <option value="">-- Todas las Áreas --</option>
+                      {areas.map(a => (
+                        <option key={a.id || a.nombre} value={a.nombre}>{a.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Filtrar por Agrupación / Categoría</label>
+                    <select
+                      value={formatGrupoFilter}
+                      onChange={e => setFormatGrupoFilter(e.target.value)}
+                      className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-xs font-semibold text-slate-700"
+                    >
+                      <option value="">-- Todas las Categorías --</option>
+                      {gruposUnicos.map(g => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Ordenar Por</label>
+                    <select
+                      value={formatSortBy}
+                      onChange={e => setFormatSortBy(e.target.value)}
+                      className="w-full bg-white border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-200 text-xs font-semibold text-slate-700"
+                    >
+                      <option value="nombre">Nombre del Insumo (A-Z)</option>
+                      <option value="grupo">Agrupación / Categoría</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formatIncludePresentaciones}
+                      onChange={e => setFormatIncludePresentaciones(e.target.checked)}
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    Incluir casillas de Presentaciones de Empaque (Cajas, Bultos, Bidones)
+                  </label>
+                  <span className="text-xs text-slate-400 font-bold">
+                    Se imprimirán {itemsFormatoFiltrados.length} artículos
+                  </span>
+                </div>
+              </div>
+
+              {/* Printable Content Preview */}
+              <div id="print-format-modal-content" className="flex-1 overflow-y-auto p-8 db-scroll bg-white">
+                <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+                  {/* Header */}
+                  <div style={{ borderBottom: '3px solid #4f46e5', paddingBottom: '14px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                    <div>
+                      <h2 style={{ fontSize: '22px', fontWeight: '900', margin: 0, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '-0.02em' }}>
+                        HOJA DE CONTEO Y AUDITORÍA DE INVENTARIO FÍSICO
+                      </h2>
+                      <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0 0', fontWeight: '500' }}>
+                        Formato impreso de levantamiento físico para colaboradores.
+                      </p>
+                    </div>
+                    <div style={{ textAlign: 'right', fontSize: '12px', color: '#475569', fontWeight: '700' }}>
+                      <p style={{ margin: 0 }}>ÁREA: <span style={{ color: '#4f46e5', fontWeight: '900' }}>{formatAreaFilter || 'TODAS LAS ÁREAS'}</span></p>
+                      <p style={{ margin: '2px 0 0 0' }}>AGRUPACIÓN: <span style={{ color: '#4f46e5', fontWeight: '900' }}>{formatGrupoFilter || 'TODAS LAS CATEGORÍAS'}</span></p>
+                    </div>
+                  </div>
+
+                  {/* Metadata Fields */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', backgroundColor: '#f8fafc', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '24px', fontSize: '12px', fontWeight: '700', color: '#334155' }}>
+                    <div>FECHA: ___________________</div>
+                    <div>RESPONSABLE: ___________________</div>
+                    <div>TURNO / HORA: ___________________</div>
+                  </div>
+
+                  {/* Items Table for Print */}
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                        <th style={{ padding: '10px 12px', color: '#334155', fontWeight: '900', width: '35px' }}>#</th>
+                        <th style={{ padding: '10px 12px', color: '#334155', fontWeight: '900' }}>Insumo / Artículo</th>
+                        <th style={{ padding: '10px 12px', color: '#334155', fontWeight: '900', width: '130px' }}>Categoría</th>
+                        {formatIncludePresentaciones && (
+                          <th style={{ padding: '10px 12px', color: '#334155', fontWeight: '900', width: '220px' }}>Empaques (Cajas / Bultos)</th>
+                        )}
+                        <th style={{ padding: '10px 12px', color: '#334155', fontWeight: '900', width: '80px', textAlign: 'center' }}>Unidad</th>
+                        <th style={{ padding: '10px 12px', color: '#334155', fontWeight: '900', width: '140px', textAlign: 'center' }}>CONTEO FÍSICO</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itemsFormatoFiltrados.map((item, idx) => {
+                        const presList = presentaciones.filter(p => p.insumoId === item.insumoId)
+                        return (
+                          <tr key={item.insumoId} style={{ borderBottom: '1px solid #e2e8f0', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#fafafa' }}>
+                            <td style={{ padding: '10px 12px', color: '#94a3b8', fontWeight: '700' }}>{idx + 1}</td>
+                            <td style={{ padding: '10px 12px', color: '#0f172a', fontWeight: '800' }}>
+                              {item.nombre}
+                              {item.isSubReceta && <span style={{ marginLeft: '6px', fontSize: '10px', color: '#2563eb', fontWeight: '900' }}>(SUB-RECETA)</span>}
+                            </td>
+                            <td style={{ padding: '10px 12px', color: '#64748b', fontWeight: '600' }}>{item.grupo || 'General'}</td>
+                            
+                            {formatIncludePresentaciones && (
+                              <td style={{ padding: '10px 12px', color: '#475569' }}>
+                                {presList.length > 0 ? (
+                                  presList.map(p => {
+                                    const contentFactor = parseFloat(p.contenido ?? p.rendimiento ?? p.rend ?? 1) || 1
+                                    return (
+                                      <div key={p.id} style={{ fontSize: '11px', lineHeight: '1.5' }}>
+                                        [ &nbsp; &nbsp; &nbsp; ] {p.nombre} ({contentFactor} {item.unidad})
+                                      </div>
+                                    )
+                                  })
+                                ) : (
+                                  <span style={{ color: '#cbd5e1', fontStyle: 'italic' }}>Directo</span>
+                                )}
+                              </td>
+                            )}
+
+                            <td style={{ padding: '10px 12px', color: '#334155', fontWeight: '800', textAlign: 'center', textTransform: 'uppercase' }}>
+                              {item.unidad}
+                            </td>
+                            
+                            <td style={{ padding: '8px 12px', textAlign: 'center' }}>
+                              <div style={{ border: '1.5px solid #94a3b8', borderRadius: '6px', height: '30px', backgroundColor: '#fff' }}></div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+
+                  {/* Signatures Section at the Bottom */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '40px', marginTop: '45px', paddingTop: '20px' }}>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ borderBottom: '2px solid #0f172a', height: '40px', width: '80%', margin: '0 auto 8px auto' }}></div>
+                      <p style={{ fontSize: '11px', fontWeight: '800', color: '#334155', margin: 0, textTransform: 'uppercase' }}>FIRMA DEL AUDITOR / COLABORADOR</p>
+                      <p style={{ fontSize: '10px', color: '#64748b', margin: '2px 0 0 0' }}>Nombre y Firma</p>
+                    </div>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ borderBottom: '2px solid #0f172a', height: '40px', width: '80%', margin: '0 auto 8px auto' }}></div>
+                      <p style={{ fontSize: '11px', fontWeight: '800', color: '#334155', margin: 0, textTransform: 'uppercase' }}>FIRMA DEL ENCARGADO DE ÁREA / GERENTE</p>
+                      <p style={{ fontSize: '10px', color: '#64748b', margin: '2px 0 0 0' }}>Revisión y Conformidad</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="bg-slate-50 px-8 py-5 flex justify-between items-center rounded-b-3xl border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setShowPrintFormatModal(false)}
+                  className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-extrabold text-xs px-6 py-3 rounded-xl transition-all cursor-pointer uppercase tracking-wider"
+                >
+                  CERRAR
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintFormatSheet}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs px-7 py-3 rounded-xl shadow-md shadow-indigo-100 transition-all cursor-pointer flex items-center gap-2 uppercase tracking-wider"
+                >
+                  <Printer className="w-4.5 h-4.5" /> IMPRIMIR HOJA DE CONTEO
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* MODAL DE VISUALIZACIÓN E IMPRESIÓN DE HOJA DE MERMA */}
+      {showViewingMermaModal && viewingMerma && (() => {
+        const items = viewingMerma.items || [{
+          insumoNombre: viewingMerma.insumoNombre,
+          cantidad: viewingMerma.cantidad,
+          unidad: viewingMerma.unidad,
+          costoUnitario: viewingMerma.costoUnitario,
+          costoTotal: viewingMerma.costoTotal,
+          tipo: viewingMerma.tipo,
+          motivo: viewingMerma.motivo
+        }]
+
+        const handlePrintMermaSheet = () => {
+          const printContainer = document.getElementById('print-container')
+          if (!printContainer) return
+          const content = document.getElementById('print-merma-modal-content').innerHTML
+          printContainer.innerHTML = content
+          printContainer.style.display = 'block'
+          setTimeout(() => {
+            window.print()
+            printContainer.style.display = 'none'
+          }, 300)
+        }
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center animate-in no-print p-4 sm:p-6">
+            <div className="bg-white rounded-3xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[90vh] border border-slate-100 animate-in zoom-in-95 duration-200 overflow-hidden">
+              {/* Header */}
+              <div className="bg-slate-900 text-white px-8 py-5 flex justify-between items-center border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <Flame className="w-6 h-6 text-rose-400" />
+                  <div>
+                    <h3 className="font-extrabold text-lg text-white">Hoja de Mermas y Pérdidas de Almacén</h3>
+                    <p className="text-xs text-slate-400">Comprobante oficial de baja en inventario.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowViewingMermaModal(false)
+                    setViewingMerma(null)
+                  }}
+                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-2xl font-bold font-mono"
+                >
+                  &times;
+                </button>
+              </div>
+
+              {/* Printable Body */}
+              <div id="print-merma-modal-content" className="flex-1 overflow-y-auto p-8 space-y-6 db-scroll bg-slate-50/50">
+                <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #e11d48', paddingBottom: '16px', marginBottom: '24px', backgroundColor: '#ffffff', padding: '20px', borderRadius: '16px', border: '1px solid #e2e8f0' }}>
+                    <div>
+                      <h2 style={{ fontSize: '22px', fontWeight: '900', margin: '0', color: '#0f172a', letterSpacing: '-0.02em' }}>COMPROBANTE DE MERMAS Y DESPERDICIOS</h2>
+                      <p style={{ fontSize: '13px', color: '#64748b', margin: '6px 0 0 0', fontWeight: '500' }}>Registro oficial de deducción física y teórica de insumos en almacén.</p>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <p style={{ fontSize: '11px', color: '#64748b', margin: '0', fontWeight: '800', textTransform: 'uppercase' }}>FECHA</p>
+                      <p style={{ fontSize: '15px', color: '#1e293b', margin: '3px 0 6px 0', fontWeight: '900' }}>{formatDateES(viewingMerma.fecha)}</p>
+                      <div style={{ display: 'inline-block', backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '3px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: '800' }}>
+                        👤 Entregado Por: {viewingMerma.responsable || 'Empleado'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ border: '1px solid #cbd5e1', borderRadius: '14px', overflow: 'hidden', backgroundColor: '#fff', marginBottom: '20px' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                      <thead>
+                        <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                          <th style={{ padding: '10px 16px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase' }}>Artículo Mermado</th>
+                          <th style={{ padding: '10px 16px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase' }}>Causa / Tipo</th>
+                          <th style={{ padding: '10px 16px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Cantidad</th>
+                          <th style={{ padding: '10px 16px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Costo Unitario (Costo Real)</th>
+                          <th style={{ padding: '10px 16px', color: '#334155', fontWeight: '900', fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Costo Pérdida</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {items.map((item, idx) => (
+                          <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                            <td style={{ padding: '10px 16px', color: '#1e293b', fontWeight: '700' }}>
+                              {item.insumoNombre}
+                              {item.motivo && <span style={{ display: 'block', fontSize: '11px', color: '#64748b', fontStyle: 'italic', fontWeight: 'normal' }}>{item.motivo}</span>}
+                            </td>
+                            <td style={{ padding: '10px 16px', color: '#475569', fontWeight: '600' }}>
+                              {getTipoLabel(item.tipo)}
+                            </td>
+                            <td style={{ padding: '10px 16px', color: '#0f172a', fontWeight: '900', textAlign: 'right' }}>
+                              {item.cantidad} {item.unidad}
+                            </td>
+                            <td style={{ padding: '10px 16px', color: '#475569', fontWeight: '700', textAlign: 'right' }}>
+                              ${formatCurrency(item.costoUnitario || 0)}
+                            </td>
+                            <td style={{ padding: '10px 16px', color: '#e11d48', fontWeight: '900', textAlign: 'right' }}>
+                              ${formatCurrency(item.costoTotal || 0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#fff1f2', border: '1px solid #fecdd3', padding: '16px', borderRadius: '14px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: '800', color: '#9f1239', textTransform: 'uppercase' }}>COSTO TOTAL DE PÉRDIDA EN ESTA HOJA:</span>
+                    <span style={{ fontSize: '20px', fontWeight: '900', color: '#be123c' }}>${formatCurrency(viewingMerma.costoTotal || 0)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="bg-slate-50 px-8 py-5 flex justify-between items-center rounded-b-3xl border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowViewingMermaModal(false)
+                    setViewingMerma(null)
+                  }}
+                  className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-extrabold text-xs px-6 py-3 rounded-xl transition-all cursor-pointer uppercase tracking-wider"
+                >
+                  CERRAR
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintMermaSheet}
+                  className="bg-rose-600 hover:bg-rose-700 text-white font-black text-xs px-7 py-3 rounded-xl shadow-md shadow-rose-100 transition-all cursor-pointer flex items-center gap-2 uppercase tracking-wider"
+                >
+                  <Printer className="w-4.5 h-4.5" /> IMPRIMIR HOJA DE MERMAS
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Global Delete Modal */}
       <DeleteModal
         open={deleteModal.open}
         text={`¿Está seguro de que desea eliminar este registro de ${deleteModal.type === 'inventario' ? 'auditoría' : 'merma'}? Esta acción no se puede deshacer.`}

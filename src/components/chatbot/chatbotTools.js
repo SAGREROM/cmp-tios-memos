@@ -11,7 +11,7 @@ export const toolDeclarations = [
       type: 'OBJECT',
       properties: {
         nombre:    { type: 'STRING', description: 'Nombre del insumo (ej. "Filete de Res")' },
-        grupo:     { type: 'STRING', description: 'Categoría: Proteinas, Mariscos, Abarrotes, Lacteos, Vegetales o Bebidas', enum: ['Proteinas','Mariscos','Abarrotes','Lacteos','Vegetales','Bebidas'] },
+        grupo:     { type: 'STRING', description: 'Categoría: Proteinas, Mariscos, Abarrotes, Lacteos, Vegetales, Bebidas o Empaque y Desechable', enum: ['Proteinas','Mariscos','Abarrotes','Lacteos','Vegetales','Bebidas','Empaque y Desechable'] },
         unidad:    { type: 'STRING', description: 'Unidad mínima de medida', enum: ['kg','gr','lt','ml','oz'] },
         costoBase: { type: 'NUMBER', description: 'Costo base por unidad (antes de merma e IVA)' },
         merma:     { type: 'NUMBER', description: 'Porcentaje de merma (0-99). Si no se especifica, usar 0' },

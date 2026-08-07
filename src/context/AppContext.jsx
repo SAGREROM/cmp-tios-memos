@@ -19,6 +19,65 @@ function cacheKey(collName, dateFrom, dateTo) {
   return `${collName}|${dateFrom || ''}|${dateTo || ''}`;
 }
 
+export function getDisplayFolio(reqOrId, allRequisiciones = []) {
+  if (!reqOrId) return 'AA0001';
+  
+  const idStr = typeof reqOrId === 'object' 
+    ? String(reqOrId.folio || reqOrId.id || '').toUpperCase().trim()
+    : String(reqOrId).toUpperCase().trim();
+
+  if (/^[A-Z]{2}\d{4}$/.test(idStr)) {
+    return idStr;
+  }
+  
+  // Format legacy timestamp IDs (req_1234567, REQ_REC_123456)
+  const targetId = typeof reqOrId === 'object' ? reqOrId.id : reqOrId;
+  const legacyItems = (allRequisiciones || []).filter(r => !/^[A-Z]{2}\d{4}$/i.test(r.id || ''));
+  const legacyIdx = legacyItems.findIndex(r => r.id === targetId);
+  const targetIdx = legacyIdx >= 0 ? legacyIdx + 1 : 1;
+
+  const letterVal = Math.floor((targetIdx - 1) / 9999);
+  const numVal = ((targetIdx - 1) % 9999) + 1;
+
+  const l1 = String.fromCharCode(65 + Math.floor(letterVal / 26));
+  const l2 = String.fromCharCode(65 + (letterVal % 26));
+  const digitsStr = String(numVal).padStart(4, '0');
+
+  return `${l1}${l2}${digitsStr}`;
+}
+
+export function generateNextFolioRequisicion(existingRequisiciones = []) {
+  let maxIndex = 0;
+
+  existingRequisiciones.forEach(r => {
+    const folioStr = (r.id || '').toUpperCase().trim();
+    const match = folioStr.match(/^([A-Z]{2})(\d{4})$/);
+    if (match) {
+      const letters = match[1];
+      const digits = parseInt(match[2], 10);
+      const l1 = letters.charCodeAt(0) - 65;
+      const l2 = letters.charCodeAt(1) - 65;
+      if (l1 >= 0 && l1 < 26 && l2 >= 0 && l2 < 26 && !isNaN(digits) && digits >= 1 && digits <= 9999) {
+        const letterVal = l1 * 26 + l2;
+        const totalIndex = letterVal * 9999 + digits;
+        if (totalIndex > maxIndex) {
+          maxIndex = totalIndex;
+        }
+      }
+    }
+  });
+
+  const nextIndex = maxIndex + 1;
+  const letterVal = Math.floor((nextIndex - 1) / 9999);
+  const numVal = ((nextIndex - 1) % 9999) + 1;
+
+  const l1 = String.fromCharCode(65 + Math.floor(letterVal / 26));
+  const l2 = String.fromCharCode(65 + (letterVal % 26));
+  const digitsStr = String(numVal).padStart(4, '0');
+
+  return `${l1}${l2}${digitsStr}`;
+}
+
 export function AppProvider({ children }) {
   // ── CORE CATALOG (onSnapshot - small, always needed) ──
   const [insumos, setInsumos] = useState([]);
@@ -57,6 +116,7 @@ export function AppProvider({ children }) {
 
   const [toasts, setToasts] = useState([]);
   const [repartosPropinas, setRepartosPropinas] = useState([]);
+  const [cortesCaja, setCortesCaja] = useState([]);
 
   // Authentication states
   const [usuarioLogueado, setUsuarioLogueado] = useState(() => {
@@ -104,6 +164,13 @@ export function AppProvider({ children }) {
       onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
+      // Real-time listeners for WMS / Requisiciones
+      onSnapshot(collection(db, 'requisiciones'), (snap) => setRequisiciones(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'ordenesCompra'), (snap) => setOrdenesCompra(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'lotes'), (snap) => setLotes(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'recepciones'), (snap) => setRecepciones(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'producciones'), (snap) => setProducciones(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'cortesCaja'), (snap) => setCortesCaja(snap.docs.map(d => d.data()))),
       // Single-doc listeners (1 read each, negligible)
       onSnapshot(doc(db, 'config', 'mermas'), (docSnap) => setConfigMermas(docSnap.exists() ? docSnap.data() : {})),
       onSnapshot(doc(db, 'config', 'finanzas'), (docSnap) => setConfigFinanzas(docSnap.exists() ? docSnap.data() : {})),
@@ -212,8 +279,10 @@ export function AppProvider({ children }) {
 
   const insumosRef = useRef([]);
   const presentacionesRef = useRef([]);
+  const requisicionesRef = useRef([]);
   useEffect(() => { insumosRef.current = insumos; }, [insumos]);
   useEffect(() => { presentacionesRef.current = presentaciones; }, [presentaciones]);
+  useEffect(() => { requisicionesRef.current = requisiciones; }, [requisiciones]);
 
   const { subRecetas: activeSubRecetas, productos: activeProductos } = useMemo(() => {
     return recalcularCascada(insumos, subRecetas, productos);
@@ -229,8 +298,18 @@ export function AppProvider({ children }) {
   }, [showMessage]);
 
   const updateInsumo = useCallback(async (id, data) => {
-    setDoc(doc(db, 'insumos', id), { ...data, id }).catch(err => console.error("Error updating insumo:", err));
-    showMessage('Insumo actualizado.');
+    const updatedData = { ...data, id, completado: true };
+    setDoc(doc(db, 'insumos', id), updatedData).catch(err => console.error("Error updating insumo:", err));
+
+    if (data.grupo) {
+      const linkedPres = (presentacionesRef.current || []).filter(p => p.insumoId === id);
+      linkedPres.forEach(p => {
+        setDoc(doc(db, 'presentaciones', p.id), { ...p, grupo: data.grupo, completado: true })
+          .catch(err => console.error("Error updating presentacion grupo:", err));
+      });
+    }
+
+    showMessage('Insumo actualizado exitosamente.');
   }, [showMessage]);
 
   const addPresentacion = useCallback(async (data) => {
@@ -356,6 +435,13 @@ export function AppProvider({ children }) {
     setProducciones(prev => [newItem, ...prev]);
     showMessage('Producción registrada con éxito.');
     return newItem;
+  }, [showMessage, invalidateCache]);
+
+  const updateProduccion = useCallback(async (id, data) => {
+    setDoc(doc(db, 'producciones', id), { ...data, id }).catch(err => console.error(err));
+    invalidateCache('producciones');
+    setProducciones(prev => prev.map(p => p.id === id ? { ...data, id } : p));
+    showMessage('Estado de producción actualizado.');
   }, [showMessage, invalidateCache]);
 
   const addVenta = useCallback(async (data, silent = false) => {
@@ -574,6 +660,16 @@ export function AppProvider({ children }) {
     showMessage('Reparto de propinas actualizado.');
   }, [showMessage, invalidateCache]);
 
+  const addCorteCaja = useCallback(async (data) => {
+    const id = data.id || 'corte_' + Date.now();
+    const newItem = { ...data, id, fechaCreacion: new Date().toISOString() };
+    setDoc(doc(db, 'cortesCaja', id), newItem).catch(err => console.error(err));
+    invalidateCache('cortesCaja');
+    setCortesCaja(prev => [newItem, ...prev.filter(c => c.id !== id)]);
+    showMessage('Corte y arqueo de caja Z-Report registrado exitosamente.');
+    return newItem;
+  }, [showMessage, invalidateCache]);
+
   const setConfigFinanzasWrapper = useCallback(async (data) => {
     setDoc(doc(db, 'config', 'finanzas'), data).catch(err => console.error(err));
     showMessage('Configuración financiera guardada.');
@@ -624,12 +720,17 @@ export function AppProvider({ children }) {
   }, [invalidateCache]);
 
   const addRequisicion = useCallback(async (data) => {
-    const id = data.id || 'req_' + Date.now();
+    let id = data.id;
+    if (!id || id.startsWith('req_') || id.startsWith('REQ_REC_') || !/^[A-Z]{2}\d{4}$/i.test(id)) {
+      id = generateNextFolioRequisicion(requisicionesRef.current);
+    } else {
+      id = id.toUpperCase();
+    }
     const newItem = { ...data, id };
     setDoc(doc(db, 'requisiciones', id), newItem).catch(err => console.error(err));
     invalidateCache('requisiciones');
     setRequisiciones(prev => [newItem, ...prev.filter(r => r.id !== id)]);
-    showMessage('Requisición registrada.');
+    showMessage(`Requisición registrada (Folio #${id}).`);
     return newItem;
   }, [showMessage, invalidateCache]);
 
@@ -714,7 +815,7 @@ export function AppProvider({ children }) {
     showMessage('Evento actualizado.');
   }, [showMessage]);
 
-  const deleteItem = useCallback(async (type, id) => {
+  const deleteItem = useCallback(async (type, id, silent = false) => {
     const collectionMap = {
       insumo: 'insumos',
       presentacion: 'presentaciones',
@@ -779,7 +880,7 @@ export function AppProvider({ children }) {
       onDemandSetters[type](prev => prev.filter(item => item.id !== id));
     }
 
-    showMessage('Elemento eliminado.');
+    if (!silent) showMessage('Elemento eliminado.');
   }, [showMessage, invalidateCache]);
 
   const setPerfilNegocioWrapper = useCallback(async (data) => {
@@ -886,7 +987,7 @@ export function AppProvider({ children }) {
     // State
     insumos, presentaciones, subRecetas: activeSubRecetas, productos: activeProductos, proveedores, clientes, areas, eventos,
     perfilNegocio, compras, gastos, ventasLog, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas,
-    ordenesCompra, lotes, recepciones, requisiciones, producciones, toasts, repartosPropinas,
+    ordenesCompra, lotes, recepciones, requisiciones, producciones, toasts, repartosPropinas, cortesCaja,
     // States
     usuarioLogueado, sidebarCollapsed, toggleSidebar,
     // Setters
@@ -895,18 +996,18 @@ export function AppProvider({ children }) {
     setInventarios, setFormatosInventario, setMermas, setConfigMermas: setConfigMermasWrapper,
     setDescuentos, setDescuentosAplicados, setConfigFinanzas: setConfigFinanzasWrapper,
     setComandas, setConfigPiso: setConfigPisoWrapper,
-    setEmpleados, setTurnos, setNominas, setProducciones, setRepartosPropinas,
+    setEmpleados, setTurnos, setNominas, setProducciones, setRepartosPropinas, setCortesCaja,
     // CRUD
     addInsumo, updateInsumo, addPresentacion, updatePresentacion,
     addSubReceta, updateSubReceta, addProducto, updateProducto,
     addProveedor, updateProveedor, addCliente, updateCliente, addCompra, updateCompra,
-    addGasto, updateGasto, addVenta, updateVenta, addProduccion,
+    addGasto, updateGasto, addVenta, updateVenta, addProduccion, updateProduccion,
     addServicio, updateServicio, addArea, updateArea, addEvento, updateEvento,
     addInventario, updateInventario, addFormatoInventario, updateFormatoInventario,
     addMerma, updateMerma,
     addDescuento, updateDescuento, addDescuentoAplicado, updateDescuentoAplicado,
     addComanda, updateComanda,
-    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, updateRepartoPropinas,
+    addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, updateRepartoPropinas, addCorteCaja,
     // Auth helpers
     login, logout, registrarPrimerAdmin,
     // WMS / Almacén CRUD

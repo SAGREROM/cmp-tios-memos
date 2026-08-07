@@ -393,26 +393,25 @@ export default function ProveedoresSection() {
                                       </div>
                                     </td>
                                     <td className="px-6 py-3 text-right whitespace-nowrap">
-                                      <button
-                                        onClick={async () => {
-                                          const nextStatus = isPending ? 'Pagado' : 'Pendiente'
-                                          await updateCompra(compra.id, { ...compra, estadoPago: nextStatus })
-                                          showMessage(`Estado de la compra actualizado a ${nextStatus}.`, 'success')
-                                        }}
-                                        className={`px-3 py-1.5 rounded-xl text-[10px] font-extrabold uppercase transition-all cursor-pointer inline-flex items-center gap-1 shadow-sm ${
-                                          isPending 
-                                            ? 'bg-emerald-600 text-white hover:bg-emerald-700' 
-                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                                        }`}
-                                      >
-                                        {isPending ? (
-                                          <>
-                                            <Check className="w-3.5 h-3.5" /> Marcar Pagado
-                                          </>
-                                        ) : (
-                                          'Marcar Pendiente'
-                                        )}
-                                      </button>
+                                      {isPending ? (
+                                        <button
+                                          onClick={async () => {
+                                            await updateCompra(compra.id, { ...compra, estadoPago: 'Pagado' })
+                                            showMessage(`Estado de la compra actualizado a Pagado.`, 'success')
+                                          }}
+                                          className="px-3 py-1.5 rounded-xl text-[10px] font-extrabold uppercase transition-all cursor-pointer inline-flex items-center gap-1 shadow-sm bg-emerald-600 text-white hover:bg-emerald-700"
+                                        >
+                                          <Check className="w-3.5 h-3.5" /> Marcar Pagado
+                                        </button>
+                                      ) : (compra.condicionPago === 'Contado' || !compra.condicionPago || !tieneCredito) ? (
+                                        <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-xl border border-slate-200 uppercase tracking-wider inline-flex items-center gap-1">
+                                          <span>💵</span> Contado (Pagado)
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-xl border border-emerald-200 uppercase tracking-wider inline-flex items-center gap-1">
+                                          <Check className="w-3.5 h-3.5" /> Liquidado
+                                        </span>
+                                      )}
                                     </td>
                                   </tr>
                                 )

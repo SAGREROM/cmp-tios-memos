@@ -18,7 +18,8 @@ import AlmacenSection from './components/almacen/AlmacenSection'
 import ConfirmDeleteModal from './components/common/ConfirmDeleteModal'
 import { useApp } from './context/AppContext'
 
-import LoginScreen from './components/auth/LoginScreen'
+import { getUserPermissions } from './utils/permissions'
+import PortalFacturacionPublico from './components/facturacion/PortalFacturacionPublico'
 
 export default function App() {
   const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar } = useApp()
@@ -37,6 +38,11 @@ export default function App() {
     }
   }, [location.pathname])
 
+  // Public customer self-billing route (accessible without login)
+  if (location.pathname.startsWith('/facturar')) {
+    return <PortalFacturacionPublico />
+  }
+
   if (!usuarioLogueado) {
     return (
       <>
@@ -46,7 +52,8 @@ export default function App() {
     )
   }
 
-  const isCajero = usuarioLogueado?.rango === 'cajero'
+  const allowedPaths = getUserPermissions(usuarioLogueado)
+  const defaultFallbackPath = allowedPaths[0] || '/ventas'
 
   return (
     <div className="flex flex-col lg:flex-row min-h-screen lg:h-screen lg:overflow-hidden relative">
@@ -62,28 +69,18 @@ export default function App() {
       )}
       <main ref={mainRef} className={`flex-1 pt-18 lg:pt-10 p-4 sm:p-6 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative ${sidebarCollapsed ? 'lg:pl-16' : ''}`}>
         <Routes>
-          {isCajero ? (
-            <>
-              <Route path="/ventas" element={<VentasSection />} />
-              <Route path="*" element={<Navigate to="/ventas" replace />} />
-            </>
-          ) : (
-            <>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<DashboardFinanzasSection />} />
-              <Route path="/insumos" element={<InsumosSection />} />
-              <Route path="/catalogo" element={<CatalogoGeneralSection />} />
-              <Route path="/perfil" element={<PerfilSection />} />
-              <Route path="/directorio" element={<DirectorioSection />} />
-              <Route path="/compras" element={<ComprasSection />} />
-              <Route path="/ventas" element={<VentasSection />} />
-              <Route path="/eventos" element={<EventosSection />} />
-              <Route path="/rh" element={<RecursosHumanosSection />} />
-              <Route path="/almacen" element={<AlmacenSection />} />
-              <Route path="/chatbot" element={<ChatbotSection />} />
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
-            </>
-          )}
+          <Route path="/" element={<Navigate to={defaultFallbackPath} replace />} />
+          {allowedPaths.includes('/dashboard') && <Route path="/dashboard" element={<DashboardFinanzasSection />} />}
+          {allowedPaths.includes('/insumos') && <Route path="/insumos" element={<InsumosSection />} />}
+          {allowedPaths.includes('/catalogo') && <Route path="/catalogo" element={<CatalogoGeneralSection />} />}
+          {allowedPaths.includes('/perfil') && <Route path="/perfil" element={<PerfilSection />} />}
+          {allowedPaths.includes('/directorio') && <Route path="/directorio" element={<DirectorioSection />} />}
+          {allowedPaths.includes('/compras') && <Route path="/compras" element={<ComprasSection />} />}
+          {allowedPaths.includes('/ventas') && <Route path="/ventas" element={<VentasSection />} />}
+          {allowedPaths.includes('/eventos') && <Route path="/eventos" element={<EventosSection />} />}
+          {allowedPaths.includes('/almacen') && <Route path="/almacen" element={<AlmacenSection />} />}
+          {allowedPaths.includes('/chatbot') && <Route path="/chatbot" element={<ChatbotSection />} />}
+          <Route path="*" element={<Navigate to={defaultFallbackPath} replace />} />
         </Routes>
       </main>
       <Toast toasts={toasts} />

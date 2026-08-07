@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils } from 'lucide-react'
+import PriceHistoryModal from '../common/PriceHistoryModal'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2 } from 'lucide-react'
 
 export default function ProductosSection() {
   const {
@@ -45,18 +46,26 @@ export default function ProductosSection() {
   // Delete modal state
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, name: '' })
 
+  // Price history chart modal state
+  const [priceChartModal, setPriceChartModal] = useState({ open: false, producto: null })
+
   // Calculations
   const parsedPrecio = parseFloat(precio) || 0
   const parsedIva = parseFloat(iva) || 0
 
+  const getInsumoUnitCost = (ins) => {
+    if (!ins) return 0
+    return parseFloat(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costoNeto || ins.costo || 0)
+  }
+
   const costoReceta = items.reduce((sum, item) => {
     if (item.tipo === 'ins') {
       const ins = insumos.find(i => i.id === item.id)
-      const costo = ins ? ins.costo : 0
+      const costo = getInsumoUnitCost(ins)
       return sum + costo * item.cantidad
     } else if (item.tipo === 'sub') {
       const sub = subRecetas.find(s => s.id === item.id)
-      const costo = sub ? sub.costoUnitario : 0
+      const costo = sub ? parseFloat(sub.costoUnitario || 0) : 0
       return sum + costo * item.cantidad
     }
     return sum
@@ -80,6 +89,16 @@ export default function ProductosSection() {
     ...subRecetas.filter(sub => sub.nombre.toLowerCase().includes(searchQuery.toLowerCase())).map(sub => ({ ...sub, tipo: 'sub' }))
   ].sort((a, b) => a.nombre.localeCompare(b.nombre))
 
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    document.body.scrollTop = 0
+    document.documentElement.scrollTop = 0
+    const mainEl = document.querySelector('main')
+    if (mainEl) {
+      mainEl.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
+
   function handleNew() {
     setEditingId(null)
     setViewOnly(false)
@@ -95,6 +114,7 @@ export default function ProductosSection() {
     setPreferencias([])
     setFormTab('comercial')
     setShowForm(true)
+    setTimeout(scrollToTop, 50)
   }
 
   function handleView(prod) {
@@ -112,10 +132,30 @@ export default function ProductosSection() {
     setPreferencias(prod.preferencias || [])
     setFormTab('comercial')
     setShowForm(true)
+    setTimeout(scrollToTop, 50)
+  }
+
+  function handleEditProd(prod) {
+    setEditingId(prod.id)
+    setViewOnly(false)
+    setNombre(prod.nombre)
+    setArea(prod.area || 'Cocina')
+    setPrecio(prod.precio)
+    setIva(prod.iva !== undefined ? prod.iva : 16)
+    setProcedimiento(prod.procedimiento || '')
+    setItems(prod.items || [])
+    setCompuesto(prod.compuesto || false)
+    setExtras(prod.extras || [])
+    setCambios(prod.cambios || [])
+    setPreferencias(prod.preferencias || [])
+    setFormTab('comercial')
+    setShowForm(true)
+    setTimeout(scrollToTop, 50)
   }
 
   function handleEdit() {
     setViewOnly(false)
+    setTimeout(scrollToTop, 50)
   }
 
   function handleCancel() {
@@ -233,7 +273,7 @@ export default function ProductosSection() {
         if (ins) {
           name = ins.nombre
           unit = ins.unidad
-          costo = ins.costo
+          costo = getInsumoUnitCost(ins)
           typeLabel = 'Insumo'
         }
       } else if (item.tipo === 'sub') {
@@ -725,7 +765,7 @@ export default function ProductosSection() {
                             if (ins) {
                               name = ins.nombre
                               unit = ins.unidad
-                              costo = ins.costo
+                              costo = getInsumoUnitCost(ins)
                               typeLabel = 'Insumo'
                               badgeBg = 'bg-slate-100 text-slate-600'
                             }
@@ -827,14 +867,23 @@ export default function ProductosSection() {
               <button
                 type="button"
                 onClick={handleCancel}
-                className="px-10 bg-slate-200 text-slate-700 py-4 rounded-xl font-bold hover:bg-slate-300 transition-all cursor-pointer"
+                className="px-8 bg-slate-200 text-slate-700 py-3.5 rounded-xl text-xs font-bold hover:bg-slate-300 transition-all cursor-pointer"
               >
                 {viewOnly ? 'CERRAR PLATO' : 'CANCELAR'}
               </button>
+              {viewOnly && (
+                <button
+                  type="button"
+                  onClick={handleEdit}
+                  className="bg-amber-500 text-white font-extrabold px-8 py-3.5 rounded-xl text-xs hover:bg-amber-600 transition-all shadow-lg cursor-pointer flex items-center gap-2"
+                >
+                  <Pencil className="w-4 h-4" /> EDITAR RECETA
+                </button>
+              )}
               {!viewOnly && (
                 <button
                   type="submit"
-                  className="bg-slate-900 text-white font-bold px-10 py-4 rounded-xl hover:bg-slate-800 transition-all shadow-lg cursor-pointer"
+                  className="bg-slate-900 text-white font-extrabold px-10 py-3.5 rounded-xl text-xs hover:bg-slate-800 transition-all shadow-lg cursor-pointer"
                 >
                   GUARDAR PLATO
                 </button>
@@ -931,15 +980,16 @@ export default function ProductosSection() {
                       <td className="px-6 py-4 font-bold text-slate-900">
                         ${formatCurrency(p.precio)}
                       </td>
-                      <td className="px-6 py-4 text-slate-500 font-medium">
-                        ${formatCurrency(p.costoReceta)}
+                      <td className="px-6 py-4">
+                        <div className="font-bold text-slate-800">${formatCurrency(p.costoReceta)} <span className="text-[9px] text-slate-400 font-normal uppercase">(Último)</span></div>
+                        <div className="text-[10px] text-blue-600 font-bold">${formatCurrency(p.costoRecetaPromedio || p.costoReceta)} Promedio</div>
                       </td>
                       <td className={`px-6 py-4 ${fcColor}`}>
                         <span className={`px-2 py-1 rounded-lg ${bgTag}`}>
                           {(p.foodCost || 0).toFixed(1)}%
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-slate-500">
+                      <td className="px-6 py-4 text-slate-500 font-bold">
                         {(p.margen || 0).toFixed(1)}%
                       </td>
                       <td className="px-6 py-4 font-bold text-slate-500">
@@ -947,22 +997,36 @@ export default function ProductosSection() {
                       </td>
                       <td className="px-6 py-4 text-right space-x-2">
                         <button
+                          onClick={() => setPriceChartModal({ open: true, producto: p })}
+                          className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1"
+                          title="Ver Gráfica de Variación de Costo"
+                        >
+                          <BarChart2 className="w-3.5 h-3.5" /> Historial
+                        </button>
+                        <button
+                          onClick={() => handleEditProd(p)}
+                          className="bg-amber-50 text-amber-700 hover:bg-amber-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                          title="Editar Receta y Parámetros"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> EDITAR
+                        </button>
+                        <button
+                          onClick={() => handleView(p)}
+                          className="text-slate-400 hover:text-blue-500 transition-colors ml-1 cursor-pointer inline-flex items-center p-1.5 rounded-lg hover:bg-slate-100"
+                          title="Vista Previa / Ficha Técnica"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => handleDuplicate(p)}
-                          className="text-slate-400 hover:text-emerald-500 transition-colors cursor-pointer inline-flex items-center"
+                          className="text-slate-400 hover:text-emerald-500 transition-colors ml-1 cursor-pointer inline-flex items-center p-1.5 rounded-lg hover:bg-slate-100"
                           title="Duplicar Producto"
                         >
                           <Copy className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => handleView(p)}
-                          className="text-slate-400 hover:text-blue-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
-                          title="Ver Detalles"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
                           onClick={() => confirmDeleteProd(p)}
-                          className="text-slate-400 hover:text-red-500 transition-colors ml-2 cursor-pointer inline-flex items-center"
+                          className="text-slate-400 hover:text-red-500 transition-colors ml-1 cursor-pointer inline-flex items-center p-1.5 rounded-lg hover:bg-slate-100"
                           title="Eliminar Producto"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1042,6 +1106,18 @@ export default function ProductosSection() {
         text={`¿Desea eliminar el producto "${deleteModal.name}" del catálogo de menú? Esta acción no se puede deshacer.`}
         onConfirm={handleDeleteConfirm}
         onCancel={() => setDeleteModal({ open: false, id: null, name: '' })}
+      />
+
+      {/* Price History Chart Modal for Productos */}
+      <PriceHistoryModal
+        open={priceChartModal.open}
+        onClose={() => setPriceChartModal({ open: false, producto: null })}
+        title={`Historial de Costo de Receta: ${priceChartModal.producto?.nombre || ''}`}
+        subtitle={`Evolución del costo teórico por porción/platillo del menú`}
+        historyData={[]}
+        unit={'porción'}
+        currentPrice={parseFloat(priceChartModal.producto?.costoReceta || 0)}
+        avgPrice={parseFloat(priceChartModal.producto?.costoRecetaPromedio || priceChartModal.producto?.costoReceta || 0)}
       />
     </div>
   )

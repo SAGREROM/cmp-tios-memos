@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import DateFilter, { filterByDate } from '../common/DateFilter'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
+import { calculateBankFee } from '../../utils/bankCommissionUtils'
 import {
   DollarSign,
   TrendingUp,
@@ -129,17 +130,29 @@ export default function FinanzasSection() {
     const gastosVariables = gastosFiltrados.filter(g => g.tipo !== 'Fijo').reduce((s, g) => s + (g.monto || 0), 0)
     
     // BANK CARD COMMISSIONS
-    const totalTarjetaVentas = ventasFiltradas.reduce((s, v) => {
+    let totalComisionesBancarias = 0
+    let totalTarjetaVentas = 0
+
+    ventasFiltradas.forEach(v => {
       let cardPay = 0
       if (v.pagoTarjeta !== undefined && v.pagoTarjeta !== null) {
         cardPay = parseFloat(v.pagoTarjeta) || 0
       } else if (v.metodoPago === 'tarjeta') {
         cardPay = parseFloat(v.total) || 0
       }
-      return s + cardPay
-    }, 0)
-    const comisionPct = parseFloat(perfilNegocio.comisionBancaria || 0) / 100
-    const totalComisionesBancarias = totalTarjetaVentas * comisionPct
+
+      if (cardPay > 0) {
+        totalTarjetaVentas += cardPay
+        const feeRes = calculateBankFee(cardPay, {
+          metodoPago: 'tarjeta',
+          tipoTarjeta: v.tipoTarjeta || 'general',
+          terminal: v.terminalObj,
+          perfilNegocio,
+          volumenVentasMes: ventasNetas
+        })
+        totalComisionesBancarias += feeRes.totalComision
+      }
+    })
 
     // EMPLOYER TAXES LFT
     const totalPatronal = nominasFiltradas.reduce((s, n) => s + (n.costoPatronalTotal || 0), 0)
@@ -157,11 +170,12 @@ export default function FinanzasSection() {
     const margenOperativo = ventasNetas > 0 ? (utilidadOperativa / ventasNetas) * 100 : 0
 
     // PUNTO DE EQUILIBRIO
-    const costoVariableUnitarioPromedio = ventasFiltradas.length > 0
-      ? (costoVentasTeorico + gastosVariables) / ventasFiltradas.reduce((s, v) => s + (v.cantidad || 0), 0)
+    const uniqueTicketsCount = new Set(ventasFiltradas.map(v => v.ticketId || v.id)).size || ventasFiltradas.length
+    const ticketPromedio = uniqueTicketsCount > 0
+      ? ventasBrutas / uniqueTicketsCount
       : 0
-    const ticketPromedio = ventasFiltradas.length > 0
-      ? ventasBrutas / ventasFiltradas.reduce((s, v) => s + (v.cantidad || 0), 0)
+    const costoVariableUnitarioPromedio = uniqueTicketsCount > 0
+      ? (costoVentasTeorico + gastosVariables) / uniqueTicketsCount
       : 0
     const margenContribucion = ticketPromedio - costoVariableUnitarioPromedio
     const puntoEquilibrioUnidades = margenContribucion > 0 ? Math.ceil(gastosFijos / margenContribucion) : 0

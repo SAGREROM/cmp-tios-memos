@@ -8,87 +8,138 @@ export function recalcularCostosInsumo(insumoId, insumos, presentaciones) {
   const presRelacionadas = presentaciones.filter(p => p.insumoId === insumoId);
 
   if (presRelacionadas.length > 0) {
-    const unitCosts = presRelacionadas.map(p => (parseFloat(p.costo) || 0) / (parseFloat(p.rend) || 1));
-    ins.costoBase = Math.max(...unitCosts);
-    ins.costoPromedio = unitCosts.reduce((a, b) => a + b, 0) / unitCosts.length;
-  } else {
+    const unitCosts = presRelacionadas.map(p => {
+      const c = parseFloat(p.costo ?? p.precioCompra ?? p.costoCompra ?? p.total ?? 0);
+      const r = parseFloat(p.rend ?? p.rendimiento ?? 1) || 1;
+      return c / r;
+    }).filter(c => c > 0);
+
+    if (unitCosts.length > 0) {
+      ins.costoBase = Math.max(...unitCosts);
+      ins.costoPromedio = unitCosts.reduce((a, b) => a + b, 0) / unitCosts.length;
+      ins.costoUltimo = unitCosts[unitCosts.length - 1];
+    }
+  }
+
+  if (!ins.costoPromedio && ins.costoBase) {
     ins.costoPromedio = ins.costoBase;
   }
 
   const mermaFactor = (ins.merma || 0) >= 100 ? 0.99 : ((ins.merma || 0) / 100);
-  ins.costo = ins.costoBase / (1 - mermaFactor);
+  const baseCost = ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costo || 0;
+  ins.costo = baseCost / (1 - mermaFactor);
   ins.total = ins.costo * (1 + ((ins.iva || 0) / 100));
 
   updated[insIndex] = ins;
   return updated;
 }
 
-// Cascade recalculation for sub-recipes and products
+// Cascade recalculation for sub-recipes and products (Calculates both latest and average costs)
 export function recalcularCascada(insumos, subRecetas, productos) {
   const memoSub = {};
 
   function getSubCostoUnitario(subId) {
-    if (memoSub[subId] !== undefined) return memoSub[subId].costoUnitario;
+    if (memoSub[subId] !== undefined && !memoSub[subId].calculating) {
+      return memoSub[subId];
+    }
     
     const sub = subRecetas.find(s => s.id === subId);
-    if (!sub) return 0;
+    if (!sub) return { costoTotal: 0, costoUnitario: 0, costoTotalPromedio: 0, costoUnitarioPromedio: 0 };
     
-    // To prevent infinite loop in case there's an existing cycle:
-    memoSub[subId] = { costoTotal: 0, costoUnitario: 0, calculating: true };
+    // Cycle protection
+    memoSub[subId] = { costoTotal: 0, costoUnitario: 0, costoTotalPromedio: 0, costoUnitarioPromedio: 0, calculating: true };
 
     let costoTotal = 0;
+    let costoTotalPromedio = 0;
+
     if (sub.items) {
       sub.items.forEach(item => {
         const itemId = item.id || item.insumoId;
         const itemTipo = item.tipo || 'ins';
+        const cant = parseFloat(item.cantidad) || 0;
         
         if (itemTipo === 'sub') {
           const subDep = memoSub[itemId];
-          if (subDep && subDep.calculating) {
-            // Cycle detected
-            return;
-          }
-          const costoUnitDep = getSubCostoUnitario(itemId);
-          costoTotal += (costoUnitDep * item.cantidad);
+          if (subDep && subDep.calculating) return;
+          const calculatedDep = getSubCostoUnitario(itemId);
+          costoTotal += (calculatedDep.costoUnitario * cant);
+          costoTotalPromedio += (calculatedDep.costoUnitarioPromedio * cant);
         } else {
           const ins = insumos.find(i => i.id === itemId);
           if (ins) {
-            costoTotal += ((ins.costo || 0) * item.cantidad);
+            const costUlt = parseFloat(ins.costoUltimo ?? ins.costo ?? 0);
+            const costProm = parseFloat(ins.costoPromedio ?? ins.costo ?? costUlt);
+            costoTotal += (costUlt * cant);
+            costoTotalPromedio += (costProm * cant);
           }
         }
       });
     }
 
-    const costoUnitario = sub.rend > 0 ? (costoTotal / sub.rend) : 0;
-    memoSub[subId] = { costoTotal, costoUnitario };
-    return costoUnitario;
+    const rend = parseFloat(sub.rend) || 1;
+    const costoUnitario = rend > 0 ? (costoTotal / rend) : 0;
+    const costoUnitarioPromedio = rend > 0 ? (costoTotalPromedio / rend) : 0;
+
+    const result = { costoTotal, costoUnitario, costoTotalPromedio, costoUnitarioPromedio, calculating: false };
+    memoSub[subId] = result;
+    return result;
   }
 
   // Calculate for all subRecetas
   const updatedSub = subRecetas.map(sub => {
-    getSubCostoUnitario(sub.id);
-    const calculated = memoSub[sub.id] || { costoTotal: 0, costoUnitario: 0 };
-    return { ...sub, costoTotal: calculated.costoTotal, costoUnitario: calculated.costoUnitario };
+    const calculated = getSubCostoUnitario(sub.id);
+    return {
+      ...sub,
+      costoTotal: calculated.costoTotal,
+      costoUnitario: calculated.costoUnitario,
+      costoTotalPromedio: calculated.costoTotalPromedio,
+      costoUnitarioPromedio: calculated.costoUnitarioPromedio
+    };
   });
 
   // Calculate for products
   const updatedProd = productos.map(prod => {
     let costoReceta = 0;
+    let costoRecetaPromedio = 0;
+
     (prod.items || []).forEach(item => {
       const itemId = item.id || item.insumoId;
       const itemTipo = item.tipo || item.type || 'ins';
+      const cant = parseFloat(item.cantidad) || 0;
+
       if (itemTipo === 'ins') {
         const ins = insumos.find(i => i.id === itemId);
-        if (ins) costoReceta += (ins.costo || 0) * item.cantidad;
+        if (ins) {
+          const cUlt = parseFloat(ins.costoUltimo ?? ins.costo ?? 0);
+          const cProm = parseFloat(ins.costoPromedio ?? ins.costo ?? cUlt);
+          costoReceta += (cUlt * cant);
+          costoRecetaPromedio += (cProm * cant);
+        }
       } else if (itemTipo === 'sub') {
         const sub = updatedSub.find(s => s.id === itemId);
-        if (sub) costoReceta += (sub.costoUnitario || 0) * item.cantidad;
+        if (sub) {
+          costoReceta += (sub.costoUnitario || 0) * cant;
+          costoRecetaPromedio += (sub.costoUnitarioPromedio || 0) * cant;
+        }
       }
     });
+
     const precioSinIva = prod.precio / (1 + ((prod.iva || 0) / 100));
     const foodCost = precioSinIva > 0 ? (costoReceta / precioSinIva) * 100 : 0;
+    const foodCostPromedio = precioSinIva > 0 ? (costoRecetaPromedio / precioSinIva) * 100 : 0;
     const margen = 100 - foodCost;
-    return { ...prod, costoReceta, precioSinIva, foodCost, margen };
+    const margenPromedio = 100 - foodCostPromedio;
+
+    return {
+      ...prod,
+      costoReceta,
+      costoRecetaPromedio,
+      precioSinIva,
+      foodCost,
+      foodCostPromedio,
+      margen,
+      margenPromedio
+    };
   });
 
   return { subRecetas: updatedSub, productos: updatedProd };

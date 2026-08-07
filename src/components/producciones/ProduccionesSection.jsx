@@ -3,7 +3,10 @@ import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Plus, AlertCircle, Eye } from 'lucide-react'
+import {
+  Printer, FileSpreadsheet, Trash2, Plus, AlertCircle, Eye,
+  User, CheckCircle2, XCircle, AlertTriangle, Clock, Layers, Edit3, Check
+} from 'lucide-react'
 
 const generateTempId = () => Date.now() + Math.random().toString(36).substr(2, 9)
 
@@ -12,18 +15,25 @@ export default function ProduccionesSection() {
     subRecetas,
     producciones,
     addProduccion,
+    updateProduccion,
     deleteItem,
     showMessage,
     fetchProducciones,
-    insumos // We need insumos to find ingredient names!
+    insumos,
+    empleados = [],
+    usuarioLogueado
   } = useApp()
 
   useEffect(() => {
     fetchProducciones()
   }, [fetchProducciones])
 
+  // Active user default for "preparadoPor"
+  const activeUserName = usuarioLogueado?.nombre || usuarioLogueado?.name || (empleados.length > 0 ? (empleados[0].nombre || empleados[0].name) : '')
+
   // Form states
   const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0])
+  const [preparadoPor, setPreparadoPor] = useState(activeUserName)
   const [subRecetaId, setSubRecetaId] = useState('')
   const [recipeSearch, setRecipeSearch] = useState('')
   const [showRecipeDropdown, setShowRecipeDropdown] = useState(false)
@@ -31,10 +41,24 @@ export default function ProduccionesSection() {
   const [notas, setNotas] = useState('')
   const [tempBatchList, setTempBatchList] = useState([])
 
-  // Delete modal state
+  // Keep preparadoPor synced if user context loads later
+  useEffect(() => {
+    if (!preparadoPor && activeUserName) {
+      setPreparadoPor(activeUserName)
+    }
+  }, [activeUserName, preparadoPor])
+
+  // Modals state
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null })
   const [showViewingModal, setShowViewingModal] = useState(false)
   const [viewingProd, setViewingProd] = useState(null)
+
+  // Status Confirmation Modal state (per-item status details)
+  const [confirmModal, setConfirmModal] = useState({
+    open: false,
+    prod: null,
+    itemsData: [] // Array of { subRecetaId, subRecetaNombre, unidad, cantidadPlanificada, cantidadReal, preparadoPor, estado, motivo }
+  })
 
   const selectedSub = subRecetas.find(s => s.id === subRecetaId)
   const parsedCantidad = parseFloat(cantidad) || 0
@@ -44,6 +68,16 @@ export default function ProduccionesSection() {
       (sub.nombre || '').toLowerCase().includes(recipeSearch.toLowerCase())
     )
   }, [subRecetas, recipeSearch])
+
+  // Helper to calculate status color code automatically based on typed quantity
+  const getAutoStatus = (valReal, valPlan) => {
+    const numReal = parseFloat(valReal)
+    const numPlan = parseFloat(valPlan) || 0
+    if (isNaN(numReal) || numReal <= 0) return 'No Realizada'
+    if (Math.abs(numReal - numPlan) < 0.0001) return 'Completada'
+    if (numReal < numPlan) return 'Incompleta'
+    return 'Excedente'
+  }
 
   function handleAddTempItem(e) {
     e.preventDefault()
@@ -59,6 +93,7 @@ export default function ProduccionesSection() {
     const newItem = {
       idTemp: generateTempId(),
       fecha,
+      preparadoPor: preparadoPor.trim() || activeUserName || 'Usuario Activo',
       subRecetaId,
       subRecetaNombre: selectedSub.nombre,
       cantidad: cantidad, // Raw string value for input editing
@@ -69,12 +104,13 @@ export default function ProduccionesSection() {
 
     setTempBatchList(prev => [...prev, newItem])
     
-    // Reset form
+    // Reset form fields but keep active user as default for next addition
     setSubRecetaId('')
     setRecipeSearch('')
     setCantidad('')
     setNotas('')
-    showMessage('Lote agregado a la lista.')
+    setPreparadoPor(activeUserName)
+    showMessage(`Lote de "${selectedSub.nombre}" asignado a ${newItem.preparadoPor} y agregado a la lista.`)
   }
 
   function handleRemoveTempItem(idTemp) {
@@ -89,6 +125,14 @@ export default function ProduccionesSection() {
     ))
   }
 
+  function handleUpdateTempPrep(idTemp, newPrepVal) {
+    setTempBatchList(prev => prev.map(item =>
+      item.idTemp === idTemp
+        ? { ...item, preparadoPor: newPrepVal }
+        : item
+    ))
+  }
+
   const handleRegisterAll = async () => {
     if (tempBatchList.length === 0) return
 
@@ -98,10 +142,14 @@ export default function ProduccionesSection() {
         subRecetaId: item.subRecetaId,
         subRecetaNombre: item.subRecetaNombre,
         cantidad: parsedQty,
+        cantidadReal: parsedQty,
+        preparadoPor: item.preparadoPor || activeUserName || 'Usuario Activo', // Preserve distinct preparador for this sub-recipe
+        estado: 'Pendiente',
         unidad: item.unidad,
         costoUnitario: item.costoUnitario,
         totalCosto: (item.costoUnitario || 0) * parsedQty,
-        notas: item.notas
+        notas: item.notas,
+        motivo: ''
       }
     }).filter(item => item.cantidad > 0)
 
@@ -110,20 +158,171 @@ export default function ProduccionesSection() {
       return
     }
 
+    // Get list of distinct preparadores for sheet level summary display
+    const prepList = Array.from(new Set(items.map(i => i.preparadoPor).filter(Boolean)))
+
     const data = {
-      fecha: tempBatchList[0].fecha, // Use the date of the first item
+      fecha: tempBatchList[0].fecha,
+      preparadoPor: prepList.join(', ') || activeUserName || 'Usuario Activo',
+      estado: 'Pendiente',
+      confirmada: false,
       items,
       creadoEn: new Date().toISOString()
     }
 
     await addProduccion(data)
     setTempBatchList([])
-    showMessage('Hoja de producción registrada con éxito.')
+    showMessage('Hoja de producción registrada con preparadores individuales por sub-receta. Confirma resultados en el historial.')
   }
 
   function handleDeleteConfirm() {
     deleteItem('produccion', deleteModal.id)
     setDeleteModal({ open: false, id: null })
+  }
+
+  // Open Status Confirmation Modal for itemized editing
+  const openStatusModal = (prod) => {
+    const items = prod.items || [{
+      subRecetaId: prod.subRecetaId,
+      subRecetaNombre: prod.subRecetaNombre,
+      cantidad: prod.cantidad || 0,
+      cantidadReal: prod.cantidadReal,
+      preparadoPor: prod.preparadoPor,
+      estado: prod.estado,
+      unidad: prod.unidad || 'L',
+      costoUnitario: prod.costoUnitario || 0,
+      notas: prod.notas,
+      motivo: prod.motivo
+    }]
+
+    const itemsData = items.map(item => {
+      const cantPlan = item.cantidad || 0
+      const cantReal = item.cantidadReal !== undefined && item.cantidadReal !== null ? item.cantidadReal : cantPlan
+      const initialStatus = item.estado || (prod.estado && prod.estado !== 'Pendiente' ? prod.estado : getAutoStatus(cantReal, cantPlan))
+      const prepUser = item.preparadoPor || prod.preparadoPor || activeUserName || 'Usuario'
+
+      return {
+        subRecetaId: item.subRecetaId,
+        subRecetaNombre: item.subRecetaNombre,
+        unidad: item.unidad || 'L',
+        cantidadPlanificada: cantPlan,
+        cantidadReal: cantReal,
+        preparadoPor: prepUser,
+        estado: initialStatus,
+        motivo: item.motivo || prod.motivo || ''
+      }
+    })
+
+    setConfirmModal({
+      open: true,
+      prod,
+      itemsData
+    })
+  }
+
+  // Handle Save Status per Item
+  const handleSaveStatus = async () => {
+    if (!confirmModal.prod) return
+
+    const { prod, itemsData } = confirmModal
+
+    const updatedItems = (prod.items || [{
+      subRecetaId: prod.subRecetaId,
+      subRecetaNombre: prod.subRecetaNombre,
+      cantidad: prod.cantidad || 0,
+      unidad: prod.unidad || 'L',
+      costoUnitario: prod.costoUnitario || 0
+    }]).map((item, idx) => {
+      const confirmItem = itemsData[idx] || {}
+      let finalQtyReal = parseFloat(confirmItem.cantidadReal)
+
+      if (isNaN(finalQtyReal)) {
+        finalQtyReal = item.cantidad || 0
+      }
+
+      const itemStatus = confirmItem.estado || getAutoStatus(finalQtyReal, item.cantidad || 0)
+
+      if (itemStatus === 'Completada') {
+        finalQtyReal = item.cantidad || 0
+      } else if (itemStatus === 'No Realizada') {
+        finalQtyReal = 0
+      }
+
+      return {
+        ...item,
+        preparadoPor: confirmItem.preparadoPor || item.preparadoPor || prod.preparadoPor || activeUserName,
+        estado: itemStatus,
+        cantidadReal: finalQtyReal,
+        motivo: confirmItem.motivo || ''
+      }
+    })
+
+    const allCompleted = updatedItems.every(i => i.estado === 'Completada')
+    const allCanceled = updatedItems.every(i => i.estado === 'No Realizada')
+    const hasPending = updatedItems.some(i => i.estado === 'Pendiente')
+    
+    let overallEstado = 'Completada'
+    if (allCanceled) overallEstado = 'No Realizada'
+    else if (hasPending) overallEstado = 'Pendiente'
+    else if (!allCompleted) overallEstado = 'Con Variaciones'
+
+    const isConfirmed = overallEstado !== 'No Realizada' && overallEstado !== 'Pendiente'
+    const prepList = Array.from(new Set(updatedItems.map(i => i.preparadoPor).filter(Boolean)))
+
+    const updatedData = {
+      ...prod,
+      preparadoPor: prepList.join(', ') || prod.preparadoPor || activeUserName,
+      estado: overallEstado,
+      confirmada: isConfirmed,
+      fechaConfirmacion: new Date().toISOString(),
+      items: updatedItems
+    }
+
+    await updateProduccion(prod.id, updatedData)
+    setConfirmModal({ open: false, prod: null, itemsData: [] })
+    showMessage('Resultados de producción e inventarios en almacén actualizados por sub-receta.')
+  }
+
+  // Render Status Badge helper
+  const renderStatusBadge = (estado = 'Pendiente') => {
+    switch (estado) {
+      case 'Completada':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shrink-0">
+            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Completada (100%)
+          </span>
+        )
+      case 'No Realizada':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-red-100 text-red-800 border border-red-300 shrink-0">
+            <XCircle className="w-3 h-3 text-red-600" /> No Realizada
+          </span>
+        )
+      case 'Incompleta':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+            <AlertTriangle className="w-3 h-3 text-amber-600" /> Incompleta
+          </span>
+        )
+      case 'Excedente':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-purple-100 text-purple-900 border border-purple-300 shrink-0">
+            <Plus className="w-3 h-3 text-purple-600" /> Excedente / De Más
+          </span>
+        )
+      case 'Con Variaciones':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-900 border border-blue-300 shrink-0">
+            <AlertCircle className="w-3 h-3 text-blue-600" /> Con Variaciones
+          </span>
+        )
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300 shrink-0">
+            <Clock className="w-3 h-3 text-amber-500" /> Pendiente
+          </span>
+        )
+    }
   }
 
   return (
@@ -147,6 +346,37 @@ export default function ProduccionesSection() {
                 />
               </div>
 
+              {/* Persona que Prepara (User Selector) */}
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Persona que Prepara esta Sub-receta</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <select
+                    value={preparadoPor}
+                    onChange={e => setPreparadoPor(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 pl-9 pr-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-sm font-semibold text-slate-700"
+                    required
+                  >
+                    <option value="">-- Seleccionar Usuario / Cocinero --</option>
+                    {usuarioLogueado && (
+                      <option value={usuarioLogueado.nombre || usuarioLogueado.name}>
+                        {usuarioLogueado.nombre || usuarioLogueado.name} (Usuario Activo)
+                      </option>
+                    )}
+                    {empleados.map(emp => {
+                      const empName = emp.nombre || emp.name
+                      if (usuarioLogueado && empName === (usuarioLogueado.nombre || usuarioLogueado.name)) return null
+                      return (
+                        <option key={emp.id || empName} value={empName}>
+                          {empName} {emp.rol ? `(${emp.rol})` : ''}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+              </div>
+
+              {/* Sub-receta selector */}
               <div className="relative">
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Sub-receta a Preparar</label>
                 <input
@@ -188,7 +418,7 @@ export default function ProduccionesSection() {
               </div>
 
               <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Cantidad Producida</label>
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Cantidad Producida (Planificada)</label>
                 <div className="relative">
                   <input
                     type="number"
@@ -211,7 +441,7 @@ export default function ProduccionesSection() {
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Notas / Bitácora</label>
                 <textarea
-                  placeholder="Ej. Preparado por chef Juan, lote de la mañana..."
+                  placeholder="Ej. Lote de la mañana, temperatura controlada..."
                   value={notas}
                   onChange={e => setNotas(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-sm h-20 resize-none"
@@ -220,7 +450,7 @@ export default function ProduccionesSection() {
 
               <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 flex gap-2 text-[10px] text-blue-700 leading-relaxed">
                 <AlertCircle className="w-4 h-4 shrink-0 text-blue-500" />
-                <span>Al registrar la hoja de producción, se calcularán y descontarán automáticamente los ingredientes de la receta de su stock teórico de almacén.</span>
+                <span>La hoja se registrará inicialmente como <strong>Pendiente</strong>. Los insumos y sub-recetas se afectarán en almacén cuando confirmes el resultado en el historial.</span>
               </div>
 
               <button
@@ -255,15 +485,41 @@ export default function ProduccionesSection() {
                 <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto pr-1">
                   {tempBatchList.map((item, idx) => (
                     <div key={item.idTemp || idx} className="flex justify-between items-center py-3">
-                      <div className="space-y-0.5">
+                      <div className="space-y-1">
                         <p className="font-bold text-slate-800 text-sm">{item.subRecetaNombre}</p>
-                        <div className="flex gap-2 text-[9px] font-extrabold uppercase">
+                        <div className="flex flex-wrap gap-2 text-[9px] font-extrabold uppercase items-center">
                           <span className="bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded">
                             {formatDateES(item.fecha)}
                           </span>
-                          {item.notes || item.notas && (
+                          
+                          {/* Editable Preparador selector directly in the Queue row */}
+                          <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg text-emerald-800">
+                            <User className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <select
+                              value={item.preparadoPor}
+                              onChange={e => handleUpdateTempPrep(item.idTemp, e.target.value)}
+                              className="bg-transparent text-emerald-950 font-black text-[10px] outline-none cursor-pointer"
+                            >
+                              {usuarioLogueado && (
+                                <option value={usuarioLogueado.nombre || usuarioLogueado.name}>
+                                  {usuarioLogueado.nombre || usuarioLogueado.name}
+                                </option>
+                              )}
+                              {empleados.map(emp => {
+                                const empName = emp.nombre || emp.name
+                                if (usuarioLogueado && empName === (usuarioLogueado.nombre || usuarioLogueado.name)) return null
+                                return (
+                                  <option key={emp.id || empName} value={empName}>
+                                    {empName}
+                                  </option>
+                                )
+                              })}
+                            </select>
+                          </div>
+
+                          {item.notas && (
                             <span className="bg-slate-50 text-slate-500 px-1.5 py-0.5 rounded normal-case font-semibold italic text-[10px]">
-                              {item.notes || item.notas}
+                              {item.notas}
                             </span>
                           )}
                         </div>
@@ -299,10 +555,13 @@ export default function ProduccionesSection() {
         </div>
       </div>
 
-      {/* ── BOTTOM SECTION: HISTORY LIST ── */}
+      {/* ── BOTTOM SECTION: SLEEK & COMPACT HISTORY TABLE ── */}
       <div id="produccion-table-panel" className="glass-card rounded-3xl overflow-hidden shadow-md bg-white border border-slate-100">
         <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <h3 className="font-black text-sm text-slate-600 uppercase tracking-widest">Historial de Hojas de Producción</h3>
+          <div>
+            <h3 className="font-black text-sm text-slate-700 uppercase tracking-widest">Historial de Hojas de Producción</h3>
+            <p className="text-[11px] text-slate-400 mt-0.5">Especifica y confirma el resultado individual de cada sub-receta para actualizar el almacén.</p>
+          </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => printDataTable('produccion-table-panel', 'Historial de Producción')}
@@ -322,17 +581,17 @@ export default function ProduccionesSection() {
         </div>
 
         <div className="overflow-x-auto db-scroll">
-          <table className="w-full text-left border-collapse text-sm">
+          <table className="w-full text-left border-collapse text-xs">
             <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
               <tr>
-                <th className="px-6 py-4">Fecha</th>
-                <th className="px-6 py-4">Detalle de la Hoja (Sub-recetas)</th>
-                <th className="px-6 py-4 text-center">Lotes</th>
-                <th className="px-6 py-4 text-right">Costo Estimado Total</th>
-                <th className="px-6 py-4 text-right">Acción</th>
+                <th className="px-5 py-3">Fecha / Preparadores</th>
+                <th className="px-5 py-3">Detalle de Producciones por Sub-receta (con Preparador)</th>
+                <th className="px-5 py-3 text-center">Estado General</th>
+                <th className="px-5 py-3 text-right">Costo Estimado</th>
+                <th className="px-5 py-3 text-right">Acción</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white text-xs">
+            <tbody className="divide-y divide-slate-100 bg-white">
               {producciones.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="px-6 py-12 text-center text-slate-400 italic">
@@ -345,51 +604,112 @@ export default function ProduccionesSection() {
                     subRecetaId: prod.subRecetaId,
                     subRecetaNombre: prod.subRecetaNombre,
                     cantidad: prod.cantidad || 0,
+                    cantidadReal: prod.cantidadReal,
+                    preparadoPor: prod.preparadoPor,
+                    estado: prod.estado,
                     unidad: prod.unidad || 'L',
                     costoUnitario: prod.costoUnitario || 0,
                     totalCosto: (prod.costoUnitario || 0) * (prod.cantidad || 0),
-                    notas: prod.notas
+                    notas: prod.notas,
+                    motivo: prod.motivo
                   }]
                   
                   const totalCostoEstimado = items.reduce((sum, item) => sum + (item.totalCosto || 0), 0)
+                  
+                  // Extract all distinct preparadores involved in this production sheet
+                  const prepList = Array.from(new Set(items.map(i => i.preparadoPor || prod.preparadoPor).filter(Boolean)))
+                  const displayPrepStr = prepList.length > 0 ? prepList.join(', ') : (prod.preparadoPor || 'No especificado')
 
                   return (
-                    <tr key={prod.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="px-6 py-4 font-bold text-slate-500">{formatDateES(prod.fecha)}</td>
-                      <td className="px-6 py-4">
-                        <div className="space-y-2">
-                          {items.map((item, idx) => (
-                            <div key={idx} className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-800 text-sm">{item.subRecetaNombre}</span>
-                              <span className="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-md font-black text-[9px] uppercase">
-                                {typeof item.cantidad === 'number' ? item.cantidad.toFixed(2) : parseFloat(item.cantidad || 0).toFixed(2)} {item.unidad}
-                              </span>
-                              {item.notas && (
-                                <span className="text-[10px] text-slate-400 italic font-medium">({item.notas})</span>
-                              )}
-                            </div>
-                          ))}
+                    <tr key={prod.id} className="hover:bg-slate-50/60 transition-colors">
+                      {/* Fecha / Preparadores */}
+                      <td className="px-5 py-3.5 align-middle whitespace-nowrap">
+                        <div className="space-y-1">
+                          <p className="font-extrabold text-slate-700 text-xs">{formatDateES(prod.fecha)}</p>
+                          <div className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100 max-w-[160px] truncate" title={displayPrepStr}>
+                            <User className="w-3 h-3 text-emerald-600 shrink-0" /> <span className="truncate">{displayPrepStr}</span>
+                          </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4 text-center font-bold text-slate-600">
-                        {items.length} {items.length === 1 ? 'lote' : 'lotes'}
+
+                      {/* Sub-recipes compact inline rows with explicit Preparador per sub-recipe */}
+                      <td className="px-5 py-3.5 align-middle">
+                        <div className="space-y-2 divide-y divide-slate-100">
+                          {items.map((item, idx) => {
+                            const cantPlan = parseFloat(item.cantidad || 0)
+                            const cantReal = item.cantidadReal !== undefined && item.cantidadReal !== null ? parseFloat(item.cantidadReal) : cantPlan
+                            const itemStatus = item.estado || prod.estado || 'Pendiente'
+                            const itemPrep = item.preparadoPor || prod.preparadoPor || 'Usuario'
+
+                            return (
+                              <div key={idx} className={`${idx > 0 ? 'pt-2' : ''} flex flex-wrap items-center gap-x-3 gap-y-1.5`}>
+                                <div className="flex items-center gap-1.5 min-w-[160px]">
+                                  <span className="font-extrabold text-slate-800 text-xs">{item.subRecetaNombre}</span>
+                                  <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100" title={`Preparado por: ${itemPrep}`}>
+                                    <User className="w-2.5 h-2.5 text-emerald-600" /> {itemPrep}
+                                  </span>
+                                </div>
+                                
+                                <div className="flex items-center gap-1">
+                                  <span className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-bold text-[10px] uppercase border border-blue-100">
+                                    Plan: {cantPlan.toFixed(2)} {item.unidad}
+                                  </span>
+                                  {itemStatus !== 'Pendiente' && itemStatus !== 'Completada' && itemStatus !== 'No Realizada' && (
+                                    <span className="bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold text-[10px] uppercase border border-amber-200">
+                                      Real: {cantReal.toFixed(2)} {item.unidad}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {renderStatusBadge(itemStatus)}
+
+                                {item.motivo && (
+                                  <span className="text-[10px] text-amber-800 italic bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
+                                    Motivo: {item.motivo}
+                                  </span>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
                       </td>
-                      <td className="px-6 py-4 text-right font-bold text-slate-500">${formatCurrency(totalCostoEstimado)}</td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+
+                      {/* Estado General & Confirm Button */}
+                      <td className="px-5 py-3.5 text-center align-middle whitespace-nowrap">
+                        <div className="flex flex-col items-center gap-1">
+                          {renderStatusBadge(prod.estado)}
+                          <button
+                            onClick={() => openStatusModal(prod)}
+                            className="text-[10px] font-extrabold text-blue-600 hover:text-blue-800 transition-all cursor-pointer inline-flex items-center gap-1 mt-0.5 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200"
+                            title="Editar resultado e individualizar preparadores por sub-receta"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            {prod.estado && prod.estado !== 'Pendiente' ? 'Editar Resultados' : 'Confirmar Producción'}
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* Costo Estimado */}
+                      <td className="px-5 py-3.5 text-right font-extrabold text-slate-800 align-middle whitespace-nowrap text-xs">
+                        ${formatCurrency(totalCostoEstimado)}
+                      </td>
+
+                      {/* Acciones */}
+                      <td className="px-5 py-3.5 text-right align-middle whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={() => {
                               setViewingProd(prod)
                               setShowViewingModal(true)
                             }}
-                            className="text-slate-400 hover:text-blue-600 p-2 rounded-lg hover:bg-blue-50 transition-all cursor-pointer inline-flex items-center"
-                            title="Visualizar Receta e Ingredientes"
+                            className="text-slate-400 hover:text-blue-600 p-1.5 rounded-lg hover:bg-blue-50 transition-all cursor-pointer inline-flex items-center"
+                            title="Visualizar Receta e Ingredientes (Modal Grande)"
                           >
                             <Eye className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => setDeleteModal({ open: true, id: prod.id })}
-                            className="text-slate-300 hover:text-red-500 p-2 rounded-lg hover:bg-red-50 transition-all cursor-pointer inline-flex items-center"
+                            className="text-slate-300 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition-all cursor-pointer inline-flex items-center"
                             title="Anular Hoja de Producción"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -405,24 +725,274 @@ export default function ProduccionesSection() {
         </div>
       </div>
 
+      {/* MODAL DE CONFIRMACIÓN DE ESTADO Y PREPARADOR POR SUB-RECETA */}
+      {confirmModal.open && confirmModal.prod && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-center justify-center animate-in fade-in duration-200 p-4">
+          <div className="bg-white rounded-3xl w-full max-w-3xl shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95 duration-200">
+            {/* Modal Header */}
+            <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5 text-blue-400" />
+                <div>
+                  <h3 className="font-bold text-base">Resultado de Producción y Asignación de Preparadores</h3>
+                  <p className="text-[11px] text-slate-400">Asigna o ajusta la persona que preparó cada sub-receta y especifica sus cantidades reales.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmModal({ open: false, prod: null, itemsData: [] })}
+                className="text-slate-400 hover:text-white transition-colors text-xl font-bold"
+              >
+                &times;
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto db-scroll">
+              <div className="flex justify-between items-center bg-blue-50 border border-blue-100 p-3 rounded-2xl">
+                <span className="text-xs font-bold text-blue-900">¿Todas las producciones se hicieron al 100%?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmModal(prev => ({
+                      ...prev,
+                      itemsData: prev.itemsData.map(it => ({ ...it, estado: 'Completada', cantidadReal: it.cantidadPlanificada }))
+                    }))
+                  }}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] uppercase px-3 py-1.5 rounded-xl shadow-sm transition-all cursor-pointer"
+                >
+                  🟢 Restablecer Todas a 100% (Completadas)
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {confirmModal.itemsData.map((item, idx) => (
+                  <div key={idx} className="bg-slate-50/90 p-4.5 rounded-2xl border border-slate-200 space-y-3.5 shadow-sm">
+                    {/* Header with Title, Preparador Selector, and Automatic Color Code Badge */}
+                    <div className="flex flex-wrap justify-between items-center border-b border-slate-200 pb-2.5 gap-2">
+                      <div>
+                        <h4 className="font-extrabold text-slate-800 text-sm">{item.subRecetaNombre}</h4>
+                        <span className="text-[10px] font-bold text-slate-500">
+                          Cantidad Planificada: <strong className="text-slate-700">{item.cantidadPlanificada} {item.unidad}</strong>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        {/* Selector for Preparador per sub-recipe item */}
+                        <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-xl">
+                          <User className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <select
+                            value={item.preparadoPor}
+                            onChange={e => {
+                              const val = e.target.value
+                              setConfirmModal(prev => {
+                                const next = [...prev.itemsData]
+                                next[idx] = { ...next[idx], preparadoPor: val }
+                                return { ...prev, itemsData: next }
+                              })
+                            }}
+                            className="bg-transparent text-emerald-950 font-extrabold text-xs outline-none cursor-pointer"
+                          >
+                            {usuarioLogueado && (
+                              <option value={usuarioLogueado.nombre || usuarioLogueado.name}>
+                                {usuarioLogueado.nombre || usuarioLogueado.name}
+                              </option>
+                            )}
+                            {empleados.map(emp => {
+                              const empName = emp.nombre || emp.name
+                              if (usuarioLogueado && empName === (usuarioLogueado.nombre || usuarioLogueado.name)) return null
+                              return (
+                                <option key={emp.id || empName} value={empName}>
+                                  {empName}
+                                </option>
+                              )
+                            })}
+                          </select>
+                        </div>
+
+                        {renderStatusBadge(item.estado)}
+                      </div>
+                    </div>
+
+                    {/* Quantity Input & Motive Input */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
+                          Cantidad Real Producida (Escribe el número):
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={item.cantidadReal}
+                            onChange={e => {
+                              const val = e.target.value
+                              const autoStatus = getAutoStatus(val, item.cantidadPlanificada)
+                              setConfirmModal(prev => {
+                                const next = [...prev.itemsData]
+                                next[idx] = {
+                                  ...next[idx],
+                                  cantidadReal: val,
+                                  estado: autoStatus
+                                }
+                                return { ...prev, itemsData: next }
+                              })
+                            }}
+                            className={`w-full border px-3.5 py-2 rounded-xl text-sm font-bold outline-none transition-all ${
+                              item.estado === 'Completada' ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950 focus:ring-2 focus:ring-emerald-400' :
+                              item.estado === 'Incompleta' ? 'bg-amber-50/80 border-amber-300 text-amber-950 focus:ring-2 focus:ring-amber-400' :
+                              item.estado === 'Excedente' ? 'bg-purple-50/80 border-purple-300 text-purple-950 focus:ring-2 focus:ring-purple-400' :
+                              'bg-red-50/80 border-red-300 text-red-950 focus:ring-2 focus:ring-red-400'
+                            }`}
+                            placeholder="0.00"
+                          />
+                          <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-black text-slate-400 uppercase">
+                            {item.unidad}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
+                          Motivo / Justificación {item.estado !== 'Completada' && <span className="text-amber-600 font-bold">*</span>}:
+                        </label>
+                        <input
+                          type="text"
+                          value={item.motivo}
+                          onChange={e => {
+                            const val = e.target.value
+                            setConfirmModal(prev => {
+                              const next = [...prev.itemsData]
+                              next[idx] = { ...next[idx], motivo: val }
+                              return { ...prev, itemsData: next }
+                            })
+                          }}
+                          className="w-full bg-white border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
+                          placeholder={item.estado === 'Completada' ? 'Opcional' : 'Ej. Derramado, merma, insumos insuficientes...'}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Quick status selector buttons */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[9px] font-bold text-slate-400 uppercase mr-1">Forzar Estado:</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmModal(prev => {
+                            const next = [...prev.itemsData]
+                            next[idx] = { ...next[idx], estado: 'Completada', cantidadReal: item.cantidadPlanificada }
+                            return { ...prev, itemsData: next }
+                          })
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all cursor-pointer ${
+                          item.estado === 'Completada' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        🟢 Completada
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmModal(prev => {
+                            const next = [...prev.itemsData]
+                            next[idx] = { ...next[idx], estado: 'Incompleta' }
+                            return { ...prev, itemsData: next }
+                          })
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all cursor-pointer ${
+                          item.estado === 'Incompleta' ? 'bg-amber-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        🟡 Incompleta
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmModal(prev => {
+                            const next = [...prev.itemsData]
+                            next[idx] = { ...next[idx], estado: 'Excedente' }
+                            return { ...prev, itemsData: next }
+                          })
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all cursor-pointer ${
+                          item.estado === 'Excedente' ? 'bg-purple-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        🟣 Excedente
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmModal(prev => {
+                            const next = [...prev.itemsData]
+                            next[idx] = { ...next[idx], estado: 'No Realizada', cantidadReal: 0 }
+                            return { ...prev, itemsData: next }
+                          })
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all cursor-pointer ${
+                          item.estado === 'No Realizada' ? 'bg-red-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        🔴 No Realizada
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-800 leading-relaxed">
+                <strong>Afectación en Almacén:</strong> Al guardar, se sumará al almacén el número exacto producido y se descontará la proporción de insumos requerida según el código de color asignado.
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="bg-slate-50 px-6 py-4 flex justify-between items-center border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setConfirmModal({ open: false, prod: null, itemsData: [] })}
+                className="bg-slate-100 text-slate-600 font-bold text-xs px-5 py-2.5 rounded-xl hover:bg-slate-200 cursor-pointer"
+              >
+                CANCELAR
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveStatus}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-6 py-2.5 rounded-xl shadow-md shadow-emerald-100 cursor-pointer flex items-center gap-1.5 uppercase tracking-wider"
+              >
+                <Check className="w-4 h-4" /> GUARDAR Y AFECTAR ALMACÉN
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <DeleteModal
         open={deleteModal.open}
-        text="¿Desea anular esta hoja de producción? Se restablecerán las cantidades teóricas de los ingredientes y de las sub-recetas en el almacén."
+        text="¿Desea anular esta hoja de producción? Se removerá del sistema y no afectará existencias teóricas."
         onConfirm={handleDeleteConfirm}
         onCancel={() => setDeleteModal({ open: false, id: null })}
       />
 
-      {/* MODAL DE VISUALIZACIÓN E IMPRESIÓN DE HOJA DE INGREDIENTES */}
+      {/* MODAL EJECUTIVO AMPLIADO (MAX-W-6XL) DE VISUALIZACIÓN E IMPRESIÓN DE HOJA DE INGREDIENTES */}
       {showViewingModal && viewingProd && (() => {
         const items = viewingProd.items || [{
           subRecetaId: viewingProd.subRecetaId,
           subRecetaNombre: viewingProd.subRecetaNombre,
           cantidad: viewingProd.cantidad || 0,
+          cantidadReal: viewingProd.cantidadReal,
+          preparadoPor: viewingProd.preparadoPor,
+          estado: viewingProd.estado,
           unidad: viewingProd.unidad || 'L',
           costoUnitario: viewingProd.costoUnitario || 0,
           totalCosto: (viewingProd.costoUnitario || 0) * (viewingProd.cantidad || 0),
-          notas: viewingProd.notas
+          notas: viewingProd.notas,
+          motivo: viewingProd.motivo
         }]
+
+        const prepList = Array.from(new Set(items.map(i => i.preparadoPor || viewingProd.preparadoPor).filter(Boolean)))
+        const displayPrep = prepList.length > 0 ? prepList.join(', ') : (viewingProd.preparadoPor || 'No especificado')
 
         const handlePrintRecipeSheet = () => {
           const printContainer = document.getElementById('print-container')
@@ -439,47 +1009,59 @@ export default function ProduccionesSection() {
         }
 
         return (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center animate-in no-print p-4">
-            <div className="bg-white rounded-3xl w-full max-w-3xl shadow-2xl m-4 flex flex-col max-h-[85vh] border border-slate-100 animate-in zoom-in-95 duration-200">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center animate-in no-print p-4 sm:p-6">
+            <div className="bg-white rounded-3xl w-full max-w-6xl shadow-2xl flex flex-col max-h-[90vh] border border-slate-100 animate-in zoom-in-95 duration-200 overflow-hidden">
               {/* Modal Header */}
-              <div className="bg-slate-900 text-white px-6 py-4 flex justify-between items-center rounded-t-3xl">
-                <h3 className="font-bold text-base flex items-center gap-2">
-                  <Eye className="w-5 h-5 text-blue-500" /> Detalle de Recetas de Producción
-                </h3>
+              <div className="bg-slate-900 text-white px-8 py-5 flex justify-between items-center border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <Eye className="w-6 h-6 text-blue-400" />
+                  <div>
+                    <h3 className="font-extrabold text-lg text-white">Detalle de Recetas de Producción</h3>
+                    <p className="text-xs text-slate-400">Inspección ampliada de la hoja de preparación, ingredientes y procedimiento.</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setShowViewingModal(false)
                     setViewingProd(null)
                   }}
-                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-xl font-bold font-mono"
+                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-2xl font-bold font-mono"
                 >
                   &times;
                 </button>
               </div>
 
-              {/* Modal Content */}
-              <div id="print-recipe-modal-content" className="flex-1 overflow-y-auto p-6 space-y-6 db-scroll">
+              {/* Modal Content / Printed Content */}
+              <div id="print-recipe-modal-content" className="flex-1 overflow-y-auto p-8 space-y-6 db-scroll bg-slate-50/50">
+                <style>{`
+                  @media print {
+                    .recipe-print-page {
+                      page-break-after: always !important;
+                      break-after: page !important;
+                      margin-bottom: 0 !important;
+                      padding: 20px !important;
+                      border: none !important;
+                      box-shadow: none !important;
+                    }
+                    .recipe-print-page:last-child {
+                      page-break-after: avoid !important;
+                      break-after: avoid !important;
+                    }
+                  }
+                `}</style>
                 <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
-                  {/* Document Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #3b82f6', paddingBottom: '15px', marginBottom: '20px' }}>
-                    <div>
-                      <h2 style={{ fontSize: '20px', fontWeight: '800', margin: '0', color: '#1e293b' }}>HOJA DE INGREDIENTES PARA PRODUCCIÓN</h2>
-                      <p style={{ fontSize: '12px', color: '#64748b', margin: '5px 0 0 0' }}>Detalle de insumos necesarios para la preparación de los lotes seleccionados.</p>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <p style={{ fontSize: '10px', color: '#64748b', margin: '0', fontWeight: 'bold', textTransform: 'uppercase' }}>Fecha de Producción</p>
-                      <p style={{ fontSize: '13px', color: '#334155', margin: '3px 0 0 0', fontWeight: 'bold' }}>{formatDateES(viewingProd.fecha)}</p>
-                    </div>
-                  </div>
-
-                  {/* Recetas details */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {/* Recetas details (Each recipe is its own printed page) */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                     {items.map((item, itemIdx) => {
                       const sub = subRecetas.find(s => s.id === item.subRecetaId)
-                      const preparedQty = parseFloat(item.cantidad) || 0
+                      const cantPlan = parseFloat(item.cantidad) || 0
+                      const cantReal = item.cantidadReal !== undefined && item.cantidadReal !== null ? parseFloat(item.cantidadReal) : cantPlan
+                      const itemStatus = item.estado || viewingProd.estado || 'Pendiente'
+                      const itemPrep = item.preparadoPor || viewingProd.preparadoPor || 'Usuario'
                       const yieldVal = sub ? (parseFloat(sub.rend) || 1) : 1
-                      const ratio = preparedQty / yieldVal
+                      const ratio = cantReal / yieldVal
+                      const procText = sub?.procedimiento || sub?.instrucciones || item.procedimiento || ''
 
                       // Calculate ingredients needed
                       const neededIngredients = sub && sub.items ? sub.items.map(ing => {
@@ -494,40 +1076,88 @@ export default function ProduccionesSection() {
                       }) : []
 
                       return (
-                        <div key={itemIdx} style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '20px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #cbd5e1', paddingBottom: '10px', marginBottom: '15px' }}>
-                            <h4 style={{ fontSize: '15px', fontWeight: '800', margin: '0', color: '#1e293b' }}>{item.subRecetaNombre}</h4>
-                            <span style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', padding: '4px 10px', borderRadius: '8px', fontSize: '11px', fontWeight: '900', textTransform: 'uppercase' }}>
-                              Cantidad a preparar: {preparedQty} {item.unidad}
-                            </span>
+                        <div
+                          key={itemIdx}
+                          className="recipe-print-page"
+                          style={{
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '20px',
+                            padding: '24px',
+                            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.03)',
+                            pageBreakAfter: itemIdx < items.length - 1 ? 'always' : 'auto',
+                            breakAfter: itemIdx < items.length - 1 ? 'page' : 'auto'
+                          }}
+                        >
+                          {/* Standalone Page Header */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #2563eb', paddingBottom: '14px', marginBottom: '18px' }}>
+                            <div>
+                              <h2 style={{ fontSize: '20px', fontWeight: '900', margin: '0', color: '#0f172a', letterSpacing: '-0.02em' }}>HOJA DE PRODUCCIÓN DE RECETA</h2>
+                              <p style={{ fontSize: '12px', color: '#64748b', margin: '4px 0 0 0', fontWeight: '500' }}>
+                                Receta {itemIdx + 1} de {items.length} • Detalle de insumos requeridos
+                              </p>
+                            </div>
+                            <div style={{ textAlign: 'right' }}>
+                              <p style={{ fontSize: '10px', color: '#64748b', margin: '0', fontWeight: '800', textTransform: 'uppercase' }}>FECHA DE PRODUCCIÓN</p>
+                              <p style={{ fontSize: '13px', color: '#1e293b', margin: '2px 0 4px 0', fontWeight: '900' }}>{formatDateES(viewingProd.fecha)}</p>
+                              <div style={{ display: 'inline-block', backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: '800' }}>
+                                👤 Preparado Por: {itemPrep}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Sub-recipe Title and Target Quantity */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '14px 18px', borderRadius: '12px', marginBottom: '18px' }}>
+                            <div>
+                              <h3 style={{ fontSize: '18px', fontWeight: '900', margin: '0', color: '#0f172a' }}>{item.subRecetaNombre}</h3>
+                              {sub?.area && (
+                                <span style={{ fontSize: '11px', color: '#475569', fontWeight: '600' }}>Área: {sub.area}</span>
+                              )}
+                            </div>
+                            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                              <span style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', padding: '6px 14px', borderRadius: '10px', fontSize: '12px', fontWeight: '900', textTransform: 'uppercase' }}>
+                                CANTIDAD OBJETIVO: {cantPlan} {item.unidad}
+                              </span>
+                              {itemStatus !== 'Pendiente' && itemStatus !== 'Completada' && itemStatus !== 'No Realizada' && (
+                                <span style={{ backgroundColor: '#fef3c7', border: '1px solid #fde68a', color: '#92400e', padding: '6px 14px', borderRadius: '10px', fontSize: '12px', fontWeight: '900', textTransform: 'uppercase' }}>
+                                  Real: {cantReal} {item.unidad}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           {item.notas && (
-                            <div style={{ fontSize: '11px', color: '#475569', backgroundColor: '#fff', border: '1px solid #f1f5f9', padding: '10px', borderRadius: '8px', marginBottom: '15px', fontStyle: 'italic' }}>
-                              <strong>Notas:</strong> {item.notas}
+                            <div style={{ fontSize: '11px', color: '#334155', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '10px 14px', borderRadius: '8px', marginBottom: '16px', fontStyle: 'italic' }}>
+                              <strong>Notas / Instrucciones:</strong> {item.notas}
+                            </div>
+                          )}
+
+                          {item.motivo && (
+                            <div style={{ fontSize: '11px', color: '#92400e', backgroundColor: '#fffbeb', border: '1px solid #fef3c7', padding: '10px 14px', borderRadius: '8px', marginBottom: '16px', fontWeight: '600' }}>
+                              <strong>Motivo de Variación:</strong> {item.motivo}
                             </div>
                           )}
 
                           {/* Ingredients Table */}
-                          <div>
-                            <h5 style={{ fontSize: '10px', fontWeight: '900', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 8px 0' }}>Ingredientes de la Receta</h5>
+                          <div style={{ marginBottom: '20px' }}>
+                            <h5 style={{ fontSize: '11px', fontWeight: '900', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 10px 0' }}>Ingredientes e Insumos Requeridos</h5>
                             {neededIngredients.length === 0 ? (
-                              <p style={{ fontSize: '11px', color: '#94a3b8', fontStyle: 'italic', margin: '0' }}>Sin ingredientes definidos.</p>
+                              <p style={{ fontSize: '12px', color: '#94a3b8', fontStyle: 'italic', margin: '0' }}>Sin ingredientes definidos para esta sub-receta.</p>
                             ) : (
-                              <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#fff' }}>
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px' }}>
+                              <div style={{ border: '1px solid #cbd5e1', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#fff' }}>
+                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                                   <thead>
-                                    <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
-                                      <th style={{ padding: '8px 12px', color: '#64748b', fontWeight: '800' }}>Ingrediente / Insumo</th>
-                                      <th style={{ padding: '8px 12px', color: '#64748b', fontWeight: '800', textAlign: 'right' }}>Cantidad</th>
+                                    <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '2px solid #cbd5e1', textAlign: 'left' }}>
+                                      <th style={{ padding: '8px 14px', color: '#334155', fontWeight: '900', fontSize: '10px', textTransform: 'uppercase' }}>Ingrediente / Insumo</th>
+                                      <th style={{ padding: '8px 14px', color: '#334155', fontWeight: '900', fontSize: '10px', textTransform: 'uppercase', textAlign: 'right' }}>Cantidad Requerida</th>
                                     </tr>
                                   </thead>
                                   <tbody>
                                     {neededIngredients.map((ing, ingIdx) => (
-                                      <tr key={ingIdx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                        <td style={{ padding: '8px 12px', color: '#334155', fontWeight: 'bold' }}>{ing.nombre}</td>
-                                        <td style={{ padding: '8px 12px', color: '#0f172a', fontWeight: '900', textAlign: 'right' }}>
-                                          {ing.cantidad.toFixed(3)} <span style={{ color: '#64748b', fontSize: '9px', fontWeight: 'bold', textTransform: 'uppercase' }}>{ing.unidad}</span>
+                                      <tr key={ingIdx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: ingIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                        <td style={{ padding: '8px 14px', color: '#1e293b', fontWeight: '700' }}>{ing.nombre}</td>
+                                        <td style={{ padding: '8px 14px', color: '#0f172a', fontWeight: '900', textAlign: 'right' }}>
+                                          {ing.cantidad.toFixed(3)} <span style={{ color: '#64748b', fontSize: '10px', fontWeight: 'bold', textTransform: 'uppercase' }}>{ing.unidad}</span>
                                         </td>
                                       </tr>
                                     ))}
@@ -536,6 +1166,18 @@ export default function ProduccionesSection() {
                               </div>
                             )}
                           </div>
+
+                          {/* 📖 Procedimiento / Pasos de Preparación (Si cuenta con él) */}
+                          {procText && procText.trim().length > 0 && (
+                            <div style={{ marginBottom: '20px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '16px' }}>
+                              <h5 style={{ fontSize: '11px', fontWeight: '900', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.05em', margin: '0 0 8px 0' }}>
+                                📖 PROCEDIMIENTO Y PASOS DE PREPARACIÓN
+                              </h5>
+                              <div style={{ fontSize: '12px', color: '#334155', lineHeight: '1.6', whiteSpace: 'pre-line', fontWeight: '500' }}>
+                                {procText}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )
                     })}
@@ -544,23 +1186,23 @@ export default function ProduccionesSection() {
               </div>
 
               {/* Modal Footer */}
-              <div className="bg-slate-50 px-6 py-4 flex justify-between items-center rounded-b-3xl border-t border-slate-200">
+              <div className="bg-slate-50 px-8 py-5 flex justify-between items-center rounded-b-3xl border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => {
                     setShowViewingModal(false)
                     setViewingProd(null)
                   }}
-                  className="bg-slate-100 text-slate-600 font-bold text-xs px-5 py-3 rounded-xl hover:bg-slate-200 cursor-pointer"
+                  className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-extrabold text-xs px-6 py-3 rounded-xl transition-all cursor-pointer uppercase tracking-wider"
                 >
                   CERRAR
                 </button>
                 <button
                   type="button"
                   onClick={handlePrintRecipeSheet}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-6 py-3 rounded-xl shadow-md shadow-blue-100 cursor-pointer flex items-center gap-1.5"
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-black text-xs px-7 py-3 rounded-xl shadow-md shadow-blue-100 transition-all cursor-pointer flex items-center gap-2 uppercase tracking-wider"
                 >
-                  <Printer className="w-4 h-4" /> IMPRIMIR HOJA Y RECETAS
+                  <Printer className="w-4.5 h-4.5" /> IMPRIMIR
                 </button>
               </div>
             </div>

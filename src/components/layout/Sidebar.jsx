@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
+import { getUserPermissions } from '../../utils/permissions'
 import {
   LayoutDashboard,
   Wheat,
@@ -53,20 +54,21 @@ const navItems = [
 ]
 
 export default function Sidebar() {
-  const { eventos, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar } = useApp()
+  const { insumos, presentaciones, eventos, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar } = useApp()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
 
-  const isCajero = usuarioLogueado?.rango === 'cajero'
+  const allowedPaths = getUserPermissions(usuarioLogueado)
 
-  // Filter items
+  // Filter nav items based on user's specific allowed module paths
   const filteredNavItems = navItems.filter((item) => {
-    if (isCajero) {
-      // Cashier only sees Operating divider and Comandero path
-      if (item.type === 'divider') {
-        return item.label === 'Operacion & Control'
-      }
-      return item.path === '/ventas'
+    if (item.type === 'divider') return true
+    return allowedPaths.includes(item.path)
+  }).filter((item, idx, arr) => {
+    // Remove empty dividers
+    if (item.type === 'divider') {
+      const nextItem = arr[idx + 1]
+      return nextItem && nextItem.type !== 'divider'
     }
     return true
   })
@@ -77,6 +79,10 @@ export default function Sidebar() {
     evDate.setHours(0,0,0,0)
     return evDate >= hoy && ev.estadoPago !== 'Pagado 100%'
   }).length
+
+  const pendingQuickInsumosCount = (insumos || []).filter(i => i.esRegistroRapido && !i.completado).length
+  const pendingQuickPresCount = (presentaciones || []).filter(p => p.esRegistroRapido && !p.completado).length
+  const totalPendingQuickInsumos = pendingQuickInsumosCount + pendingQuickPresCount
 
   useEffect(() => {
     setMobileOpen(false)
@@ -205,6 +211,11 @@ export default function Sidebar() {
                 </span>
                 {item.badge && pendientes > 0 && (
                   <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm">{pendientes}</span>
+                )}
+                {item.path === '/insumos' && totalPendingQuickInsumos > 0 && (
+                  <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md animate-pulse" title={`${totalPendingQuickInsumos} insumos/presentaciones pendientes de revisar`}>
+                    {totalPendingQuickInsumos}
+                  </span>
                 )}
               </NavLink>
             )
