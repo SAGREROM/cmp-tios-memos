@@ -1147,7 +1147,7 @@ export default function InventariosSection() {
                                       <div className="flex items-center gap-1 shrink-0">
                                         <input
                                           type="number"
-                                          step="0.1"
+                                          step="any"
                                           min="0"
                                           placeholder="0"
                                           value={fisicoPresCounts[`${item.insumoId}_${p.id}`] ?? ''}
@@ -1177,7 +1177,7 @@ export default function InventariosSection() {
                                   <span className="text-[10px] text-slate-400 font-bold">Suelto ({item.unidad}):</span>
                                   <input
                                     type="number"
-                                    step="0.01"
+                                    step="any"
                                     placeholder="0.00"
                                     value={fisicoBaseCounts[item.insumoId] ?? ''}
                                     onChange={e => {
@@ -1194,7 +1194,7 @@ export default function InventariosSection() {
                             ) : (
                               <input
                                 type="number"
-                                step="0.01"
+                                step="any"
                                 value={fisicoCounts[item.insumoId] ?? cantTeorica}
                                 onChange={e => {
                                   const val = e.target.value

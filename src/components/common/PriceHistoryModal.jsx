@@ -1,4 +1,5 @@
 import React from 'react'
+import { createPortal } from 'react-dom'
 import { X, TrendingUp, TrendingDown, Calendar, Receipt, BarChart2 } from 'lucide-react'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import {
@@ -91,8 +92,8 @@ export default function PriceHistoryModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+  return createPortal(
+    <div className="fixed inset-0 w-screen h-screen z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="p-6 border-b border-slate-100 flex justify-between items-start bg-slate-50/50">
@@ -200,6 +201,7 @@ export default function PriceHistoryModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

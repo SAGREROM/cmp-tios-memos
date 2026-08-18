@@ -1,9 +1,48 @@
-import { useState } from 'react'
-import { LayoutDashboard, DollarSign, BarChart2, FileSpreadsheet } from 'lucide-react'
+import React, { useState, Component } from 'react'
+import { LayoutDashboard, DollarSign, BarChart2, FileSpreadsheet, RefreshCw } from 'lucide-react'
 
 import Dashboard from './Dashboard'
 import FinanzasSection from '../finanzas/FinanzasSection'
 import ReportesEjecutivosSection from './ReportesEjecutivosSection'
+
+class SectionErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false, error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error }
+  }
+
+  componentDidCatch(error, errorInfo) {
+    console.error("Dashboard Section Error Caught:", error, errorInfo)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-8 bg-amber-50/80 border border-amber-200 rounded-3xl text-center my-6 shadow-sm">
+          <div className="inline-flex p-3 bg-amber-100 rounded-2xl mb-3 text-amber-700">
+            <BarChart2 className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-black text-slate-800 mb-1">Se detectó una inconsistencia en los datos del reporte</h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto mb-4 font-medium">
+            {this.state.error?.message || 'Error de procesamiento en los datos del reporte.'}
+          </p>
+          <button
+            onClick={() => this.setState({ hasError: false, error: null })}
+            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs transition-all shadow-md inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Reintentar Visualización
+          </button>
+        </div>
+      )
+    }
+
+    return this.props.children
+  }
+}
 
 const TABS = [
   { id: 'dashboard', label: 'Análisis de Operación', icon: LayoutDashboard, desc: 'Resumen general, salud financiera y metas.' },
@@ -48,9 +87,11 @@ export default function DashboardFinanzasSection() {
       </div>
 
       {/* ── Content ── */}
-      {tab === 'dashboard' && <Dashboard />}
-      {tab === 'finanzas' && <FinanzasSection />}
-      {tab === 'reportes' && <ReportesEjecutivosSection />}
+      <SectionErrorBoundary key={tab}>
+        {tab === 'dashboard' && <Dashboard />}
+        {tab === 'finanzas' && <FinanzasSection />}
+        {tab === 'reportes' && <ReportesEjecutivosSection />}
+      </SectionErrorBoundary>
     </div>
   )
 }

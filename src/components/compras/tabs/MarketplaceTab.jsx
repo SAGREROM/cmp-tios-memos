@@ -428,7 +428,7 @@ export default function MarketplaceTab({ onRequisicionGenerada }) {
                     {Object.entries(pe.items).map(([itemId, { item, qty }]) => (
                       <div key={itemId} className="flex items-center gap-2 text-sm">
                         <span className="flex-1 text-slate-600 truncate">{item.nombre}</span>
-                        <input type="number" min="0" step="0.01" value={qty}
+                        <input type="number" min="0" step="any" value={qty}
                           onChange={e => setQty(pe.prov.id, itemId, e.target.value)}
                           className="w-16 border border-slate-200 rounded-lg px-2 py-1 text-center text-xs" />
                         <span className="text-xs font-bold text-slate-500 w-16 text-right">unidad</span>

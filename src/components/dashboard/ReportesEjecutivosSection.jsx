@@ -20,6 +20,9 @@ export default function ReportesEjecutivosSection() {
     productos = [],
     insumos = [],
     presentaciones = [],
+    areas = [],
+    empleados = [],
+    getConceptoForGrupo,
     addRequisicion,
     perfilNegocio,
     setPerfilNegocio,
@@ -27,6 +30,7 @@ export default function ReportesEjecutivosSection() {
   } = useApp()
 
   const [dateFilter, setDateFilter] = useState(null)
+  const [selectedArea, setSelectedArea] = useState('ALL') // 'ALL' or specific area
   const [activeReportTab, setActiveReportTab] = useState('pnl') 
   // 'pnl' | 'ventas' | 'foodcost' | 'egresos' | 'nomina' | 'mermas'
 
@@ -58,92 +62,288 @@ export default function ReportesEjecutivosSection() {
   const [newFrecuencia, setNewFrecuencia] = useState('diario')
   const [newModulos, setNewModulos] = useState(['ventas', 'asistencia', 'pnl'])
 
-  // Filtered collections by date
-  const filteredVentas = useMemo(() => filterByDate(ventasLog, 'fecha', dateFilter), [ventasLog, dateFilter])
-  const filteredCompras = useMemo(() => filterByDate(compras, 'fecha', dateFilter), [compras, dateFilter])
-  const filteredGastos = useMemo(() => filterByDate(gastos, 'fecha', dateFilter), [gastos, dateFilter])
-  const filteredNominas = useMemo(() => filterByDate(nominas, 'fecha', dateFilter), [nominas, dateFilter])
-  const filteredMermas = useMemo(() => filterByDate(mermas, 'fecha', dateFilter), [mermas, dateFilter])
+  // Filtered collections by date (Defensive array safety)
+  const filteredVentas = useMemo(() => filterByDate(ventasLog || [], 'fecha', dateFilter) || [], [ventasLog, dateFilter])
+  const filteredCompras = useMemo(() => filterByDate(compras || [], 'fecha', dateFilter) || [], [compras, dateFilter])
+  const filteredGastos = useMemo(() => filterByDate(gastos || [], 'fecha', dateFilter) || [], [gastos, dateFilter])
+  const filteredNominas = useMemo(() => filterByDate(nominas || [], 'fecha', dateFilter) || [], [nominas, dateFilter])
+  const filteredMermas = useMemo(() => filterByDate(mermas || [], 'fecha', dateFilter) || [], [mermas, dateFilter])
 
-  // Calculated Financial Metrics for Reports
+  // Area List Extracted (Registered areas + ALWAYS Administración)
+  const allAreasList = useMemo(() => {
+    const set = new Set()
+    if (Array.isArray(areas) && areas.length > 0) {
+      areas.forEach(a => {
+        const name = typeof a === 'string' ? a : a?.nombre
+        if (name && name.trim()) set.add(name.trim())
+      })
+    } else {
+      ['Cocina', 'Barra'].forEach(a => set.add(a))
+    }
+    // Always include Administración
+    set.add('Administración')
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+  }, [areas])
+
+  // Area-Filtered Collections (Defensive Array Checks)
+  const filteredVentasArea = useMemo(() => {
+    if (!Array.isArray(filteredVentas)) return []
+    if (selectedArea === 'ALL') return filteredVentas
+    const cleanSel = (selectedArea || '').toLowerCase().trim()
+    return filteredVentas.filter(v => (v?.area || '').toLowerCase().trim() === cleanSel || (cleanSel.includes('barra') && (v?.categoria || '').toLowerCase().includes('bebida')))
+  }, [filteredVentas, selectedArea])
+
+  const filteredComprasArea = useMemo(() => {
+    if (!Array.isArray(filteredCompras)) return []
+    if (selectedArea === 'ALL') return filteredCompras
+    return filteredCompras.filter(c => (c?.area || '').toLowerCase().trim() === (selectedArea || '').toLowerCase().trim())
+  }, [filteredCompras, selectedArea])
+
+  const filteredGastosArea = useMemo(() => {
+    if (!Array.isArray(filteredGastos)) return []
+    if (selectedArea === 'ALL') return filteredGastos
+    return filteredGastos.filter(g => (g?.area || '').toLowerCase().trim() === (selectedArea || '').toLowerCase().trim())
+  }, [filteredGastos, selectedArea])
+
+  const filteredNominasArea = useMemo(() => {
+    if (!Array.isArray(filteredNominas)) return []
+    if (selectedArea === 'ALL') return filteredNominas
+    const cleanSel = (selectedArea || '').toLowerCase().trim()
+    return filteredNominas.filter(n => {
+      let aName = (n?.area || n?.departamento || '').toLowerCase().trim()
+      if (!aName && (n?.empleadoId || n?.empleadoNombre)) {
+        const emp = (empleados || []).find(e => e?.id === n?.empleadoId || (e?.nombre || '').toLowerCase().trim() === (n?.empleadoNombre || '').toLowerCase().trim())
+        if (emp && emp.area) aName = emp.area.toLowerCase().trim()
+      }
+      return aName === cleanSel
+    })
+  }, [filteredNominas, selectedArea, empleados])
+
+  const filteredMermasArea = useMemo(() => {
+    if (!Array.isArray(filteredMermas)) return []
+    if (selectedArea === 'ALL') return filteredMermas
+    return filteredMermas.filter(m => (m?.area || '').toLowerCase().trim() === (selectedArea || '').toLowerCase().trim())
+  }, [filteredMermas, selectedArea])
+
+  // Helper to resolve financial concept for any group
+  const resolveConcepto = (grupoNombre) => {
+    if (getConceptoForGrupo) return getConceptoForGrupo(grupoNombre)
+    const cleanG = (grupoNombre || '').trim().toLowerCase()
+    if (cleanG.includes('bebida') || cleanG.includes('bar') || cleanG.includes('licor') || cleanG.includes('vino')) return 'Bebidas'
+    if (cleanG.includes('limpieza') || cleanG.includes('sanit')) return 'Limpieza y Sanitización'
+    if (cleanG.includes('empaque') || cleanG.includes('desechable') || cleanG.includes('caja') || cleanG.includes('bolsa')) return 'Empaque y Desechables'
+    if (cleanG.includes('equipo') || cleanG.includes('utensilio') || cleanG.includes('herramienta')) return 'Equipo y Utensilios'
+    if (cleanG.includes('mantenimiento') || cleanG.includes('reparación')) return 'Mantenimiento y Operación'
+    if (cleanG.includes('admin') || cleanG.includes('oficina') || cleanG.includes('contab') || cleanG.includes('papelería')) return 'Administración'
+    return 'Alimentos'
+  }
+
+  // Calculated Financial Metrics for Reports (Reflecting selectedArea)
   const metrics = useMemo(() => {
-    const totalVentasBrutas = filteredVentas.reduce((s, v) => s + (parseFloat(v.total) || 0), 0)
-    const totalDescuentos = filteredVentas.reduce((s, v) => s + (parseFloat(v.descuento) || 0), 0)
+    const vList = filteredVentasArea || []
+    const cList = filteredComprasArea || []
+    const gList = filteredGastosArea || []
+    const nList = filteredNominasArea || []
+    const mList = filteredMermasArea || []
+
+    const totalVentasBrutas = vList.reduce((s, v) => s + (parseFloat(v?.total) || 0), 0)
+    const totalDescuentos = vList.reduce((s, v) => s + (parseFloat(v?.descuento) || 0), 0)
     const ventasNetas = totalVentasBrutas - totalDescuentos
 
-    const costoCompras = filteredCompras.reduce((s, c) => s + (parseFloat(c.monto) || 0), 0)
-    const costoMermas = filteredMermas.reduce((s, m) => s + (parseFloat(m.costoTotal || m.costo) || 0), 0)
+    const costoMermas = mList.reduce((s, m) => s + (parseFloat(m?.costoTotal || m?.costo) || 0), 0)
 
-    const gastosFijos = filteredGastos.filter(g => g.tipo === 'Fijo').reduce((s, g) => s + (parseFloat(g.monto) || 0), 0)
-    const gastosVariables = filteredGastos.filter(g => g.tipo === 'Variable').reduce((s, g) => s + (parseFloat(g.monto) || 0), 0)
-    const totalGastos = gastosFijos + gastosVariables
+    // Categorización de Compras por Concepto Financiero de Grupo
+    const comprasPorConcepto = {
+      'Alimentos': 0,
+      'Bebidas': 0,
+      'Empaque y Desechables': 0,
+      'Limpieza y Sanitización': 0,
+      'Equipo y Utensilios': 0,
+      'Mantenimiento y Operación': 0,
+      'Administración': 0,
+      'Varios / Otros': 0
+    }
 
-    const sueldosNetos = filteredNominas.reduce((s, n) => s + (parseFloat(n.totalNeto) || 0), 0)
-    const retencionesImpuestos = filteredNominas.reduce((s, n) => s + (parseFloat(n.retencionIsr || 0) + parseFloat(n.retencionImss || 0)), 0)
-    const cargaPatronal = filteredNominas.reduce((s, n) => s + (parseFloat(n.costoPatronalTotal) || 0), 0)
-    const totalNominaBruta = filteredNominas.reduce((s, n) => s + (parseFloat(n.totalBruto) || 0), 0)
-    const costoEmpresaNomina = totalNominaBruta + cargaPatronal
+    cList.forEach(c => {
+      const items = c?.items || []
+      if (items.length > 0) {
+        items.forEach(it => {
+          const cant = parseFloat(it?.cantidad) || 1
+          const prec = parseFloat(it?.precio || it?.costoUnitario) || 0
+          const sub = (parseFloat(it?.total) || (cant * prec)) || 0
+          
+          const ins = (insumos || []).find(i => i?.id === it?.insumoId || i?.nombre === it?.nombre)
+          const pres = (presentaciones || []).find(p => p?.id === it?.presentacionId)
+          const grp = it?.grupo || ins?.grupo || pres?.grupo || c?.grupo || 'Abarrotes'
+          const conc = resolveConcepto(grp)
 
-    const costoVentasTeorico = filteredVentas.reduce((s, v) => s + (parseFloat(v.costoCalculado || v.costo) || 0), 0)
-    const utilidadBruta = ventasNetas - costoVentasTeorico
-    const utilidadNeta = utilidadBruta - totalGastos - costoMermas - costoEmpresaNomina
+          comprasPorConcepto[conc] = (comprasPorConcepto[conc] || 0) + sub
+        })
+      } else {
+        const monto = parseFloat(c?.total || c?.monto) || 0
+        const grp = c?.grupo || c?.area || 'Abarrotes'
+        const conc = resolveConcepto(grp)
+        comprasPorConcepto[conc] = (comprasPorConcepto[conc] || 0) + monto
+      }
+    })
+
+    // 1. FOOD COST
+    const foodCostAlimentos = comprasPorConcepto['Alimentos'] || 0
+    const foodCostBebidas = comprasPorConcepto['Bebidas'] || 0
+    const foodCostEmpaque = comprasPorConcepto['Empaque y Desechables'] || 0
+    const totalFoodCostCompras = foodCostAlimentos + foodCostBebidas + foodCostEmpaque
+    const totalFoodCost = totalFoodCostCompras + costoMermas
+
+    // 2. MANO DE OBRA
+    const sueldosNetos = nList.reduce((s, n) => s + (parseFloat(n?.totalNeto || n?.salarioNeto) || 0), 0)
+    const nominaBruta = nList.reduce((s, n) => s + (parseFloat(n?.totalBruto || n?.sueldoBruto) || 0), 0)
+    const cargasSocialesIMSS = nList.reduce((s, n) => s + (parseFloat(n?.imssPatronal || n?.costoPatronalTotal || n?.retencionImss || 0)), 0)
+    const impuestoSobreNominaISN = nList.reduce((s, n) => s + (parseFloat(n?.isnPatronal || n?.impuestoNomina || 0)), 0)
+    
+    const baseSueldos = nominaBruta > 0 ? nominaBruta : sueldosNetos
+    const totalCargasEImpuestosNomina = cargasSocialesIMSS + impuestoSobreNominaISN
+    const totalManoDeObra = baseSueldos + totalCargasEImpuestosNomina
+
+    // 3. GASTOS OPERATIVOS
+    const opexLimpieza = comprasPorConcepto['Limpieza y Sanitización'] || 0
+    const opexEquipoCocina = comprasPorConcepto['Equipo y Utensilios'] || 0
+    const opexMantenimiento = comprasPorConcepto['Mantenimiento y Operación'] || 0
+    const opexAdmin = comprasPorConcepto['Administración'] || 0
+    const opexVarios = comprasPorConcepto['Varios / Otros'] || 0
+
+    const gastosFijos = gList.filter(g => g?.tipo === 'Fijo').reduce((s, g) => s + (parseFloat(g?.monto || g?.total) || 0), 0)
+    const gastosVariables = gList.filter(g => g?.tipo !== 'Fijo').reduce((s, g) => s + (parseFloat(g?.monto || g?.total) || 0), 0)
+    const gastosServiciosEInmueble = gastosFijos + gastosVariables
+
+    const totalGastosOperativos = opexLimpieza + opexEquipoCocina + opexMantenimiento + opexAdmin + opexVarios + gastosServiciosEInmueble
+
+    // TOTALES Y GANANCIA NETA
+    const totalEgresosEstructurado = totalFoodCost + totalManoDeObra + totalGastosOperativos
+    const gananciaNetaEstructurada = ventasNetas - totalEgresosEstructurado
 
     // Payment methods breakdown
     let pagoEfectivo = 0
     let pagoTarjeta = 0
     let pagoTransferencia = 0
-    filteredVentas.forEach(v => {
-      const monto = parseFloat(v.total) || 0
-      if (v.metodoPago === 'tarjeta') pagoTarjeta += monto
-      else if (v.metodoPago === 'transferencia') pagoTransferencia += monto
+    vList.forEach(v => {
+      const monto = parseFloat(v?.total) || 0
+      if (v?.metodoPago === 'tarjeta') pagoTarjeta += monto
+      else if (v?.metodoPago === 'transferencia') pagoTransferencia += monto
       else pagoEfectivo += monto
     })
 
     // Expenses by Operative Area
     const egresosPorArea = {}
-    filteredGastos.forEach(g => {
-      const area = g.area || 'General'
-      egresosPorArea[area] = (egresosPorArea[area] || 0) + (parseFloat(g.monto) || 0)
+    gList.forEach(g => {
+      const area = g?.area || 'General'
+      egresosPorArea[area] = (egresosPorArea[area] || 0) + (parseFloat(g?.monto) || 0)
     })
 
-    // Stock alerts (Mínimos y Máximos)
+    // Stock alerts
     const insumosCriticos = (insumos || []).filter(i => {
-      const stock = parseFloat(i.stockActual || i.stock || 0)
-      const min = parseFloat(i.stockMinimo || 0)
+      const stock = parseFloat(i?.stockActual || i?.stock || 0)
+      const min = parseFloat(i?.stockMinimo || 0)
       return min > 0 && stock <= min
     })
 
     const insumosSobreStock = (insumos || []).filter(i => {
-      const stock = parseFloat(i.stockActual || i.stock || 0)
-      const max = parseFloat(i.stockMaximo || 0)
+      const stock = parseFloat(i?.stockActual || i?.stock || 0)
+      const max = parseFloat(i?.stockMaximo || 0)
       return max > 0 && stock > max
     })
 
     return {
       ventasBrutas: totalVentasBrutas,
       ventasNetas,
-      costoCompras,
+      foodCostAlimentos,
+      foodCostBebidas,
+      foodCostEmpaque,
       costoMermas,
+      totalFoodCost,
+      pctFoodCost: ventasNetas > 0 ? (totalFoodCost / ventasNetas) * 100 : 0,
+      baseSueldos,
+      cargasSocialesIMSS,
+      impuestoSobreNominaISN,
+      totalCargasEImpuestosNomina,
+      totalManoDeObra,
+      pctManoDeObra: ventasNetas > 0 ? (totalManoDeObra / ventasNetas) * 100 : 0,
+      opexLimpieza,
+      opexEquipoCocina,
+      opexMantenimiento,
+      opexAdmin,
+      opexVarios,
+      gastosServiciosEInmueble,
+      totalGastosOperativos,
+      pctGastosOperativos: ventasNetas > 0 ? (totalGastosOperativos / ventasNetas) * 100 : 0,
+      totalEgresosEstructurado,
+      gananciaNetaEstructurada,
+      pctGananciaNeta: ventasNetas > 0 ? (gananciaNetaEstructurada / ventasNetas) * 100 : 0,
+      costoCompras: totalFoodCostCompras,
       gastosFijos,
       gastosVariables,
-      totalGastos,
-      sueldosNetos,
-      retencionesImpuestos,
-      cargaPatronal,
-      costoEmpresaNomina,
-      costoVentasTeorico,
-      utilidadBruta,
-      utilidadNeta,
+      sueldosNetos: baseSueldos,
+      retencionesImpuestos: totalCargasEImpuestosNomina,
+      cargaPatronal: cargasSocialesIMSS,
+      costoEmpresaNomina: totalManoDeObra,
+      utilidadNeta: gananciaNetaEstructurada,
       pagoEfectivo,
       pagoTarjeta,
       pagoTransferencia,
+      comprasPorConcepto,
       egresosPorArea,
       insumosCriticos,
       insumosSobreStock,
       insumosCriticosCount: insumosCriticos.length,
       insumosSobreStockCount: insumosSobreStock.length
     }
-  }, [filteredVentas, filteredCompras, filteredGastos, filteredNominas, filteredMermas])
+  }, [filteredVentasArea, filteredComprasArea, filteredGastosArea, filteredNominasArea, filteredMermasArea, insumos, presentaciones])
+
+  // Desglose Comparativo Multi-Área (Defensive array safety)
+  const desglosePorAreas = useMemo(() => {
+    if (!Array.isArray(allAreasList)) return []
+    const fVentas = filteredVentas || []
+    const fCompras = filteredCompras || []
+    const fGastos = filteredGastos || []
+    const fNominas = filteredNominas || []
+    const fMermas = filteredMermas || []
+
+    return allAreasList.map(aName => {
+      const cleanA = (aName || '').toLowerCase().trim()
+
+      const vList = fVentas.filter(v => (v?.area || '').toLowerCase().trim() === cleanA || (cleanA.includes('barra') && (v?.categoria || '').toLowerCase().includes('bebida')))
+      const cList = fCompras.filter(c => (c?.area || '').toLowerCase().trim() === cleanA)
+      const gList = fGastos.filter(g => (g?.area || '').toLowerCase().trim() === cleanA)
+      const nList = fNominas.filter(n => {
+        let a = (n?.area || n?.departamento || '').toLowerCase().trim()
+        if (!a && (n?.empleadoId || n?.empleadoNombre)) {
+          const emp = (empleados || []).find(e => e?.id === n?.empleadoId || (e?.nombre || '').toLowerCase().trim() === (n?.empleadoNombre || '').toLowerCase().trim())
+          if (emp && emp.area) a = emp.area.toLowerCase().trim()
+        }
+        return a === cleanA
+      })
+      const mList = fMermas.filter(m => (m?.area || '').toLowerCase().trim() === cleanA)
+
+      const ventas = vList.reduce((s, v) => s + (parseFloat(v?.total) || 0), 0)
+      const foodCost = cList.reduce((s, c) => s + (parseFloat(c?.total || c?.monto) || 0), 0) + mList.reduce((s, m) => s + (parseFloat(m?.costoTotal || m?.costo) || 0), 0)
+      const manoDeObra = nList.reduce((s, n) => s + (parseFloat(n?.totalBruto || n?.totalNeto) || 0) + (parseFloat(n?.costoPatronalTotal || n?.imssPatronal || 0)), 0)
+      const opex = gList.reduce((s, g) => s + (parseFloat(g?.monto || g?.total) || 0), 0)
+
+      const totalEgresos = foodCost + manoDeObra + opex
+      const utilidad = ventas - totalEgresos
+      const pctMargen = ventas > 0 ? (utilidad / ventas) * 100 : 0
+
+      return {
+        nombre: aName,
+        ventas,
+        foodCost,
+        manoDeObra,
+        opex,
+        totalEgresos,
+        utilidad,
+        pctMargen
+      }
+    })
+  }, [allAreasList, filteredVentas, filteredCompras, filteredGastos, filteredNominas, filteredMermas, empleados])
 
   // Email Recipient Management Handlers
   const handleAddCorreo = (e) => {
@@ -217,6 +417,18 @@ export default function ReportesEjecutivosSection() {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+          {/* Selector de Área u Opción Consolidada General */}
+          <select
+            value={selectedArea}
+            onChange={(e) => setSelectedArea(e.target.value)}
+            className="bg-slate-800 text-white text-xs font-bold px-3.5 py-2 rounded-xl border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer shadow-sm"
+          >
+            <option value="ALL">🏢 Reporte General (Consolidado)</option>
+            {allAreasList.map(a => (
+              <option key={a} value={a}>📍 Área: {a}</option>
+            ))}
+          </select>
+
           <DateFilter onChange={setDateFilter} colorClass="focus:ring-blue-400" />
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -281,7 +493,16 @@ export default function ReportesEjecutivosSection() {
             activeReportTab === 'egresos' ? 'bg-blue-600 text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
-          <Layers className="w-4 h-4" /> 4. Egresos por Área Operativa
+          <Layers className="w-4 h-4" /> 4. Egresos por Concepto Financiero
+        </button>
+
+        <button
+          onClick={() => setActiveReportTab('areas')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black whitespace-nowrap transition-all cursor-pointer ${
+            activeReportTab === 'areas' ? 'bg-blue-600 text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" /> 5. Comparativo por Área Operativa
         </button>
 
         <button
@@ -325,84 +546,146 @@ export default function ReportesEjecutivosSection() {
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
               <div>
-                <h4 className="font-black text-lg text-slate-800">Estado de Resultados P&L Consolidado</h4>
-                <p className="text-xs text-slate-400">Resumen integral de ingresos, costos directos, gastos operativos y ganancia neta.</p>
+                <h4 className="font-black text-lg text-slate-800 flex items-center gap-2">
+                  Estado de Resultados P&L Estructurado
+                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${selectedArea !== 'ALL' ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-blue-100 text-blue-900 border border-blue-300'}`}>
+                    {selectedArea !== 'ALL' ? `📍 Área: ${selectedArea}` : '🏢 Consolidado General (Todas las Áreas)'}
+                  </span>
+                </h4>
+                <p className="text-xs text-slate-400">
+                  {selectedArea === 'ALL'
+                    ? 'Resumen General Consolidado de todo el negocio (Food Cost, Mano de Obra y OPEX).'
+                    : `Desglose de ingresos y costos asignados exclusivamente al área de ${selectedArea}.`}
+                </p>
               </div>
               <span className="text-xs font-extrabold text-blue-600 bg-blue-50 px-3 py-1 rounded-full border border-blue-100">
-                P&L Oficial
+                {selectedArea === 'ALL' ? 'P&L Consolidado General' : `P&L ${selectedArea}`}
               </span>
             </div>
 
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-400 text-xs font-extrabold uppercase border-b border-slate-200">
-                  <th className="py-3 px-4 text-left">Concepto Financiero</th>
+                  <th className="py-3 px-4 text-left">Concepto Financiero / Rubro</th>
                   <th className="py-3 px-4 text-right">Monto ($)</th>
                   <th className="py-3 px-4 text-right">% s/Ventas</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                <tr className="font-bold text-slate-800">
-                  <td className="py-3 px-4">Ventas Netas</td>
+                {/* INGRESOS */}
+                <tr className="font-extrabold text-slate-800 bg-slate-50/80">
+                  <td className="py-3 px-4 font-black">VENTAS NETAS TOTALES</td>
                   <td className="py-3 px-4 text-right text-emerald-600 font-black">${formatCurrency(metrics.ventasNetas)}</td>
-                  <td className="py-3 px-4 text-right">100.0%</td>
+                  <td className="py-3 px-4 text-right font-black">100.0%</td>
                 </tr>
 
-                <tr className="text-slate-600">
-                  <td className="py-3 px-4 pl-8">(-) Costo de Ventas Teórico (Ingredientes)</td>
-                  <td className="py-3 px-4 text-right text-rose-600">-${formatCurrency(metrics.costoVentasTeorico)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {metrics.ventasNetas > 0 ? ((metrics.costoVentasTeorico / metrics.ventasNetas) * 100).toFixed(1) : 0}%
+                {/* 1. FOOD COST */}
+                <tr className="font-extrabold text-amber-900 bg-amber-50/50">
+                  <td className="py-2.5 px-4 font-black uppercase tracking-wider text-xs" colSpan={3}>
+                    1. FOOD COST (Materia Prima & Desechables)
                   </td>
                 </tr>
-
-                <tr className="font-black bg-emerald-50/50 text-emerald-950">
-                  <td className="py-3 px-4 font-black">(=) UTILIDAD BRUTA DE OPERACIÓN</td>
-                  <td className="py-3 px-4 text-right text-emerald-700 font-black">${formatCurrency(metrics.utilidadBruta)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {metrics.ventasNetas > 0 ? ((metrics.utilidadBruta / metrics.ventasNetas) * 100).toFixed(1) : 0}%
-                  </td>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Alimentos</td>
+                  <td className="py-2 px-4 text-right text-amber-700 font-bold">${formatCurrency(metrics.foodCostAlimentos)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.foodCostAlimentos / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Bebidas</td>
+                  <td className="py-2 px-4 text-right text-amber-700 font-bold">${formatCurrency(metrics.foodCostBebidas)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.foodCostBebidas / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Empaque y Desechables</td>
+                  <td className="py-2 px-4 text-right text-amber-700 font-bold">${formatCurrency(metrics.foodCostEmpaque)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.foodCostEmpaque / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Mermas y Pérdidas de Inventario</td>
+                  <td className="py-2 px-4 text-right text-rose-600 font-bold">${formatCurrency(metrics.costoMermas)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.costoMermas / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="font-black text-amber-950 bg-amber-100/60 text-xs">
+                  <td className="py-2.5 px-4 pl-6">SUBTOTAL FOOD COST</td>
+                  <td className="py-2.5 px-4 text-right font-black text-amber-900">${formatCurrency(metrics.totalFoodCost)}</td>
+                  <td className="py-2.5 px-4 text-right font-black text-amber-900">{metrics.pctFoodCost.toFixed(1)}%</td>
                 </tr>
 
-                <tr className="text-slate-600">
-                  <td className="py-3 px-4 pl-8">(-) Gastos Fijos (Renta, Servicios, Software)</td>
-                  <td className="py-3 px-4 text-right text-rose-600">-${formatCurrency(metrics.gastosFijos)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {metrics.ventasNetas > 0 ? ((metrics.gastosFijos / metrics.ventasNetas) * 100).toFixed(1) : 0}%
+                {/* 2. MANO DE OBRA */}
+                <tr className="font-extrabold text-purple-900 bg-purple-50/50">
+                  <td className="py-2.5 px-4 font-black uppercase tracking-wider text-xs" colSpan={3}>
+                    2. MANO DE OBRA (Nómina & Cargas Sociales LFT)
                   </td>
                 </tr>
-
-                <tr className="text-slate-600">
-                  <td className="py-3 px-4 pl-8">(-) Gastos Variables Operativos</td>
-                  <td className="py-3 px-4 text-right text-rose-600">-${formatCurrency(metrics.gastosVariables)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {metrics.ventasNetas > 0 ? ((metrics.gastosVariables / metrics.ventasNetas) * 100).toFixed(1) : 0}%
-                  </td>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Sueldos y Salarios Pagados</td>
+                  <td className="py-2 px-4 text-right text-purple-700 font-bold">${formatCurrency(metrics.baseSueldos)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.baseSueldos / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Cargas Sociales Patrón & IMSS</td>
+                  <td className="py-2 px-4 text-right text-purple-700 font-bold">${formatCurrency(metrics.cargasSocialesIMSS)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.cargasSocialesIMSS / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Impuestos sobre Nómina (ISN 2-3%)</td>
+                  <td className="py-2 px-4 text-right text-purple-700 font-bold">${formatCurrency(metrics.impuestoSobreNominaISN)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.impuestoSobreNominaISN / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="font-black text-purple-950 bg-purple-100/60 text-xs">
+                  <td className="py-2.5 px-4 pl-6">SUBTOTAL MANO DE OBRA</td>
+                  <td className="py-2.5 px-4 text-right font-black text-purple-900">${formatCurrency(metrics.totalManoDeObra)}</td>
+                  <td className="py-2.5 px-4 text-right font-black text-purple-900">{metrics.pctManoDeObra.toFixed(1)}%</td>
                 </tr>
 
-                <tr className="text-slate-600">
-                  <td className="py-3 px-4 pl-8">(-) Costo Total Nómina + Cargas Sociales LFT</td>
-                  <td className="py-3 px-4 text-right text-purple-600">-${formatCurrency(metrics.costoEmpresaNomina)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {metrics.ventasNetas > 0 ? ((metrics.costoEmpresaNomina / metrics.ventasNetas) * 100).toFixed(1) : 0}%
+                {/* 3. GASTOS OPERATIVOS */}
+                <tr className="font-extrabold text-blue-900 bg-blue-50/50">
+                  <td className="py-2.5 px-4 font-black uppercase tracking-wider text-xs" colSpan={3}>
+                    3. GASTOS OPERATIVOS (OPEX & Servicios)
                   </td>
                 </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Limpieza y Sanitización</td>
+                  <td className="py-2 px-4 text-right text-blue-700 font-bold">${formatCurrency(metrics.opexLimpieza)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.opexLimpieza / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Equipo y Utensilios</td>
+                  <td className="py-2 px-4 text-right text-blue-700 font-bold">${formatCurrency(metrics.opexEquipoCocina)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.opexEquipoCocina / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Mantenimiento y Operación</td>
+                  <td className="py-2 px-4 text-right text-blue-700 font-bold">${formatCurrency(metrics.opexMantenimiento + metrics.opexVarios)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? (((metrics.opexMantenimiento + metrics.opexVarios) / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="text-slate-600 text-xs">
+                  <td className="py-2 px-4 pl-8 font-semibold">(-) Servicios e Inmueble (Renta, Luz, Agua, Gas, Software, etc.)</td>
+                  <td className="py-2 px-4 text-right text-blue-700 font-bold">${formatCurrency(metrics.gastosServiciosEInmueble)}</td>
+                  <td className="py-2 px-4 text-right font-bold">{metrics.ventasNetas > 0 ? ((metrics.gastosServiciosEInmueble / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%</td>
+                </tr>
+                <tr className="font-black text-blue-950 bg-blue-100/60 text-xs">
+                  <td className="py-2.5 px-4 pl-6">SUBTOTAL GASTOS OPERATIVOS</td>
+                  <td className="py-2.5 px-4 text-right font-black text-blue-900">${formatCurrency(metrics.totalGastosOperativos)}</td>
+                  <td className="py-2.5 px-4 text-right font-black text-blue-900">{metrics.pctGastosOperativos.toFixed(1)}%</td>
+                </tr>
 
-                <tr className="text-slate-600">
-                  <td className="py-3 px-4 pl-8">(-) Mermas y Pérdidas de Inventario</td>
-                  <td className="py-3 px-4 text-right text-rose-600">-${formatCurrency(metrics.costoMermas)}</td>
-                  <td className="py-3 px-4 text-right">
-                    {metrics.ventasNetas > 0 ? ((metrics.costoMermas / metrics.ventasNetas) * 100).toFixed(1) : 0}%
+                {/* TOTAL EGRESOS Y GANANCIA NETA */}
+                <tr className="font-black text-xs bg-slate-100 text-slate-900 border-t-2 border-slate-300">
+                  <td className="py-3 px-4 font-black">TOTAL DE EGRESOS DEL PERÍODO</td>
+                  <td className="py-3 px-4 text-right font-black text-rose-600">-${formatCurrency(metrics.totalEgresosEstructurado)}</td>
+                  <td className="py-3 px-4 text-right font-black text-slate-800">
+                    {metrics.ventasNetas > 0 ? ((metrics.totalEgresosEstructurado / metrics.ventasNetas) * 100).toFixed(1) : '0.0'}%
                   </td>
                 </tr>
 
                 <tr className="font-black text-base bg-slate-900 text-white">
                   <td className="py-4 px-4 font-black">(=) GANANCIA NETA DEL PERÍODO</td>
-                  <td className={`py-4 px-4 text-right font-black text-lg ${metrics.utilidadNeta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    ${formatCurrency(metrics.utilidadNeta)}
+                  <td className={`py-4 px-4 text-right font-black text-lg ${metrics.gananciaNetaEstructurada >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    ${formatCurrency(metrics.gananciaNetaEstructurada)}
                   </td>
                   <td className="py-4 px-4 text-right font-bold text-slate-300">
-                    {metrics.ventasNetas > 0 ? ((metrics.utilidadNeta / metrics.ventasNetas) * 100).toFixed(1) : 0}%
+                    {metrics.pctGananciaNeta.toFixed(1)}%
                   </td>
                 </tr>
               </tbody>
@@ -415,9 +698,19 @@ export default function ReportesEjecutivosSection() {
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
               <div>
-                <h4 className="font-black text-lg text-slate-800">Reporte Desglosado de Ventas por Método de Pago</h4>
-                <p className="text-xs text-slate-400">Balance entre cobros en Efectivo, Tarjetas bancarias y Transferencias.</p>
+                <h4 className="font-black text-lg text-slate-800 flex items-center gap-2">
+                  Reporte Desglosado de Ventas por Método de Pago
+                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${selectedArea !== 'ALL' ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-blue-100 text-blue-900 border border-blue-300'}`}>
+                    {selectedArea !== 'ALL' ? `📍 Área: ${selectedArea}` : '🏢 Consolidado General (Todas las Áreas)'}
+                  </span>
+                </h4>
+                <p className="text-xs text-slate-400">
+                  {selectedArea === 'ALL' ? 'Balance entre cobros en Efectivo, Tarjetas bancarias y Transferencias.' : `Ventas y cobros generados exclusivamente en el área de ${selectedArea}.`}
+                </p>
               </div>
+              <span className="text-xs font-extrabold text-blue-600 bg-blue-50 px-3 py-1 rounded-full border border-blue-100">
+                {selectedArea === 'ALL' ? 'Ventas General' : `Ventas ${selectedArea}`}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -442,17 +735,19 @@ export default function ReportesEjecutivosSection() {
                 <tr className="bg-slate-50 text-slate-400 text-xs font-extrabold uppercase border-b border-slate-200">
                   <th className="py-3 px-4 text-left">Folio Ticket</th>
                   <th className="py-3 px-4 text-left">Fecha</th>
+                  <th className="py-3 px-4 text-left">Área</th>
                   <th className="py-3 px-4 text-left">Método Pago</th>
                   <th className="py-3 px-4 text-right">Monto Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredVentas.length === 0 ? (
-                  <tr><td colSpan="4" className="py-6 text-center text-slate-400 italic">No hay ventas registradas en el período.</td></tr>
-                ) : filteredVentas.map(v => (
+                {filteredVentasArea.length === 0 ? (
+                  <tr><td colSpan="5" className="py-6 text-center text-slate-400 italic">No hay ventas registradas para este filtro de área.</td></tr>
+                ) : filteredVentasArea.map(v => (
                   <tr key={v.id || v.ticketId} className="hover:bg-slate-50">
                     <td className="py-2.5 px-4 font-bold text-slate-800">{v.ticketId || v.id}</td>
                     <td className="py-2.5 px-4 text-slate-500">{formatDateES(v.fecha)}</td>
+                    <td className="py-2.5 px-4 text-xs font-bold text-slate-600">{v.area || selectedArea}</td>
                     <td className="py-2.5 px-4">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-700">
                         {v.metodoPago || 'Efectivo'}
@@ -469,9 +764,21 @@ export default function ReportesEjecutivosSection() {
         {/* REPORTE 3: FOOD COST TEÓRICO VS REAL */}
         {activeReportTab === 'foodcost' && (
           <div className="space-y-6">
-            <div className="border-b border-slate-100 pb-3">
-              <h4 className="font-black text-lg text-slate-800">Reporte de Costeo e Ingeniería de Menú</h4>
-              <p className="text-xs text-slate-400">Desglose de costo teórico de recetas vs compras y mermas del período.</p>
+            <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
+              <div>
+                <h4 className="font-black text-lg text-slate-800 flex items-center gap-2">
+                  Reporte de Costeo e Ingeniería de Menú
+                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${selectedArea !== 'ALL' ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-blue-100 text-blue-900 border border-blue-300'}`}>
+                    {selectedArea !== 'ALL' ? `📍 Área: ${selectedArea}` : '🏢 Consolidado General (Todas las Áreas)'}
+                  </span>
+                </h4>
+                <p className="text-xs text-slate-400">
+                  {selectedArea === 'ALL' ? 'Desglose de costo teórico de recetas vs compras y mermas del período.' : `Costo de ingredientes y mermas asignados a ${selectedArea}.`}
+                </p>
+              </div>
+              <span className="text-xs font-extrabold text-blue-600 bg-blue-50 px-3 py-1 rounded-full border border-blue-100">
+                {selectedArea === 'ALL' ? 'Food Cost General' : `Food Cost ${selectedArea}`}
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -494,21 +801,284 @@ export default function ReportesEjecutivosSection() {
           </div>
         )}
 
-        {/* REPORTE 4: EGRESOS POR ÁREA OPERATIVA */}
+        {/* REPORTE 4: EGRESOS POR CONCEPTO FINANCIERO Y DESTINO */}
         {activeReportTab === 'egresos' && (
           <div className="space-y-6">
-            <div className="border-b border-slate-100 pb-3">
-              <h4 className="font-black text-lg text-slate-800">Reporte de Egresos por Área Operativa</h4>
-              <p className="text-xs text-slate-400">Distribución de gastos entre Cocina, Barra, Piso, Caja y Administración.</p>
+            <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
+              <div>
+                <h4 className="font-black text-lg text-slate-800 flex items-center gap-2">
+                  Reporte de Egresos por Concepto Financiero y Destino
+                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${selectedArea !== 'ALL' ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-blue-100 text-blue-900 border border-blue-300'}`}>
+                    {selectedArea !== 'ALL' ? `📍 Área: ${selectedArea}` : '🏢 Consolidado General (Todas las Áreas)'}
+                  </span>
+                </h4>
+                <p className="text-xs text-slate-400">
+                  {selectedArea === 'ALL' ? 'Desglose acumulado por rubro (Alimentos, Bebidas, Empaque, Limpieza, Nómina y Servicios).' : `Egresos y clasificación financiera atribuida a ${selectedArea}.`}
+                </p>
+              </div>
+              <span className="text-xs font-extrabold text-blue-600 bg-blue-50 px-3 py-1 rounded-full border border-blue-100">
+                {selectedArea === 'ALL' ? 'Egresos General' : `Egresos ${selectedArea}`}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {Object.entries(metrics.egresosPorArea).map(([area, monto]) => (
-                <div key={area} className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl flex justify-between items-center">
-                  <span className="font-bold text-slate-700 text-xs">{area}</span>
-                  <span className="font-black text-indigo-700 text-sm">${formatCurrency(monto)}</span>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* CARD 1: FOOD COST */}
+              <div className="bg-amber-50/70 border border-amber-200 p-5 rounded-3xl shadow-sm">
+                <div className="flex justify-between items-start mb-3">
+                  <span className="text-xs font-black uppercase text-amber-900 tracking-wider">1. Food Cost (Materia Prima)</span>
+                  <Utensils className="w-5 h-5 text-amber-600" />
+                </div>
+                <div className="text-3xl font-black text-amber-950 mb-1">${formatCurrency(metrics.totalFoodCost)}</div>
+                <div className="text-xs font-bold text-amber-800 mb-4">{metrics.pctFoodCost.toFixed(1)}% de las ventas totales</div>
+
+                <div className="space-y-2 text-xs border-t border-amber-200/60 pt-3">
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Alimentos:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.foodCostAlimentos)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Bebidas:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.foodCostBebidas)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Empaque y Desechables:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.foodCostEmpaque)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-rose-700">
+                    <span>Mermas y Pérdidas:</span>
+                    <span className="font-bold text-rose-800">${formatCurrency(metrics.costoMermas)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* CARD 2: MANO DE OBRA */}
+              <div className="bg-purple-50/70 border border-purple-200 p-5 rounded-3xl shadow-sm">
+                <div className="flex justify-between items-start mb-3">
+                  <span className="text-xs font-black uppercase text-purple-900 tracking-wider">2. Mano de Obra (Nómina)</span>
+                  <Users className="w-5 h-5 text-purple-600" />
+                </div>
+                <div className="text-3xl font-black text-purple-950 mb-1">${formatCurrency(metrics.totalManoDeObra)}</div>
+                <div className="text-xs font-bold text-purple-800 mb-4">{metrics.pctManoDeObra.toFixed(1)}% de las ventas totales</div>
+
+                <div className="space-y-2 text-xs border-t border-purple-200/60 pt-3">
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Sueldos y Salarios:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.baseSueldos)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Cargas Sociales IMSS:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.cargasSocialesIMSS)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Impuestos s/Nómina (ISN):</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.impuestoSobreNominaISN)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* CARD 3: GASTOS OPERATIVOS */}
+              <div className="bg-blue-50/70 border border-blue-200 p-5 rounded-3xl shadow-sm">
+                <div className="flex justify-between items-start mb-3">
+                  <span className="text-xs font-black uppercase text-blue-900 tracking-wider">3. Gastos Operativos (OPEX)</span>
+                  <Layers className="w-5 h-5 text-blue-600" />
+                </div>
+                <div className="text-3xl font-black text-blue-950 mb-1">${formatCurrency(metrics.totalGastosOperativos)}</div>
+                <div className="text-xs font-bold text-blue-800 mb-4">{metrics.pctGastosOperativos.toFixed(1)}% de las ventas totales</div>
+
+                <div className="space-y-2 text-xs border-t border-blue-200/60 pt-3">
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Limpieza y Sanitización:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.opexLimpieza)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Equipo y Utensilios:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.opexEquipoCocina)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Mantenimiento & Varios:</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.opexMantenimiento + metrics.opexVarios)}</span>
+                  </div>
+                  <div className="flex justify-between font-medium text-slate-700">
+                    <span>Servicios (Renta, Luz, Gas, etc.):</span>
+                    <span className="font-bold text-slate-900">${formatCurrency(metrics.gastosServiciosEInmueble)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* TABLA DETALLADA DE CONCEPTOS */}
+            <div className="border border-slate-200 rounded-2xl overflow-hidden mt-4">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-50 font-extrabold text-slate-400 uppercase border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3">Concepto Financiero</th>
+                    <th className="px-4 py-3">Categoría Macro</th>
+                    <th className="px-4 py-3 text-right">Monto Total ($)</th>
+                    <th className="px-4 py-3 text-right">% Participación s/Egresos</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-bold text-slate-700">
+                  <tr>
+                    <td className="px-4 py-2.5">Alimentos</td>
+                    <td className="px-4 py-2.5 text-amber-800">Food Cost</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.foodCostAlimentos)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.foodCostAlimentos / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Bebidas</td>
+                    <td className="px-4 py-2.5 text-amber-800">Food Cost</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.foodCostBebidas)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.foodCostBebidas / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Empaque y Desechables</td>
+                    <td className="px-4 py-2.5 text-amber-800">Food Cost</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.foodCostEmpaque)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.foodCostEmpaque / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Mermas y Pérdidas</td>
+                    <td className="px-4 py-2.5 text-amber-800">Food Cost</td>
+                    <td className="px-4 py-2.5 text-right font-black text-rose-600">${formatCurrency(metrics.costoMermas)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.costoMermas / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Sueldos y Salarios (Nómina)</td>
+                    <td className="px-4 py-2.5 text-purple-800">Mano de Obra</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.baseSueldos)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.baseSueldos / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Cargas Sociales Patrón e IMSS</td>
+                    <td className="px-4 py-2.5 text-purple-800">Mano de Obra</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.cargasSocialesIMSS)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.cargasSocialesIMSS / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Impuesto sobre Nómina (ISN)</td>
+                    <td className="px-4 py-2.5 text-purple-800">Mano de Obra</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.impuestoSobreNominaISN)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.impuestoSobreNominaISN / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Limpieza y Sanitización</td>
+                    <td className="px-4 py-2.5 text-blue-800">Gastos Operativos</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.opexLimpieza)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.opexLimpieza / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Equipo y Utensilios</td>
+                    <td className="px-4 py-2.5 text-blue-800">Gastos Operativos</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.opexEquipoCocina)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.opexEquipoCocina / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Administración y Papelería</td>
+                    <td className="px-4 py-2.5 text-blue-800">Gastos Operativos</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.opexAdmin || 0)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? (((metrics.opexAdmin || 0) / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2.5">Servicios Facturados (Renta, Luz, Agua, Gas, etc.)</td>
+                    <td className="px-4 py-2.5 text-blue-800">Gastos Operativos</td>
+                    <td className="px-4 py-2.5 text-right font-black text-slate-900">${formatCurrency(metrics.gastosServiciosEInmueble)}</td>
+                    <td className="px-4 py-2.5 text-right">{metrics.totalEgresosEstructurado > 0 ? ((metrics.gastosServiciosEInmueble / metrics.totalEgresosEstructurado) * 100).toFixed(1) : '0.0'}%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* REPORTE: COMPARATIVO Y RENDIMIENTO POR ÁREA OPERATIVA */}
+        {activeReportTab === 'areas' && (
+          <div className="space-y-6">
+            <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
+              <div>
+                <h4 className="font-black text-lg text-slate-800">Reporte Comparativo por Área Operativa</h4>
+                <p className="text-xs text-slate-400">Rendimiento, ingresos, egresos y utilidad independiente de Cocina, Barra, Piso y Administración.</p>
+              </div>
+              <span className="text-xs font-extrabold text-purple-600 bg-purple-50 px-3 py-1 rounded-full border border-purple-100">
+                Desglose por Área
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {desglosePorAreas.map(item => (
+                <div key={item.nombre} className="bg-slate-50 border border-slate-200 p-4 rounded-3xl space-y-3 hover:shadow-md transition-all">
+                  <div className="flex justify-between items-center pb-2 border-b border-slate-200/80">
+                    <span className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                      📍 {item.nombre}
+                    </span>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${item.utilidad >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                      {item.pctMargen.toFixed(1)}% Margen
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="bg-white p-2.5 rounded-xl border border-slate-100">
+                      <span className="text-[10px] font-bold text-slate-400 block uppercase">Ventas Netas</span>
+                      <span className="font-black text-emerald-600 text-sm">${formatCurrency(item.ventas)}</span>
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-xl border border-slate-100">
+                      <span className="text-[10px] font-bold text-slate-400 block uppercase">Food Cost</span>
+                      <span className="font-black text-amber-700 text-sm">${formatCurrency(item.foodCost)}</span>
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-xl border border-slate-100">
+                      <span className="text-[10px] font-bold text-slate-400 block uppercase">Mano de Obra</span>
+                      <span className="font-black text-purple-700 text-sm">${formatCurrency(item.manoDeObra)}</span>
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-xl border border-slate-100">
+                      <span className="text-[10px] font-bold text-slate-400 block uppercase">Gastos Operativos</span>
+                      <span className="font-black text-blue-700 text-sm">${formatCurrency(item.opex)}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/80 flex justify-between items-center">
+                    <span className="text-xs font-extrabold text-slate-600">Ganancia del Área:</span>
+                    <span className={`text-base font-black ${item.utilidad >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      ${formatCurrency(item.utilidad)}
+                    </span>
+                  </div>
                 </div>
               ))}
+            </div>
+
+            {/* Tabla Comparativa de Áreas */}
+            <div className="border border-slate-200 rounded-2xl overflow-hidden mt-4">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-900 text-slate-300 font-extrabold uppercase border-b border-slate-800">
+                  <tr>
+                    <th className="px-4 py-3">Área Operativa</th>
+                    <th className="px-4 py-3 text-right">Ventas ($)</th>
+                    <th className="px-4 py-3 text-right">Food Cost ($)</th>
+                    <th className="px-4 py-3 text-right">Mano de Obra ($)</th>
+                    <th className="px-4 py-3 text-right">OPEX ($)</th>
+                    <th className="px-4 py-3 text-right">Total Egresos ($)</th>
+                    <th className="px-4 py-3 text-right">Ganancia Neta ($)</th>
+                    <th className="px-4 py-3 text-right">% Margen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-bold text-slate-700">
+                  {desglosePorAreas.map(a => (
+                    <tr key={a.nombre} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3 font-extrabold text-slate-900">📍 {a.nombre}</td>
+                      <td className="px-4 py-3 text-right text-emerald-600 font-black">${formatCurrency(a.ventas)}</td>
+                      <td className="px-4 py-3 text-right text-amber-700">${formatCurrency(a.foodCost)}</td>
+                      <td className="px-4 py-3 text-right text-purple-700">${formatCurrency(a.manoDeObra)}</td>
+                      <td className="px-4 py-3 text-right text-blue-700">${formatCurrency(a.opex)}</td>
+                      <td className="px-4 py-3 text-right text-rose-600 font-black">-${formatCurrency(a.totalEgresos)}</td>
+                      <td className={`px-4 py-3 text-right font-black ${a.utilidad >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        ${formatCurrency(a.utilidad)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-black">{a.pctMargen.toFixed(1)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
@@ -516,9 +1086,18 @@ export default function ReportesEjecutivosSection() {
         {/* REPORTE 5: NÓMINA LFT E IMPUESTOS */}
         {activeReportTab === 'nomina' && (
           <div className="space-y-6">
-            <div className="border-b border-slate-100 pb-3">
-              <h4 className="font-black text-lg text-slate-800">Reporte Consolidado de Nómina LFT e Impuestos</h4>
-              <p className="text-xs text-slate-400">Sueldos netos, retenciones de ISR/IMSS y carga patronal LFT.</p>
+            <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
+              <div>
+                <h4 className="font-black text-lg text-slate-800 flex items-center gap-2">
+                  Reporte Consolidado de Nómina LFT e Impuestos
+                  {selectedArea !== 'ALL' && (
+                    <span className="bg-amber-100 text-amber-900 border border-amber-300 text-xs px-2.5 py-0.5 rounded-full font-bold">
+                      📍 Área: {selectedArea}
+                    </span>
+                  )}
+                </h4>
+                <p className="text-xs text-slate-400">Sueldos netos, retenciones de ISR/IMSS y carga patronal LFT asignados a {selectedArea === 'ALL' ? 'todas las áreas' : `el área de ${selectedArea}`}.</p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -537,15 +1116,58 @@ export default function ReportesEjecutivosSection() {
                 <span className="text-2xl font-black text-purple-700 mt-1 block">${formatCurrency(metrics.cargaPatronal)}</span>
               </div>
             </div>
+
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-400 text-xs font-extrabold uppercase border-b border-slate-200">
+                  <th className="py-3 px-4 text-left">Colaborador</th>
+                  <th className="py-3 px-4 text-left">Puesto</th>
+                  <th className="py-3 px-4 text-left">Área</th>
+                  <th className="py-3 px-4 text-right">Sueldo Neto</th>
+                  <th className="py-3 px-4 text-right">Carga IMSS/ISN</th>
+                  <th className="py-3 px-4 text-right">Costo Empresa</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredNominasArea.length === 0 ? (
+                  <tr><td colSpan="6" className="py-6 text-center text-slate-400 italic">No hay nóminas registradas para este filtro de área.</td></tr>
+                ) : filteredNominasArea.map(n => {
+                  const emp = (empleados || []).find(e => e.id === n.empleadoId || e.nombre === n.empleadoNombre)
+                  const areaDisp = n.area || n.departamento || emp?.area || 'General'
+                  const neto = parseFloat(n.totalNeto || n.salarioNeto) || 0
+                  const imss = parseFloat(n.imssPatronal || n.costoPatronalTotal || 0)
+                  const totalEmp = neto + imss
+                  return (
+                    <tr key={n.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-4 font-bold text-slate-800">{n.empleadoNombre || emp?.nombre || 'Empleado'}</td>
+                      <td className="py-2.5 px-4 text-slate-500 text-xs">{n.puesto || emp?.rol || 'Personal'}</td>
+                      <td className="py-2.5 px-4 text-xs font-bold text-purple-700">{areaDisp}</td>
+                      <td className="py-2.5 px-4 text-right font-bold text-slate-800">${formatCurrency(neto)}</td>
+                      <td className="py-2.5 px-4 text-right text-rose-600 font-bold">${formatCurrency(imss)}</td>
+                      <td className="py-2.5 px-4 text-right font-black text-purple-900">${formatCurrency(totalEmp)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
 
         {/* REPORTE 6: MERMAS Y PÉRDIDAS */}
         {activeReportTab === 'mermas' && (
           <div className="space-y-6">
-            <div className="border-b border-slate-100 pb-3">
-              <h4 className="font-black text-lg text-slate-800">Reporte de Mermas y Pérdidas de Inventario</h4>
-              <p className="text-xs text-slate-400">Detalle de desperdicios, mermas de preparación e insumos caducados.</p>
+            <div className="border-b border-slate-100 pb-3 flex justify-between items-center">
+              <div>
+                <h4 className="font-black text-lg text-slate-800 flex items-center gap-2">
+                  Reporte de Mermas y Pérdidas de Inventario
+                  {selectedArea !== 'ALL' && (
+                    <span className="bg-amber-100 text-amber-900 border border-amber-300 text-xs px-2.5 py-0.5 rounded-full font-bold">
+                      📍 Área: {selectedArea}
+                    </span>
+                  )}
+                </h4>
+                <p className="text-xs text-slate-400">Detalle de desperdicios, mermas de preparación e insumos caducados en {selectedArea === 'ALL' ? 'todas las áreas' : `el área de ${selectedArea}`}.</p>
+              </div>
             </div>
 
             <div className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex justify-between items-center">
@@ -555,6 +1177,31 @@ export default function ReportesEjecutivosSection() {
               </div>
               <AlertTriangle className="w-8 h-8 text-rose-500" />
             </div>
+
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-400 text-xs font-extrabold uppercase border-b border-slate-200">
+                  <th className="py-3 px-4 text-left">Insumo / Producto</th>
+                  <th className="py-3 px-4 text-left">Fecha</th>
+                  <th className="py-3 px-4 text-left">Área</th>
+                  <th className="py-3 px-4 text-left">Motivo / Tipo</th>
+                  <th className="py-3 px-4 text-right">Costo Perdido</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredMermasArea.length === 0 ? (
+                  <tr><td colSpan="5" className="py-6 text-center text-slate-400 italic">No hay mermas registradas para este filtro de área.</td></tr>
+                ) : filteredMermasArea.map(m => (
+                  <tr key={m.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-4 font-bold text-slate-800">{m.insumoNombre || m.itemNombre || m.nombre || 'Insumo'}</td>
+                    <td className="py-2.5 px-4 text-slate-500 text-xs">{formatDateES(m.fecha)}</td>
+                    <td className="py-2.5 px-4 text-xs font-bold text-rose-700">{m.area || selectedArea}</td>
+                    <td className="py-2.5 px-4 text-xs text-slate-600">{m.motivo || m.tipo || 'Merma Operativa'}</td>
+                    <td className="py-2.5 px-4 text-right font-black text-rose-600">${formatCurrency(parseFloat(m.costoTotal || m.costo) || 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
 

@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../../context/AppContext'
 import { formatCurrency, formatDateES, CATEGORIAS_GASTO } from '../../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../../utils/printUtils'
 import DateFilter, { filterByDate } from '../../common/DateFilter'
 import DeleteModal from '../../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, Upload, FileText, Image as ImageIcon, Paperclip, Loader2, Sparkles, CheckCircle2, Lock, Plus, PlusCircle } from 'lucide-react'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Eye, Receipt, X, Upload, FileText, Image as ImageIcon, Paperclip, Loader2, Sparkles, CheckCircle2, Lock, Plus, PlusCircle, Package } from 'lucide-react'
 import { db } from '../../../firebase'
 import { doc, setDoc } from 'firebase/firestore'
 
@@ -24,7 +25,8 @@ export default function TicketsTab() {
     deleteItem, 
     showMessage, 
     fetchCompras,
-    fetchGastos
+    fetchGastos,
+    syncInsumoPriceHistory
   } = useApp()
 
   const isAdmin = usuarioLogueado?.rango === 'administrador'
@@ -72,6 +74,7 @@ export default function TicketsTab() {
   const [dateFilter, setDateFilter] = useState(null)
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, type: 'compra' })
   const [confirmQuickRegModal, setConfirmQuickRegModal] = useState({ open: false, items: [] })
+  const [viewModal, setViewModal] = useState({ open: false, doc: null })
   
   // AI Flow State
   const [isAiLoading, setIsAiLoading] = useState(false)
@@ -113,6 +116,10 @@ export default function TicketsTab() {
       setCondicionPago(item.estadoPago === 'Pendiente' ? 'Crédito' : 'Contado')
     }
     setShowForm(true)
+  }
+
+  function handleView(item) {
+    setViewModal({ open: true, doc: item })
   }
 
   function handleCancel() { 
@@ -160,6 +167,11 @@ export default function TicketsTab() {
   function handleItemChange(idx, field, value) {
     const newItems = [...extractedItems]
     newItems[idx][field] = value
+    if (field === 'name') {
+      // User changed name text manually: clear explicit dropdown selection
+      delete newItems[idx].insumoId
+      delete newItems[idx].presentacionId
+    }
     setExtractedItems(newItems)
   }
   
@@ -174,11 +186,86 @@ export default function TicketsTab() {
     setShowProvDropdown(false) 
   }
 
+  const STOP_WORDS = useMemo(() => new Set([
+    'kg', 'kilo', 'kilos', 'gr', 'g', 'lt', 'l', 'ml', 'pz', 'pza', 'pzas', 'piezas',
+    'cartera', '30pz', 'mz', 'manojo', 'caja', 'cajas', 'botella', 'lb', 'bolsa', 'bolsas',
+    'paq', 'paquete', 'de', 'del', 'con', 'sin', 'para', 'el', 'la', 'los', 'las', 'un',
+    'una', 'en', 'por', 'n/a', 'fresco', 'saladett', 'compras'
+  ]), [])
+
+  const extractCoreWords = (nameStr) => {
+    if (!nameStr) return []
+    return nameStr
+      .toLowerCase()
+      .replace(/[^a-z0-9áéíóúñ\s]/gi, ' ')
+      .split(/\s+/)
+      .filter(w => w.length > 1 && !STOP_WORDS.has(w))
+  }
+
   const matchInsumo = (name) => {
     if (!name) return null
-    const n = name.toLowerCase().trim()
-    return insumos.find(i => (i.nombre || '').toLowerCase().trim() === n)
-      || insumos.find(i => n.includes((i.nombre || '').toLowerCase().trim()) || (i.nombre || '').toLowerCase().trim().includes(n))
+    const nClean = name.toLowerCase().trim()
+    
+    // 1. Exact full name match
+    const exact = insumos.find(i => (i.nombre || '').toLowerCase().trim() === nClean)
+    if (exact) return exact
+
+    // 2. Smart Core-Word Matching
+    const itemWords = extractCoreWords(name)
+    if (itemWords.length === 0) return null
+
+    let bestMatch = null
+    let maxScore = 0
+
+    for (const ins of insumos) {
+      const insWords = extractCoreWords(ins.nombre)
+      if (insWords.length === 0) continue
+
+      const matchedCount = itemWords.filter(w => insWords.includes(w)).length
+      const primaryWordMatch = insWords.some(w => w === itemWords[0]) || itemWords.some(w => w === insWords[0])
+
+      if (primaryWordMatch && matchedCount > 0) {
+        const score = matchedCount / Math.max(itemWords.length, insWords.length)
+        if (score > maxScore && score >= 0.4) {
+          maxScore = score
+          bestMatch = ins
+        }
+      }
+    }
+
+    return bestMatch
+  }
+
+  const getExactRegisteredInsumo = (item) => {
+    if (!item) return null
+
+    // 1st: Explicit insumoId attached when selected from dropdown
+    if (item.insumoId) {
+      const found = insumos.find(i => String(i.id) === String(item.insumoId))
+      if (found) return found
+    }
+
+    // 2nd: Explicit presentacionId attached when selected from dropdown
+    if (item.presentacionId) {
+      const pres = presentaciones.find(p => String(p.id) === String(item.presentacionId))
+      if (pres && pres.insumoId) {
+        const found = insumos.find(i => String(i.id) === String(pres.insumoId))
+        if (found) return found
+      }
+    }
+
+    // 3rd: ONLY 100% exact full string name match
+    if (item.name) {
+      const nClean = item.name.toLowerCase().trim()
+      const exact = insumos.find(i => (i.nombre || '').toLowerCase().trim() === nClean)
+      if (exact) return exact
+    }
+
+    return null
+  }
+
+  const getRegisteredInsumo = (item) => {
+    return getExactRegisteredInsumo(item) || matchInsumo(item?.name)
   }
 
   const getPresentacionesSearchOptions = (query, selectedSupplier) => {
@@ -237,92 +324,148 @@ export default function TicketsTab() {
   }
 
   async function handleConfirmQuickReg() {
+    const itemChoices = confirmQuickRegModal.items
     setConfirmQuickRegModal({ open: false, items: [] })
-    await handleSubmit(null, true)
+
+    // Build the updated extracted items array synchronously to avoid stale React closure state!
+    const updatedExtracted = [...extractedItems]
+    itemChoices.forEach(choice => {
+      if (updatedExtracted[choice.index]) {
+        if (choice.chosenInsId && choice.chosenInsId !== 'new') {
+          updatedExtracted[choice.index] = {
+            ...updatedExtracted[choice.index],
+            insumoId: choice.chosenInsId
+          }
+        } else if (choice.chosenInsId === 'new') {
+          updatedExtracted[choice.index] = {
+            ...updatedExtracted[choice.index],
+            insumoId: null
+          }
+        }
+      }
+    })
+
+    setExtractedItems(updatedExtracted)
+
+    // Pass updatedExtracted synchronously so handleSubmit receives the exact linked insumoId!
+    await handleSubmit(null, true, updatedExtracted)
   }
 
-  async function handleSubmit(e, bypassConfirm = false) {
+  async function handleSubmit(e, bypassConfirm = false, customItems = null) {
     if (e && e.preventDefault) e.preventDefault()
     if (!concepto.trim()) { showMessage('Ingrese un concepto o folio del documento.'); return }
     if (parsedMonto <= 0) { showMessage('El monto subtotal debe ser mayor a cero.'); return }
+
+    const itemsToProcess = customItems || extractedItems
     
     if (tipoRegistro === 'compra') {
       if (!provSearch.trim()) { showMessage('Seleccione o escriba un proveedor.'); return }
       
-      // ⚠️ Check if there are any unregistered insumos that will be quick-registered
-      const itemsToQuickRegister = extractedItems.filter(
-        item => item.name && item.name.trim() && !matchInsumo(item.name)
-      )
+      // ⚠️ Interactive Smart Association Check (ONLY when creating a NEW invoice, not editing)
+      if (!editingId) {
+        const itemsToReview = itemsToProcess.map((item, index) => {
+          if (!item.name || !item.name.trim()) return null
+          const exactIns = getExactRegisteredInsumo(item)
+          const suggestedIns = exactIns || matchInsumo(item.name)
+          return {
+            index,
+            name: item.name.trim(),
+            qty: parseFloat(item.qty) || 1,
+            unit: item.unit || 'pz',
+            precioUnitario: parseFloat(item.precioUnitario) || 0,
+            suggestedIns,
+            chosenInsId: item.insumoId ? item.insumoId : (suggestedIns ? suggestedIns.id : 'new'),
+            hasExactMatch: !!exactIns
+          }
+        }).filter(Boolean)
 
-      if (itemsToQuickRegister.length > 0 && !bypassConfirm) {
-        setConfirmQuickRegModal({
-          open: true,
-          items: itemsToQuickRegister
-        })
-        return // ✋ STOP! Invoice will NOT be saved until confirmed
+        const unconfirmedItems = itemsToReview.filter(it => !it.hasExactMatch)
+
+        if (unconfirmedItems.length > 0 && !bypassConfirm) {
+          setConfirmQuickRegModal({
+            open: true,
+            items: itemsToReview
+          })
+          return // ✋ STOP! Invoice will NOT be saved until user reviews and confirms associations
+        }
       }
 
       const mappedItems = []
       let quickRegCount = 0
       const newSuppliersLinked = []
 
-      for (const item of extractedItems) {
+      for (const item of itemsToProcess) {
         if (!item.name || !item.name.trim()) continue
 
-        let ins = matchInsumo(item.name)
+        let ins = getRegisteredInsumo(item)
         let insId = ins?.id
         const itemPrice = parseFloat(item.precioUnitario) || 0
         const itemQty = parseFloat(item.qty) || 1
         const itemUnit = item.unit || ins?.unidad || 'pz'
 
         if (!ins) {
-          // 🆕 Auto Quick Registration for unregistered insumo
-          quickRegCount++
-          insId = 'ins_quick_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
-          const newIns = {
-            id: insId,
-            nombre: item.name.trim(),
-            unidad: itemUnit,
-            grupo: 'Por Clasificar',
-            merma: 0,
-            iva: 16,
-            costo: itemPrice,
-            costoUltimo: itemPrice,
-            costoPromedio: itemPrice,
-            esRegistroRapido: true,
-            completado: false,
-            proveedoresList: [provSearch],
-            prov: provSearch,
-            historialPrecios: [
-              { fecha, precio: itemPrice, cantidad: itemQty, proveedor: provSearch, folio: concepto, unidad: itemUnit }
-            ]
-          }
-          await setDoc(doc(db, 'insumos', insId), newIns)
+          if (!editingId) {
+            // 🆕 Auto Quick Registration for unregistered Presentación de Almacén + Master Insumo (NEW invoices only)
+            quickRegCount++
+            insId = 'ins_quick_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
+            const newIns = {
+              id: insId,
+              nombre: item.name.trim(),
+              unidad: itemUnit,
+              grupo: 'Por Clasificar',
+              merma: 0,
+              iva: 16,
+              costo: itemPrice,
+              costoUltimo: itemPrice,
+              costoPromedio: itemPrice,
+              esRegistroRapido: true,
+              completado: false,
+              proveedoresList: [provSearch],
+              prov: provSearch,
+              historialPrecios: [
+                { fecha, precio: itemPrice, cantidad: itemQty, proveedor: provSearch, folio: concepto, unidad: itemUnit }
+              ]
+            }
+            await setDoc(doc(db, 'insumos', insId), newIns)
 
-          // Auto-create default presentacion
-          const presId = 'pres_quick_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
-          const pres = {
-            id: presId,
-            insumoId: insId,
-            nombre: `Granel ${itemUnit} (${provSearch})`,
-            prov: provSearch,
-            proveedorId: provSearch,
-            rendimiento: 1,
-            costo: itemPrice,
-            grupo: 'Por Clasificar',
-            unidad: itemUnit,
-            esRegistroRapido: true,
-            completado: false
-          }
-          await setDoc(doc(db, 'presentaciones', presId), pres)
+            // Create the Presentación de Almacén (saved with exact commercial item name!)
+            const presId = 'pres_quick_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
+            const pres = {
+              id: presId,
+              insumoId: insId,
+              nombre: item.name.trim(),
+              prov: provSearch,
+              proveedorId: provSearch,
+              rendimiento: 1,
+              costo: itemPrice,
+              grupo: 'Por Clasificar',
+              unidad: itemUnit,
+              esRegistroRapido: true,
+              completado: false
+            }
+            await setDoc(doc(db, 'presentaciones', presId), pres)
 
-          mappedItems.push({
-            presentacionId: presId,
-            cantidad: itemQty,
-            costoUnitario: itemPrice,
-            total: itemQty * itemPrice,
-            insumoId: insId
-          })
+            mappedItems.push({
+              presentacionId: presId,
+              cantidad: itemQty,
+              costoUnitario: itemPrice,
+              total: itemQty * itemPrice,
+              insumoId: insId,
+              name: item.name.trim(),
+              unit: itemUnit
+            })
+          } else {
+            // When EDITING an existing invoice, preserve existing line item without creating new quick items
+            mappedItems.push({
+              presentacionId: item.presentacionId || null,
+              insumoId: item.insumoId || null,
+              name: item.name.trim(),
+              cantidad: itemQty,
+              costoUnitario: itemPrice,
+              total: itemQty * itemPrice,
+              unit: itemUnit
+            })
+          }
         } else {
           // 📈 Update existing insumo price history, multi-supplier list & weighted average
           const existingProvs = Array.isArray(ins.proveedoresList)
@@ -338,10 +481,21 @@ export default function TicketsTab() {
           }
 
           const history = Array.isArray(ins.historialPrecios) ? [...ins.historialPrecios] : []
-          history.push({ fecha, precio: itemPrice, cantidad: itemQty, proveedor: provSearch, folio: concepto, unidad: itemUnit })
+          
+          let cleanHistory = history
+          if (editingId) {
+            // Deduplicate previous price entry for this purchase folio when editing
+            const cleanFolio = (concepto || '').toLowerCase().trim()
+            cleanHistory = history.filter(h => !(
+              (h.folio || '').toLowerCase().trim() === cleanFolio &&
+              h.fecha === fecha &&
+              (h.proveedor || '').toLowerCase().trim() === provLower
+            ))
+          }
+          cleanHistory.push({ fecha, precio: itemPrice, cantidad: itemQty, proveedor: provSearch, folio: concepto, unidad: itemUnit })
 
-          const totalSpent = history.reduce((sum, h) => sum + ((parseFloat(h.precio) || 0) * (parseFloat(h.cantidad) || 1)), 0)
-          const totalQty = history.reduce((sum, h) => sum + (parseFloat(h.cantidad) || 1), 0)
+          const totalSpent = cleanHistory.reduce((sum, h) => sum + ((parseFloat(h.precio) || 0) * (parseFloat(h.cantidad) || 1)), 0)
+          const totalQty = cleanHistory.reduce((sum, h) => sum + (parseFloat(h.cantidad) || 1), 0)
           const costoProm = totalQty > 0 ? (totalSpent / totalQty) : itemPrice
 
           await setDoc(doc(db, 'insumos', ins.id), {
@@ -351,40 +505,63 @@ export default function TicketsTab() {
             costoPromedio: parseFloat(costoProm.toFixed(2)),
             proveedoresList: existingProvs,
             prov: provSearch,
-            historialPrecios: history
+            historialPrecios: cleanHistory
           })
 
           let presList = presentaciones.filter(p => p.insumoId === ins.id)
-          let pres = presList.find(p => (p.prov || p.proveedorId || p.proveedor || '').toLowerCase().trim() === provLower)
-          
+          let pres = null
+
+          // 1st: Match by explicit presentacionId attached when selected from dropdown
+          if (item.presentacionId) {
+            pres = presentaciones.find(p => String(p.id) === String(item.presentacionId))
+          }
+
+          // 2nd: Match by exact name + supplier for this insumo
+          if (!pres) {
+            const itemPropName = (item.name || '').toLowerCase().trim()
+            pres = presList.find(p => 
+              (p.nombre || '').toLowerCase().trim() === itemPropName &&
+              (p.prov || p.proveedorId || p.proveedor || '').toLowerCase().trim() === provLower
+            )
+          }
+
+          // 3rd: Match by exact presentation name alone for this insumo
+          if (!pres) {
+            const itemPropName = (item.name || '').toLowerCase().trim()
+            pres = presList.find(p => (p.nombre || '').toLowerCase().trim() === itemPropName)
+          }
+
           if (!pres) {
             const presId = 'pres_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
             pres = {
               id: presId,
               insumoId: ins.id,
-              nombre: `Granel ${itemUnit} (${provSearch})`,
+              nombre: item.name.trim(),
               prov: provSearch,
               proveedorId: provSearch,
               rendimiento: 1,
               costo: itemPrice,
-              grupo: ins.grupo || 'General',
+              grupo: ins.grupo || 'Por Clasificar',
               unidad: itemUnit,
+              esRegistroRapido: true,
+              completado: false,
               origen: 'autocreated_supplier'
             }
             await setDoc(doc(db, 'presentaciones', presId), pres)
           } else {
-            // Update cost for this specific supplier presentation
+            // Update cost for this EXACT matched presentation without corrupting other presentations
             await setDoc(doc(db, 'presentaciones', pres.id), {
               ...pres,
               costo: itemPrice,
-              unidad: itemUnit
+              unidad: itemUnit || pres.unidad
             })
           }
           const contentFactor = parseFloat(pres.rend ?? pres.rendimiento ?? 1) || 1
           mappedItems.push({
             presentacionId: pres.id,
-            cantidad: itemQty / contentFactor,
-            costoUnitario: itemPrice * contentFactor,
+            cantidad: itemQty,
+            costoUnitario: itemPrice,
+            precioUnitarioBase: itemPrice / contentFactor,
             total: itemQty * itemPrice,
             insumoId: ins.id
           })
@@ -408,6 +585,9 @@ export default function TicketsTab() {
       
       if (editingId) {
         await updateCompra(editingId, data)
+        if (syncInsumoPriceHistory) {
+          await syncInsumoPriceHistory()
+        }
       } else {
         await addCompra(data)
         if (newSuppliersLinked.length > 0) {
@@ -981,11 +1161,11 @@ export default function TicketsTab() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Subtotal ($)</label>
-                  <input type="number" step="0.01" value={monto} onChange={e => setMonto(e.target.value)} placeholder="0.00" className="w-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-400" required />
+                  <input type="number" step="any" value={monto} onChange={e => setMonto(e.target.value)} placeholder="0.00" className="w-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-400" required />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase block mb-1">IVA (%)</label>
-                  <input type="number" step="0.1" value={iva} onChange={e => setIva(e.target.value)} className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-300" />
+                  <input type="number" step="any" value={iva} onChange={e => setIva(e.target.value)} className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-300" />
                 </div>
               </div>
 
@@ -1050,22 +1230,22 @@ export default function TicketsTab() {
                 <div className="border border-slate-200 rounded-2xl bg-white space-y-2 p-4">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                     <h5 className="font-bold text-slate-700 text-sm flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-emerald-600" /> Detalle de Artículos para Almacén ({extractedItems.length})
+                      <FileText className="w-4 h-4 text-emerald-600" /> Detalle de Presentaciones / Artículos de Factura ({extractedItems.length})
                     </h5>
                     <button
                       type="button"
                       onClick={handleAddManualItem}
                       className="bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" /> Agregar Insumo Manual
+                      <Plus className="w-3.5 h-3.5" /> Agregar Presentación Manual
                     </button>
                   </div>
 
                   {extractedItems.length === 0 ? (
                     <div className="p-6 text-center text-xs text-slate-400 font-medium">
-                      No se han desglosado insumos para esta compra.{' '}
+                      No se han desglosado artículos para esta compra.{' '}
                       <button type="button" onClick={handleAddManualItem} className="text-emerald-600 font-bold hover:underline">
-                        Haz clic aquí para agregar insumos manualmente al inventario
+                        Haz clic aquí para agregar presentaciones manualmente al inventario
                       </button>
                     </div>
                   ) : (
@@ -1147,7 +1327,7 @@ export default function TicketsTab() {
                                 </td>
                                 <td className="px-3 py-2.5 align-top">
                                   <div className="flex gap-1.5 pt-0.5">
-                                    <input type="number" step="0.01" value={item.qty} onChange={e => handleItemChange(idx, 'qty', parseFloat(e.target.value) || 0)} className="w-20 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" />
+                                    <input type="number" step="any" value={item.qty} onChange={e => handleItemChange(idx, 'qty', parseFloat(e.target.value) || 0)} className="w-20 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" />
                                     <input
                                       type="text"
                                       list="unidades-global-list"
@@ -1161,7 +1341,7 @@ export default function TicketsTab() {
                                 <td className="px-3 py-2.5 align-top">
                                   <div className="flex items-center justify-end pt-0.5">
                                     <span className="text-slate-400 mr-1 font-bold text-xs">$</span>
-                                    <input type="number" step="0.01" value={item.precioUnitario} onChange={e => handleItemChange(idx, 'precioUnitario', parseFloat(e.target.value) || 0)} className="w-24 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" />
+                                    <input type="number" step="any" value={item.precioUnitario} onChange={e => handleItemChange(idx, 'precioUnitario', parseFloat(e.target.value) || 0)} className="w-24 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" />
                                   </div>
                                 </td>
                                 <td className="px-3 py-2.5 text-right font-black text-emerald-600 text-sm pt-4">${formatCurrency(item.qty * item.precioUnitario)}</td>
@@ -1349,9 +1529,26 @@ export default function TicketsTab() {
                     <td className="px-6 py-4 text-slate-500 font-medium text-right">${formatCurrency(item.monto)}</td>
                     <td className="px-6 py-4 text-slate-400 font-medium text-right">${formatCurrency((item.monto || 0) * ((item.iva || 0) / 100))}</td>
                     <td className="px-6 py-4 font-black text-emerald-600 text-right">${formatCurrency(item.total)}</td>
-                    <td className="px-6 py-4 text-right space-x-2">
-                      <button onClick={() => handleEdit(item)} className="text-slate-400 hover:text-blue-500 cursor-pointer inline-flex items-center" title="Editar"><Pencil className="w-4 h-4" /></button>
-                      <button onClick={() => setDeleteModal({ open: true, id: item.id, type: item.tipoRegistro })} className="text-slate-400 hover:text-red-500 ml-2 cursor-pointer inline-flex items-center" title="Eliminar"><Trash2 className="w-4 h-4" /></button>
+                    <td className="px-6 py-4 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleView(item)}
+                          className="px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 rounded-xl transition-all cursor-pointer inline-flex items-center gap-1.5 font-bold text-xs border border-slate-200 hover:border-indigo-200 shadow-2xs"
+                          title="Ver Detalle del Documento"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-indigo-500" />
+                          <span>Ver Ficha</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteModal({ open: true, id: item.id, type: item.tipoRegistro })}
+                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl transition-all cursor-pointer inline-flex items-center justify-center border border-rose-200 shadow-2xs"
+                          title="Eliminar Documento"
+                        >
+                          <Trash2 className="w-4 h-4 text-rose-600" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1370,7 +1567,7 @@ export default function TicketsTab() {
 
       {/* Modal de Vista Previa de Evidencia (PDF / Imagen) */}
       {previewFile && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[120] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl overflow-hidden shadow-2xl w-full max-w-4xl animate-in fade-in zoom-in duration-200">
             {/* Header */}
             <div className="bg-slate-900 px-6 py-4 flex justify-between items-center text-white">
@@ -1438,87 +1635,371 @@ export default function TicketsTab() {
         </div>
       )}
 
-      {/* Confirmation Modal for Quick Registration of New Insumos */}
-      {confirmQuickRegModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-xl w-full overflow-hidden flex flex-col">
-            <div className="p-6 bg-amber-50 border-b border-amber-100 flex items-start justify-between">
+      {/* Modal Interactivo de Confirmación y Asociación Inteligente antes de Guardar */}
+      {confirmQuickRegModal.open && createPortal(
+        <div className="fixed inset-0 w-screen h-screen bg-slate-950/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl overflow-hidden shadow-2xl w-full max-w-3xl animate-in zoom-in-95 duration-150 border border-slate-100 flex flex-col max-h-[90vh]">
+            <div className="bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 px-6 py-4 flex items-center justify-between text-white shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-amber-500 text-white rounded-2xl flex items-center justify-center font-bold text-xl shadow-sm">
-                  ⚠️
-                </div>
+                <div className="bg-white/20 p-2.5 rounded-2xl font-black text-lg">📦</div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-800">
-                    Insumos Nuevos a Registrar Rápidamente ({confirmQuickRegModal.items.length})
+                  <h3 className="text-base font-black text-white">
+                    Asociación de Presentaciones Comerciales de Compra ({confirmQuickRegModal.items.length} artículos)
                   </h3>
-                  <p className="text-xs text-amber-800 font-semibold mt-0.5">
-                    Se detectaron insumos que no existen en tu catálogo base.
+                  <p className="text-xs text-amber-100 font-medium mt-0.5">
+                    Confirma la **Presentación Comercial de Almacén** que se registrará para <strong>{provSearch || 'el proveedor'}</strong> y a qué **Insumo Padre** alimentará.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setConfirmQuickRegModal({ open: false, items: [] })}
-                className="text-slate-400 hover:text-slate-700 p-1 font-bold text-xl cursor-pointer"
+                className="text-amber-100 hover:text-white p-1 font-bold text-xl cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto db-scroll">
+            <div className="p-6 space-y-4 max-h-[60vh] overflow-y-auto db-scroll flex-1">
               <p className="text-xs text-slate-600 font-medium leading-relaxed">
-                ¿Estás seguro de que deseas procesar esta factura? Los siguientes <strong>{confirmQuickRegModal.items.length} insumos nuevos</strong> no existen actualmente y se crearán automáticamente en tu catálogo:
+                Revisa el destino de cada renglón de compra para el proveedor <strong>{provSearch || 'General'}</strong>:
               </p>
 
-              <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-2.5">Insumo Nuevo</th>
-                      <th className="px-4 py-2.5 text-center">Unidad</th>
-                      <th className="px-4 py-2.5 text-right">Cant.</th>
-                      <th className="px-4 py-2.5 text-right">Precio Unit.</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium">
-                    {confirmQuickRegModal.items.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-bold text-slate-800">{item.name}</td>
-                        <td className="px-4 py-2.5 text-center font-semibold text-slate-600">{item.unit || 'pz'}</td>
-                        <td className="px-4 py-2.5 text-right text-slate-700">{item.qty || 1}</td>
-                        <td className="px-4 py-2.5 text-right font-bold text-emerald-600">${formatCurrency(item.precioUnitario || 0)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="space-y-4">
+                {confirmQuickRegModal.items.map((item, idx) => {
+                  const itemWords = extractCoreWords(item.name)
+                  
+                  const matchingPres = (presentaciones || []).filter(p => {
+                    const masterIns = insumos.find(i => i.id === p.insumoId)
+                    const pWords = [...extractCoreWords(p.nombre), ...extractCoreWords(masterIns?.nombre)]
+                    return itemWords.some(w => pWords.includes(w))
+                  })
+
+                  const matchingInsList = (insumos || []).filter(ins => {
+                    const iWords = extractCoreWords(ins.nombre)
+                    return itemWords.some(w => iWords.includes(w))
+                  })
+
+                  const currentChosenIns = (insumos || []).find(i => i.id === item.chosenInsId)
+                  const isNew = !item.chosenInsId || item.chosenInsId === 'new'
+                  const suggestedIns = item.suggestedIns
+
+                  const setChosen = (val) => {
+                    setConfirmQuickRegModal(prev => {
+                      const updatedItems = [...prev.items]
+                      updatedItems[idx] = { ...updatedItems[idx], chosenInsId: val }
+                      return { ...prev, items: updatedItems }
+                    })
+                  }
+
+                  const defaultTargetInsId = suggestedIns?.id || matchingInsList[0]?.id || (insumos[0]?.id || '')
+
+                  const handleSelectLinkOption = () => {
+                    if (defaultTargetInsId) {
+                      setChosen(defaultTargetInsId)
+                    }
+                  }
+
+                  return (
+                    <div key={idx} className="bg-slate-50 border border-slate-200/90 rounded-3xl p-5 shadow-2xs space-y-4">
+                      {/* Card Header */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/80">
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-700 flex items-center justify-center font-black text-base shrink-0 mt-0.5">
+                            🛍️
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-black uppercase text-slate-400 block">Artículo Comprado en Factura</span>
+                            <h4 className="font-black text-slate-900 text-sm tracking-wide">{item.name}</h4>
+                            <span className="text-xs font-bold text-slate-500 block mt-0.5">
+                              Cantidad: <strong className="text-slate-800">{item.qty} {item.unit}</strong> &nbsp;•&nbsp; Precio Factura: <strong className="text-emerald-700 font-extrabold">${formatCurrency(item.precioUnitario)}</strong>
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Selection Summary Pill */}
+                        <div>
+                          {isNew ? (
+                            <span className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-950 border border-amber-300 font-extrabold text-xs flex items-center gap-1.5">
+                              ⚡ Se creará NUEVA Presentación e Insumo Padre
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-950 border border-emerald-300 font-black text-xs flex items-center gap-1.5">
+                              📦 Presentación Comercial ➔ Enlazada a Insumo Padre: {currentChosenIns?.nombre}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Structured 2-Option Radio Cards */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {/* Option 1: Create New */}
+                        <div
+                          onClick={() => setChosen('new')}
+                          className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-center gap-3 ${
+                            isNew
+                              ? 'bg-amber-500/10 border-amber-400 ring-2 ring-amber-300/50 shadow-xs'
+                              : 'bg-white border-slate-200 hover:bg-slate-100/70'
+                          }`}
+                        >
+                          <input type="radio" checked={isNew} onChange={() => setChosen('new')} className="w-4 h-4 text-amber-600 accent-amber-600 cursor-pointer" />
+                          <div>
+                            <span className="font-black text-xs text-slate-900 block">⚡ Registrar como NUEVA Presentación e Insumo Padre</span>
+                            <span className="text-[10px] font-semibold text-slate-500 block mt-0.5">Crea el empaque comercial de {provSearch || 'proveedor'} y genera su insumo padre base</span>
+                          </div>
+                        </div>
+
+                        {/* Option 2: Link to Existing Insumo */}
+                        <div
+                          onClick={handleSelectLinkOption}
+                          className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-center gap-3 ${
+                            !isNew
+                              ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-300/50 shadow-xs'
+                              : 'bg-white border-slate-200 hover:bg-slate-100/70'
+                          }`}
+                        >
+                          <input type="radio" checked={!isNew} onChange={handleSelectLinkOption} className="w-4 h-4 text-emerald-600 accent-emerald-600 cursor-pointer" />
+                          <div className="flex-1">
+                            <span className="font-black text-xs text-slate-900 block">🔗 Enlazar Presentación Comercial a Insumo Padre Existente</span>
+                            <span className="text-[10px] font-semibold text-slate-500 block mt-0.5">Guarda la presentación de {provSearch || 'proveedor'} y actualiza el costo para tus recetas</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* If Link to Existing is active, render a clean, structured selector panel */}
+                      {!isNew && (
+                        <div className="bg-white border border-emerald-200 p-4 rounded-2xl space-y-3 animate-in fade-in duration-150">
+                          <label className="text-[10px] font-black uppercase text-emerald-800 tracking-wider block">
+                            Seleccionar Insumo Padre al que alimentará esta compra:
+                          </label>
+
+                          {/* Highlighted Recommended Card if available */}
+                          {suggestedIns && (
+                            <div 
+                              onClick={() => setChosen(suggestedIns.id)}
+                              className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
+                                item.chosenInsId === suggestedIns.id
+                                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                                  : 'bg-emerald-50 text-emerald-950 border-emerald-200 hover:bg-emerald-100'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className="font-black text-xs">🎯 Insumo Padre Recomendado:</span>
+                                <span className="font-extrabold text-xs">{suggestedIns.nombre}</span>
+                              </div>
+                              <span className="text-xs font-black shrink-0">${formatCurrency(suggestedIns.costo || 0)} / {suggestedIns.unidad}</span>
+                            </div>
+                          )}
+
+                          {/* Clean Scoped Dropdown Menu */}
+                          <select
+                            value={item.chosenInsId}
+                            onChange={e => setChosen(e.target.value)}
+                            className="w-full text-xs font-bold px-3.5 py-2.5 rounded-xl outline-none bg-slate-50 border border-slate-300 focus:border-emerald-500 focus:bg-white text-slate-800 cursor-pointer"
+                          >
+                            <optgroup label="Insumos Padre Coincidentes por Palabra Base">
+                              {matchingInsList.map(ins => (
+                                <option key={ins.id} value={ins.id}>
+                                  🥩 {ins.nombre} (${formatCurrency(ins.costo || 0)} / {ins.unidad})
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="─── Todos los demás Insumos Padre del Catálogo ───">
+                              {(insumos || []).map(ins => (
+                                <option key={`all_${ins.id}`} value={ins.id}>
+                                  {ins.nombre} (${formatCurrency(ins.costo || 0)} / {ins.unidad})
+                                </option>
+                              ))}
+                            </optgroup>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
 
               <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex items-start gap-3">
                 <div className="text-blue-600 font-bold text-base mt-0.5">💡</div>
                 <p className="text-xs text-blue-900 font-semibold leading-relaxed">
-                  De no confirmar, la factura <strong>no se registrará</strong>. Al confirmar, los insumos se darán de alta y aparecerán señalados en la sección de <strong>Insumos & Presentaciones</strong> para completar sus categorías y mermas.
+                  <strong>Transparencia en Almacén:</strong> Al guardar la compra, el sistema registrará la <strong>Presentación Comercial de Almacén</strong> con el proveedor {provSearch || 'seleccionado'} y actualizará el costo unitario del <strong>Insumo Padre</strong> para que todas tus recetas en el menú se recalculen con el margen exacto.
                 </p>
               </div>
             </div>
 
-            <div className="p-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+            <div className="p-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => setConfirmQuickRegModal({ open: false, items: [] })}
                 className="px-5 py-3 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-all cursor-pointer"
               >
-                ✕ Cancelar Registro
+                ✕ Cancelar y Seguir Editando
               </button>
               <button
                 type="button"
                 onClick={handleConfirmQuickReg}
-                className="px-6 py-3 rounded-xl text-xs font-black text-white bg-amber-600 hover:bg-amber-700 transition-all shadow-md cursor-pointer flex items-center gap-2"
+                className="px-6 py-3 rounded-xl text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 transition-all shadow-md cursor-pointer flex items-center gap-2"
               >
-                <span>✓ Confirmar y Registrar Factura</span>
+                <span>✓ Confirmar Asociaciones y Guardar Compra</span>
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal de Visualización / Ficha de Documento */}
+      {viewModal.open && viewModal.doc && createPortal(
+        <div className="fixed inset-0 w-screen h-screen bg-slate-950/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl overflow-hidden shadow-2xl w-full max-w-2xl animate-in zoom-in-95 duration-150 border border-slate-100 flex flex-col max-h-[90vh]">
+            {/* Header */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 px-6 py-5 flex items-center justify-between text-white shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-emerald-500/20 border border-emerald-400/30 rounded-2xl">
+                  <Receipt className="w-6 h-6 text-emerald-400" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
+                      viewModal.doc.tipoRegistro === 'gasto' ? 'bg-indigo-500/30 text-indigo-300' : 'bg-emerald-500/30 text-emerald-300'
+                    }`}>
+                      {viewModal.doc.tipoRegistro === 'gasto' ? 'Gasto Operativo' : 'Compra Insumos'}
+                    </span>
+                    <span className="text-xs text-slate-400 font-bold">{formatDateES(viewModal.doc.fecha)}</span>
+                  </div>
+                  <h3 className="font-black text-lg tracking-wide mt-0.5 text-white">{viewModal.doc.concepto || 'Sin Folio / Concepto'}</h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewModal({ open: false, doc: null })}
+                className="text-slate-400 hover:text-white p-2 rounded-xl transition-colors cursor-pointer"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            {/* Body Details */}
+            <div className="p-6 overflow-y-auto space-y-6 flex-1 db-scroll">
+              {/* Info Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase text-slate-400 block">Proveedor / Entidad</span>
+                  <span className="text-xs font-black text-slate-800 truncate block">{viewModal.doc.prov || 'General'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase text-slate-400 block">Área Operativa</span>
+                  <span className="text-xs font-black text-slate-800 truncate block">{viewModal.doc.area || 'Cocina'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase text-slate-400 block">Condición Pago</span>
+                  <span className={`text-xs font-black truncate block ${viewModal.doc.estadoPago === 'Pendiente' ? 'text-amber-600' : 'text-emerald-600'}`}>
+                    {viewModal.doc.estadoPago === 'Pendiente' ? 'Crédito (CXP)' : 'Contado (Pagado)'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase text-slate-400 block">Total Cargo</span>
+                  <span className="text-sm font-black text-emerald-700 block">${formatCurrency(viewModal.doc.total)}</span>
+                </div>
+              </div>
+
+              {/* Financial Breakdown */}
+              <div className="flex justify-between items-center px-4 py-3 bg-emerald-50/60 rounded-xl border border-emerald-100 text-xs">
+                <div>
+                  <span className="font-bold text-slate-600">Subtotal Neto: </span>
+                  <strong className="text-slate-900">${formatCurrency(viewModal.doc.monto)}</strong>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-600">IVA ({viewModal.doc.iva || 0}%): </span>
+                  <strong className="text-slate-900">${formatCurrency((viewModal.doc.monto || 0) * ((viewModal.doc.iva || 0) / 100))}</strong>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-600">Total: </span>
+                  <strong className="text-emerald-700 font-black text-sm">${formatCurrency(viewModal.doc.total)}</strong>
+                </div>
+              </div>
+
+              {/* Extracted Items Breakdown */}
+              {Array.isArray(viewModal.doc.extractedItems) && viewModal.doc.extractedItems.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
+                    <Package className="w-4 h-4 text-amber-500" /> Desglose de Artículos Comprados ({viewModal.doc.extractedItems.length})
+                  </h4>
+                  <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-100 text-[10px] font-bold text-slate-500 uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-2.5">Artículo / Insumo</th>
+                          <th className="px-4 py-2.5 text-center">Cant. / U.</th>
+                          <th className="px-4 py-2.5 text-right">Precio U.</th>
+                          <th className="px-4 py-2.5 text-right">Importe Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
+                        {viewModal.doc.extractedItems.map((it, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-bold text-slate-800">{it.name || 'S/N'}</td>
+                            <td className="px-4 py-2.5 text-center">{it.qty || 1} {it.unit || 'pz'}</td>
+                            <td className="px-4 py-2.5 text-right">${formatCurrency(it.precioUnitario)}</td>
+                            <td className="px-4 py-2.5 text-right font-black text-emerald-600">${formatCurrency((it.qty || 1) * (it.precioUnitario || 0))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Attached Evidence */}
+              {viewModal.doc.evidencia && (
+                <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <Paperclip className="w-4 h-4 text-emerald-600" />
+                    <span className="text-xs font-bold text-slate-700">{viewModal.doc.evidencia.name || 'Evidencia Adjunta'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewFile(viewModal.doc.evidencia)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer"
+                  >
+                    Ver Adjunto
+                  </button>
+                </div>
+              )}
+
+              {/* Notes */}
+              {viewModal.doc.notas && (
+                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-950">
+                  <strong className="font-bold block mb-0.5">Notas / Observaciones:</strong>
+                  <p>{viewModal.doc.notas}</p>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Actions */}
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-between items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewModal({ open: false, doc: null })}
+                className="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs transition-all cursor-pointer"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const itemToEdit = viewModal.doc
+                  setViewModal({ open: false, doc: null })
+                  handleEdit(itemToEdit)
+                }}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer uppercase tracking-wider"
+              >
+                <Pencil className="w-4 h-4" /> Editar Documento
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* Global Datalist for Units of Measure */}

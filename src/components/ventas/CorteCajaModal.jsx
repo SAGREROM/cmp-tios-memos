@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { DollarSign, CreditCard, Calculator, Printer, CheckCircle2, AlertTriangle, ShieldCheck, X } from 'lucide-react'
@@ -23,8 +24,9 @@ export default function CorteCajaModal({ isOpen, onClose, comandas = [], ventasL
   // Expected figures from system comandas / sales log
   const systemMetrics = useMemo(() => {
     // Filter closed sales for today or active shift
-    const closedComandas = (comandas || []).filter(c => c.estado === 'cerrada' || c.estado === 'pagada')
-    
+    const closedComandas = (comandas || []).filter(c => c.estado === 'cerrada' || c.estado === 'pagada' || c.estado === 'entregado' || c.estado === 'archivada')
+    const itemsToEvaluate = closedComandas.length > 0 ? closedComandas : (ventasLog || [])
+
     let totalEfectivo = 0
     let totalTarjeta = 0
     let totalTransferencia = 0
@@ -32,15 +34,16 @@ export default function CorteCajaModal({ isOpen, onClose, comandas = [], ventasL
     let totalPropinasTarjeta = 0
     let totalVentas = 0
 
-    closedComandas.forEach(c => {
-      const monto = c.total || 0
-      const propina = c.propina || 0
+    itemsToEvaluate.forEach(c => {
+      const monto = parseFloat(c.total || c.monto) || 0
+      const propina = parseFloat(c.propina) || 0
       totalVentas += monto
 
-      if (c.metodoPago === 'tarjeta') {
+      const metodo = (c.metodoPago || c.tipoPago || 'efectivo').toLowerCase()
+      if (metodo.includes('tarjeta')) {
         totalTarjeta += monto
         totalPropinasTarjeta += propina
-      } else if (c.metodoPago === 'transferencia') {
+      } else if (metodo.includes('transferencia')) {
         totalTransferencia += monto
       } else {
         totalEfectivo += monto
@@ -49,7 +52,7 @@ export default function CorteCajaModal({ isOpen, onClose, comandas = [], ventasL
     })
 
     return {
-      count: closedComandas.length,
+      count: itemsToEvaluate.length,
       totalVentas,
       totalEfectivo,
       totalTarjeta,
@@ -186,8 +189,8 @@ export default function CorteCajaModal({ isOpen, onClose, comandas = [], ventasL
     onClose()
   }
 
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 w-screen h-screen bg-slate-950/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl overflow-hidden shadow-2xl w-full max-w-2xl animate-in zoom-in-95 duration-150 border border-slate-100">
         {/* Header */}
         <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-5 flex items-center justify-between text-white">
@@ -404,6 +407,7 @@ export default function CorteCajaModal({ isOpen, onClose, comandas = [], ventasL
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

@@ -5,18 +5,129 @@ function getPrintContainer() {
   return document.getElementById('print-container');
 }
 
-export function printDataTable(tableContainerId, title) {
+export function printDataTable(tableContainerId, title, options = {}) {
   const container = document.getElementById(tableContainerId);
   if (!container) return;
   const table = container.querySelector('table');
   if (!table) return;
 
+  const tableClone = table.cloneNode(true);
+
+  // Remove elements with class no-print, print-hide, interactive elements
+  tableClone.querySelectorAll('.no-print, .print-hide, button, svg, script, style').forEach(el => el.remove());
+
+  // Replace inputs and selects with text content
+  tableClone.querySelectorAll('input, select, textarea').forEach(input => {
+    let val = '';
+    if (input.tagName.toLowerCase() === 'select') {
+      val = input.options[input.selectedIndex]?.text || '';
+    } else {
+      val = input.value || input.placeholder || '';
+    }
+    const textNode = document.createTextNode(val);
+    input.replaceWith(textNode);
+  });
+
+  // Identify Acciones column and remove it across all rows
+  const headerCells = Array.from(tableClone.querySelectorAll('thead th, thead td'));
+  const actionCols = [];
+  headerCells.forEach((th, idx) => {
+    const text = th.textContent.trim().toLowerCase();
+    if (text === 'acciones' || text === 'acción' || text === 'accion' || text === 'acciónes') {
+      actionCols.push(idx);
+    }
+  });
+
+  if (actionCols.length > 0) {
+    actionCols.sort((a, b) => b - a);
+
+    headerCells.forEach((th, idx) => {
+      if (actionCols.includes(idx)) th.remove();
+    });
+
+    tableClone.querySelectorAll('tr').forEach(tr => {
+      const cells = Array.from(tr.children);
+      actionCols.forEach(colIdx => {
+        if (cells[colIdx]) cells[colIdx].remove();
+      });
+    });
+  }
+
+  // Format table cells and inline styles cleanly for print document
+  tableClone.querySelectorAll('th, td').forEach(cell => {
+    const isRight = cell.classList.contains('text-right') || cell.getAttribute('align') === 'right';
+    const isCenter = cell.classList.contains('text-center') || cell.getAttribute('align') === 'center';
+    
+    cell.removeAttribute('class');
+    cell.style.padding = '8px 10px';
+    cell.style.border = '1px solid #cbd5e1';
+    cell.style.fontSize = '11px';
+    cell.style.color = '#0f172a';
+
+    if (isRight) cell.style.textAlign = 'right';
+    else if (isCenter) cell.style.textAlign = 'center';
+    else cell.style.textAlign = 'left';
+  });
+
+  tableClone.querySelectorAll('th').forEach(th => {
+    th.style.backgroundColor = '#f1f5f9';
+    th.style.fontWeight = 'bold';
+    th.style.textTransform = 'uppercase';
+    th.style.color = '#334155';
+    th.style.fontSize = '10px';
+    th.style.letterSpacing = '0.5px';
+  });
+
+  tableClone.querySelectorAll('tbody tr').forEach((tr, index) => {
+    if (index % 2 === 1) {
+      tr.querySelectorAll('td').forEach(td => {
+        td.style.backgroundColor = '#f8fafc';
+      });
+    }
+  });
+
+  tableClone.style.width = '100%';
+  tableClone.style.borderCollapse = 'collapse';
+  tableClone.style.marginTop = '12px';
+
   const printContainer = getPrintContainer();
+  const dateStr = new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' });
+  const perfil = options.perfilNegocio || {};
+  const businessName = perfil.nombreComercial || perfil.razonSocial || 'CostMaster Pro';
+  const logoHtml = perfil.logo ? `<img src="${perfil.logo}" style="max-height: 50px; max-width: 160px; object-fit: contain; margin-bottom: 4px;" />` : '';
+  const subtitleStr = options.subtitle ? `<p style="margin: 2px 0 0 0; font-size: 11px; color: #2563eb; font-weight: bold;">${options.subtitle}</p>` : '';
+
   printContainer.innerHTML = `
-    <div style="font-family: Arial, sans-serif; padding: 20px;">
-      <h1 style="font-size: 20px; margin-bottom: 20px;">${title}</h1>
-      ${table.outerHTML}
+    <style>
+      @page { size: auto; margin: 10mm 12mm; }
+      body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 0; }
+      .print-box { width: 100%; max-width: 900px; margin: 0 auto; }
+      .print-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 15px; }
+      .print-brand { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #64748b; margin-bottom: 2px; }
+      .print-title { font-size: 18px; font-weight: 900; text-transform: uppercase; color: #0f172a; margin: 0; }
+      .print-meta { text-align: right; font-size: 10px; color: #475569; }
+      .print-footer { margin-top: 25px; padding-top: 8px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 10px; color: #64748b; font-style: italic; }
+    </style>
+    <div class="print-box">
+      <div class="print-header">
+        <div>
+          ${logoHtml}
+          <div class="print-brand">${businessName}</div>
+          <h1 class="print-title">${title}</h1>
+          ${subtitleStr}
+        </div>
+        <div class="print-meta">
+          <p style="margin: 0;"><strong>Fecha de Impresión:</strong> ${dateStr}</p>
+        </div>
+      </div>
+      <div>
+        ${tableClone.outerHTML}
+      </div>
+      <div class="print-footer">
+        <p style="margin: 0;">CostMaster Pro — Sistema de Gestión Integral & Arquitectura de Costos</p>
+      </div>
     </div>`;
+
   printContainer.style.display = 'block';
   setTimeout(() => {
     window.print();
@@ -252,6 +363,13 @@ export function printPrecuentaTicket(cartItems = [], cartTotals = {}, mesaInfo =
   const iva = cartTotals.ivaCollected || 0
   const total = cartTotals.total || 0
 
+  // Calculate dynamic effective IVA rate from items or fallback to percentage ratio
+  let effectiveIvaPct = '16'
+  if (subtotal > 0 && iva >= 0) {
+    const calculatedRate = Math.round((iva / subtotal) * 100)
+    effectiveIvaPct = calculatedRate.toString()
+  }
+
   printContainer.innerHTML = `
     <div style="font-family: 'Courier New', monospace; width: 280px; margin: 0 auto; padding: 10px; color: #000; font-size: 12px;">
       <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 8px; margin-bottom: 8px;">
@@ -286,7 +404,7 @@ export function printPrecuentaTicket(cartItems = [], cartTotals = {}, mesaInfo =
           <span>$${formatCurrency(subtotal)}</span>
         </div>
         <div style="display: flex; justify-content: space-between;">
-          <span>IVA (16%):</span>
+          <span>IVA (${effectiveIvaPct}%):</span>
           <span>$${formatCurrency(iva)}</span>
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 16px; font-weight: bold; margin-top: 4px; border-top: 1px solid #000; padding-top: 4px;">

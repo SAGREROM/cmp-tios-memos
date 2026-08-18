@@ -98,6 +98,14 @@ export const MODULOS_SISTEMA = [
     ]
   },
   {
+    path: '/kds',
+    label: 'KDS (Kitchen Display System)',
+    icon: Utensils,
+    subTareas: [
+      { id: 'kds_pantalla', label: 'Pantalla de Cocina & Barra KDS' }
+    ]
+  },
+  {
     path: '/directorio',
     label: 'Directorio (Personal, Clientes, Prov.)',
     icon: BookUser,
@@ -130,16 +138,18 @@ export function getDefaultPermissionsByRole(rango) {
     case 'cocinero':
     case 'barra':
       return [
+        '/kds', 'kds_pantalla',
         '/compras', 'compras_requisiciones', 'compras_recetas', 'compras_marketplace',
         '/almacen', 'almacen_existencias', 'almacen_recepcion', 'almacen_mermas', 'almacen_produccion'
       ]
     case 'cajero':
       return [
         '/ventas', 'ventas_comandero', 'ventas_historial', 'ventas_cortes',
+        '/kds', 'kds_pantalla',
         '/compras', 'compras_requisiciones'
       ]
     default:
-      return ['/ventas', 'ventas_comandero']
+      return ['/ventas', 'ventas_comandero', '/kds', 'kds_pantalla']
   }
 }
 

@@ -15,6 +15,8 @@ import EventosSection from './components/eventos/EventosSection'
 import ChatbotSection from './components/chatbot/ChatbotSection'
 import RecursosHumanosSection from './components/rh/RecursosHumanosSection'
 import AlmacenSection from './components/almacen/AlmacenSection'
+import KdsSection from './components/kds/KdsSection'
+import LoginScreen from './components/auth/LoginScreen'
 import ConfirmDeleteModal from './components/common/ConfirmDeleteModal'
 import { useApp } from './context/AppContext'
 
@@ -37,6 +39,36 @@ export default function App() {
       mainRef.current.scrollTop = 0
     }
   }, [location.pathname])
+
+  // Fullscreen toggle shortcut (Ctrl + F / Cmd + F)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault()
+        if (!document.fullscreenElement) {
+          const docEl = document.documentElement
+          if (docEl.requestFullscreen) {
+            docEl.requestFullscreen().catch(err => console.error('Fullscreen error:', err))
+          } else if (docEl.webkitRequestFullscreen) {
+            docEl.webkitRequestFullscreen()
+          } else if (docEl.msRequestFullscreen) {
+            docEl.msRequestFullscreen()
+          }
+        } else {
+          if (document.exitFullscreen) {
+            document.exitFullscreen().catch(err => console.error('Exit fullscreen error:', err))
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen()
+          } else if (document.msExitFullscreen) {
+            document.msExitFullscreen()
+          }
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   // Public customer self-billing route (accessible without login)
   if (location.pathname.startsWith('/facturar')) {
@@ -77,6 +109,7 @@ export default function App() {
           {allowedPaths.includes('/directorio') && <Route path="/directorio" element={<DirectorioSection />} />}
           {allowedPaths.includes('/compras') && <Route path="/compras" element={<ComprasSection />} />}
           {allowedPaths.includes('/ventas') && <Route path="/ventas" element={<VentasSection />} />}
+          {allowedPaths.includes('/kds') && <Route path="/kds" element={<KdsSection />} />}
           {allowedPaths.includes('/eventos') && <Route path="/eventos" element={<EventosSection />} />}
           {allowedPaths.includes('/almacen') && <Route path="/almacen" element={<AlmacenSection />} />}
           {allowedPaths.includes('/chatbot') && <Route path="/chatbot" element={<ChatbotSection />} />}

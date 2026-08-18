@@ -4,7 +4,7 @@ import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2 } from 'lucide-react'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2, Image as ImageIcon, Upload, X } from 'lucide-react'
 
 export default function ProductosSection() {
   const {
@@ -15,7 +15,8 @@ export default function ProductosSection() {
     addProducto,
     updateProducto,
     deleteItem,
-    showMessage
+    showMessage,
+    perfilNegocio
   } = useApp()
 
   // Form states
@@ -25,6 +26,7 @@ export default function ProductosSection() {
   const [formTab, setFormTab] = useState('comercial') // 'comercial' or 'receta'
 
   const [nombre, setNombre] = useState('')
+  const [imagen, setImagen] = useState('')
   const [area, setArea] = useState('Cocina')
   const [precio, setPrecio] = useState('0')
   const [iva, setIva] = useState(16)
@@ -34,6 +36,22 @@ export default function ProductosSection() {
   const [extras, setExtras] = useState([]) // [{ nombre: '', precio: 0 }]
   const [cambios, setCambios] = useState([]) // ['']
   const [preferencias, setPreferencias] = useState([]) // ['']
+
+  // Image Upload handler (converts file to Base64)
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      if (file.size > 3 * 1024 * 1024) {
+        showMessage('La imagen es demasiado grande. Seleccione un archivo menor a 3MB.')
+        return
+      }
+      const reader = new FileReader()
+      reader.onloadend = () => {
+        setImagen(reader.result)
+      }
+      reader.readAsDataURL(file)
+    }
+  }
 
   // Modal search states
   const [showSearchModal, setShowSearchModal] = useState(false)
@@ -103,6 +121,7 @@ export default function ProductosSection() {
     setEditingId(null)
     setViewOnly(false)
     setNombre('')
+    setImagen('')
     setArea(areas[0]?.nombre || 'Cocina')
     setPrecio('0')
     setIva(16)
@@ -121,6 +140,7 @@ export default function ProductosSection() {
     setEditingId(prod.id)
     setViewOnly(true)
     setNombre(prod.nombre)
+    setImagen(prod.imagen || '')
     setArea(prod.area || 'Cocina')
     setPrecio(prod.precio)
     setIva(prod.iva !== undefined ? prod.iva : 16)
@@ -139,6 +159,7 @@ export default function ProductosSection() {
     setEditingId(prod.id)
     setViewOnly(false)
     setNombre(prod.nombre)
+    setImagen(prod.imagen || '')
     setArea(prod.area || 'Cocina')
     setPrecio(prod.precio)
     setIva(prod.iva !== undefined ? prod.iva : 16)
@@ -162,6 +183,7 @@ export default function ProductosSection() {
     setShowForm(false)
     setEditingId(null)
     setViewOnly(false)
+    setImagen('')
     setCompuesto(false)
     setExtras([])
     setCambios([])
@@ -220,6 +242,7 @@ export default function ProductosSection() {
     const currentProd = editingId ? productos.find(p => p.id === editingId) : null
     const data = {
       nombre,
+      imagen,
       precio: parsedPrecio,
       iva: parsedIva,
       area,
@@ -228,6 +251,7 @@ export default function ProductosSection() {
       costoReceta,
       foodCost,
       margen,
+      utilidadLimpia: margenDinero,
       ventas: currentProd ? (currentProd.ventas || 0) : 0,
       items,
       compuesto,
@@ -458,6 +482,65 @@ export default function ProductosSection() {
                           required
                         />
                       </div>
+
+                      {/* Imagen del Producto para el Comandero POS */}
+                      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                        <label className="text-xs font-bold text-slate-600 uppercase flex items-center justify-between">
+                          <span className="flex items-center gap-1.5">
+                            <ImageIcon className="w-4 h-4 text-amber-500" /> Fotografía para Comandero POS
+                          </span>
+                          {imagen && !viewOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setImagen('')}
+                              className="text-rose-500 text-[10px] font-extrabold hover:underline flex items-center gap-1 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" /> Quitar
+                            </button>
+                          )}
+                        </label>
+
+                        <div className="flex flex-col sm:flex-row items-center gap-4">
+                          {/* Preview Box */}
+                          <div className="w-24 h-24 rounded-2xl bg-white border-2 border-dashed border-slate-300 flex items-center justify-center overflow-hidden shrink-0 relative shadow-sm">
+                            {imagen ? (
+                              <img src={imagen} alt="Preview" className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="flex flex-col items-center justify-center text-slate-400 p-2 text-center">
+                                <ImageIcon className="w-6 h-6 mb-1 opacity-50" />
+                                <span className="text-[9px] font-bold leading-tight">Sin Foto</span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Upload / URL Options */}
+                          {!viewOnly && (
+                            <div className="flex-1 space-y-2 w-full">
+                              <label className="bg-white border border-slate-300 hover:border-amber-400 text-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-sm transition-all hover:bg-amber-50">
+                                <Upload className="w-4 h-4 text-amber-600" />
+                                <span>Subir Fotografía (JPG, PNG)...</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={handleImageUpload}
+                                  className="hidden"
+                                />
+                              </label>
+                              
+                              <div className="flex items-center gap-2">
+                                <span className="text-[10px] text-slate-400 font-bold uppercase shrink-0">ó URL:</span>
+                                <input
+                                  type="url"
+                                  value={imagen}
+                                  onChange={e => setImagen(e.target.value)}
+                                  placeholder="https://ejemplo.com/platillo.jpg"
+                                  className="w-full text-xs px-3 py-1.5 bg-white border border-slate-200 rounded-lg outline-none focus:border-amber-400 font-mono"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                       <div className="grid grid-cols-3 gap-6">
                         <div>
                           <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Área</label>
@@ -482,7 +565,7 @@ export default function ProductosSection() {
                           <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Precio Final ($)</label>
                           <input
                             type="number"
-                            step="0.01"
+                            step="any"
                             value={precio}
                             onChange={e => setPrecio(e.target.value)}
                             disabled={viewOnly}
@@ -502,14 +585,18 @@ export default function ProductosSection() {
                           />
                         </div>
                       </div>
-                      <div className="pt-8 border-t border-slate-100 flex justify-between items-center">
+                      <div className="pt-8 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
                         <div>
                           <p className="text-[10px] font-bold text-slate-400 uppercase">Precio Base (Sin IVA)</p>
-                          <p className="text-3xl font-black text-slate-800">${formatCurrency(precioSinIva)}</p>
+                          <p className="text-2xl font-black text-slate-800">${formatCurrency(precioSinIva)}</p>
                         </div>
-                        <div className="text-right">
+                        <div className="text-left sm:text-center">
                           <p className="text-[10px] font-bold text-slate-400 uppercase">Costo Insumos</p>
-                          <p className="text-2xl font-black text-red-600">${formatCurrency(costoReceta)}</p>
+                          <p className="text-xl font-black text-red-600">${formatCurrency(costoReceta)}</p>
+                        </div>
+                        <div className="text-left sm:text-right">
+                          <p className="text-[10px] font-extrabold text-emerald-600 uppercase tracking-widest">Utilidad Limpia ($)</p>
+                          <p className="text-2xl font-black text-emerald-600">${formatCurrency(margenDinero)}</p>
                         </div>
                       </div>
                     </div>
@@ -544,14 +631,13 @@ export default function ProductosSection() {
                         Vaya a "Estructura Receta" para agregar ingredientes y ver rentabilidad.
                       </p>
                     ) : (
-                      <p
-                        className="mt-8 text-sm text-slate-500 font-medium max-w-xs"
-                        dangerouslySetInnerHTML={{
-                          __html: isHighCost
-                            ? `Su margen es del <span class="text-red-500 font-bold">${margen.toFixed(1)}%</span> ($${formatCurrency(margenDinero)}). ¡Alerta! Food Cost elevado.`
-                            : `Su margen es del <span class="text-slate-900 font-bold">${margen.toFixed(1)}%</span> ($${formatCurrency(margenDinero)}). Está dentro del rango óptimo.`
-                        }}
-                      />
+                      <div className="mt-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center w-full max-w-xs shadow-sm">
+                        <span className="text-[10px] font-black text-emerald-800 uppercase tracking-widest block">💰 Utilidad Limpia por Platillo</span>
+                        <span className="text-3xl font-black text-emerald-600 block mt-1">${formatCurrency(margenDinero)}</span>
+                        <p className="text-xs font-semibold text-slate-600 mt-2">
+                          Margen: <strong className={isHighCost ? 'text-red-600' : 'text-emerald-700'}>{margen.toFixed(1)}%</strong> | Food Cost: <strong>{foodCost.toFixed(1)}%</strong>
+                        </p>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -799,11 +885,11 @@ export default function ProductosSection() {
                                   <div className="flex items-center justify-center gap-1">
                                     <input
                                       type="number"
-                                      step="0.01"
+                                      step="any"
                                       value={item.cantidad}
                                       onChange={e => handleQtyChange(item.id, item.tipo, e.target.value)}
                                       className="w-20 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg text-center outline-none focus:border-blue-400 font-bold"
-                                      min="0.01"
+                                      min="0"
                                       required
                                     />
                                     <span className="text-slate-400 font-semibold text-xs uppercase">{unit}</span>
@@ -902,7 +988,7 @@ export default function ProductosSection() {
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-center">
             <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
               <button
-                onClick={() => printDataTable('prod-table-panel', 'Catálogo de Menú')}
+                onClick={() => printDataTable('prod-table-panel', 'Catálogo de Menú', { perfilNegocio, subtitle: filterArea ? `Área: ${filterArea}` : 'Todas las Áreas' })}
                 className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
                 title="Imprimir Tabla"
               >
@@ -950,22 +1036,43 @@ export default function ProductosSection() {
                 <th className="px-6 py-4 border-b">Costo Receta</th>
                 <th className="px-6 py-4 border-b">Food Cost</th>
                 <th className="px-6 py-4 border-b">Margen %</th>
+                <th className="px-6 py-4 border-b text-emerald-600 font-black">Utilidad Limpia ($)</th>
                 <th className="px-6 py-4 border-b">Ventas</th>
-                <th className="px-6 py-4 border-b text-right">Acciones</th>
+                <th className="px-6 py-4 border-b text-right no-print">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredProductos.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="px-6 py-8 text-center text-slate-400 italic">
+                  <td colSpan="8" className="px-6 py-8 text-center text-slate-400 italic">
                     No hay platos registrados en el menú.
                   </td>
                 </tr>
               ) : (
                 filteredProductos.map(p => {
-                  const isHigh = p.foodCost > 35
+                  const currentDynamicCost = (p.items && p.items.length > 0)
+                    ? p.items.reduce((sum, item) => {
+                        if (item.tipo === 'ins') {
+                          const ins = insumos.find(i => i.id === item.id)
+                          const unitCost = ins ? getInsumoUnitCost(ins) : 0
+                          return sum + unitCost * (item.cantidad || 0)
+                        } else if (item.tipo === 'sub') {
+                          const sub = subRecetas.find(s => s.id === item.id)
+                          const unitCost = sub ? parseFloat(sub.costoUnitario || 0) : 0
+                          return sum + unitCost * (item.cantidad || 0)
+                        }
+                        return sum
+                      }, 0)
+                    : (p.costoReceta || 0)
+
+                  const pIvaRate = p.iva !== undefined && p.iva !== null && p.iva !== '' ? parseFloat(p.iva) : 16
+                  const pNetPrice = (p.precio || 0) / (1 + pIvaRate / 100)
+                  const realTimeFoodCost = pNetPrice > 0 ? (currentDynamicCost / pNetPrice) * 100 : 0
+                  const isHigh = realTimeFoodCost > 35
                   const fcColor = isHigh ? 'text-red-500 font-bold' : 'text-emerald-500 font-bold'
                   const bgTag = isHigh ? 'bg-red-50' : 'bg-emerald-50'
+                  const realTimeMargen = Math.max(0, 100 - realTimeFoodCost)
+                  const utilidadLimpiaVal = pNetPrice - currentDynamicCost
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/50 transition-colors">
@@ -981,21 +1088,26 @@ export default function ProductosSection() {
                         ${formatCurrency(p.precio)}
                       </td>
                       <td className="px-6 py-4">
-                        <div className="font-bold text-slate-800">${formatCurrency(p.costoReceta)} <span className="text-[9px] text-slate-400 font-normal uppercase">(Último)</span></div>
-                        <div className="text-[10px] text-blue-600 font-bold">${formatCurrency(p.costoRecetaPromedio || p.costoReceta)} Promedio</div>
+                        <div className="font-bold text-slate-800">${formatCurrency(currentDynamicCost)} <span className="text-[9px] text-emerald-600 font-bold uppercase">(En Vivo)</span></div>
+                        {p.costoReceta && Math.abs(p.costoReceta - currentDynamicCost) > 0.01 && (
+                          <div className="text-[10px] text-slate-400 line-through">${formatCurrency(p.costoReceta)} Anterior</div>
+                        )}
                       </td>
                       <td className={`px-6 py-4 ${fcColor}`}>
                         <span className={`px-2 py-1 rounded-lg ${bgTag}`}>
-                          {(p.foodCost || 0).toFixed(1)}%
+                          {realTimeFoodCost.toFixed(1)}%
                         </span>
                       </td>
                       <td className="px-6 py-4 text-slate-500 font-bold">
-                        {(p.margen || 0).toFixed(1)}%
+                        {realTimeMargen.toFixed(1)}%
+                      </td>
+                      <td className="px-6 py-4 font-black text-emerald-600 bg-emerald-50/40 text-sm">
+                        ${formatCurrency(utilidadLimpiaVal)}
                       </td>
                       <td className="px-6 py-4 font-bold text-slate-500">
                         {p.ventas || 0}
                       </td>
-                      <td className="px-6 py-4 text-right space-x-2">
+                      <td className="px-6 py-4 text-right space-x-2 no-print">
                         <button
                           onClick={() => setPriceChartModal({ open: true, producto: p })}
                           className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1"
@@ -1043,7 +1155,7 @@ export default function ProductosSection() {
 
       {/* Ingredient Selector Modal */}
       {showSearchModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center animate-in no-print">
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[120] flex items-center justify-center animate-in no-print p-4">
           <div className="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl m-4 flex flex-col max-h-[80vh]">
             <div className="flex justify-between items-center mb-6">
               <h3 className="font-bold text-xl flex items-center gap-2">
@@ -1236,7 +1348,7 @@ function ExtraRow({ extra, idx, viewOnly, insumos, subRecetas, onChange, onDelet
           <div className="flex items-center gap-1">
             <input
               type="number"
-              step="0.001"
+              step="any"
               min="0"
               disabled={viewOnly || !extra.insumoId}
               value={extra.cantidad || ''}
@@ -1272,7 +1384,7 @@ function ExtraRow({ extra, idx, viewOnly, insumos, subRecetas, onChange, onDelet
             placeholder="$0"
             className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs text-right font-semibold text-slate-700"
             min="0"
-            step="0.01"
+            step="any"
           />
         </div>
       </div>

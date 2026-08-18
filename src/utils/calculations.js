@@ -15,9 +15,13 @@ export function recalcularCostosInsumo(insumoId, insumos, presentaciones) {
     }).filter(c => c > 0);
 
     if (unitCosts.length > 0) {
-      ins.costoBase = Math.max(...unitCosts);
-      ins.costoPromedio = unitCosts.reduce((a, b) => a + b, 0) / unitCosts.length;
+      const maxUnitCost = Math.max(...unitCosts);
+      ins.costoBase = maxUnitCost;
       ins.costoUltimo = unitCosts[unitCosts.length - 1];
+      // Only default costoPromedio if no real purchase history exists yet
+      if (!ins.costoPromedio || !Array.isArray(ins.historialPrecios) || ins.historialPrecios.length === 0) {
+        ins.costoPromedio = maxUnitCost;
+      }
     }
   }
 
@@ -26,7 +30,7 @@ export function recalcularCostosInsumo(insumoId, insumos, presentaciones) {
   }
 
   const mermaFactor = (ins.merma || 0) >= 100 ? 0.99 : ((ins.merma || 0) / 100);
-  const baseCost = ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costo || 0;
+  const baseCost = (presRelacionadas.length > 0 && ins.costoBase !== undefined) ? ins.costoBase : (ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costo || 0);
   ins.costo = baseCost / (1 - mermaFactor);
   ins.total = ins.costo * (1 + ((ins.iva || 0) / 100));
 

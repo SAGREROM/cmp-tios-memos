@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { X, Users, DollarSign, Utensils, Check, CreditCard, ArrowRight } from 'lucide-react'
 import { formatCurrency } from '../../utils/formatters'
 
@@ -22,8 +23,8 @@ export default function SplitBillModal({
   const amountPerPerson = numPeople > 0 ? (totalBill / numPeople) : totalBill
   const parsedCustom = parseFloat(customAmount) || 0
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+  return createPortal(
+    <div className="fixed inset-0 w-screen h-screen z-[9999] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200">
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-xl w-full overflow-hidden flex flex-col">
         {/* Header */}
         <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
@@ -143,17 +144,24 @@ export default function SplitBillModal({
           </button>
           <button
             type="button"
+            disabled={splitMode === 'monto' && (parsedCustom <= 0 || parsedCustom > totalBill)}
             onClick={() => {
               const amountToPay = splitMode === 'iguales' ? amountPerPerson : (parsedCustom || totalBill)
+              if (amountToPay <= 0 || amountToPay > totalBill + 0.01) return
               onPaySplit(amountToPay)
             }}
-            className="px-6 py-3 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-700 transition-all shadow-md cursor-pointer flex items-center gap-2"
+            className={`px-6 py-3 rounded-xl text-xs font-black text-white transition-all shadow-md flex items-center gap-2 ${
+              splitMode === 'monto' && (parsedCustom <= 0 || parsedCustom > totalBill)
+                ? 'bg-slate-300 opacity-60 cursor-not-allowed'
+                : 'bg-indigo-600 hover:bg-indigo-700 cursor-pointer'
+            }`}
           >
             <span>Proceder al Cobro (${formatCurrency(splitMode === 'iguales' ? amountPerPerson : (parsedCustom || totalBill))})</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

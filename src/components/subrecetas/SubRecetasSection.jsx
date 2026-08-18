@@ -359,7 +359,7 @@ export default function SubRecetasSection() {
                     <label className="text-xs font-bold text-slate-400 uppercase">Rendimiento</label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       value={rendimiento}
                       onChange={e => setRendimiento(e.target.value)}
                       disabled={viewOnly}
@@ -468,11 +468,11 @@ export default function SubRecetasSection() {
                               <div className="flex items-center justify-center gap-1">
                                 <input
                                   type="number"
-                                  step="0.01"
+                                  step="any"
                                   value={item.cantidad}
                                   onChange={e => handleQtyChange(itemId, e.target.value)}
                                   className="w-20 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg text-center outline-none focus:border-amber-400 font-bold"
-                                  min="0.01"
+                                  min="0"
                                   required
                                 />
                                 <span className="text-slate-400 font-semibold text-xs uppercase">{unit}</span>
@@ -650,7 +650,7 @@ export default function SubRecetasSection() {
 
       {/* Ingredient / Sub-Recipe Search Modal */}
       {showSearchModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center animate-in no-print">
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[120] flex items-center justify-center animate-in no-print p-4">
           <div className="bg-white p-6 sm:p-8 rounded-3xl w-full max-w-lg shadow-2xl m-4 flex flex-col max-h-[80vh]">
             <div className="flex justify-between items-center mb-4">
               <h3 className="font-bold text-lg sm:text-xl flex items-center gap-2 text-slate-800">

@@ -1124,7 +1124,7 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
                             <input
                               type="number"
                               min="0"
-                              step="0.01"
+                              step="any"
                               value={it.qty}
                               onChange={e => handleQtyChange(it.originalIndex, e.target.value)}
                               className="print-hide w-16 text-center border border-slate-200 rounded-lg px-1.5 py-1 bg-white outline-none focus:border-blue-400 font-bold text-slate-700"

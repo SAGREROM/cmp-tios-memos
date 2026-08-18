@@ -193,7 +193,7 @@ function getWeekIdentifier(dateStr) {
 
 export default function RecursosHumanosSection() {
   const {
-    empleados, turnos, nominas, repartosPropinas, ventasLog,
+    empleados, turnos, nominas, repartosPropinas, ventasLog, areas = [],
     addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, addGasto,
     deleteItem, showMessage,
     fetchTurnos, fetchNominas, fetchRepartosPropinas, fetchVentasLog
@@ -208,6 +208,21 @@ export default function RecursosHumanosSection() {
 
   const [tab, setTab] = useState('directorio')
   const [dateFilter, setDateFilter] = useState(null)
+
+  // Dynamic Area Options derived from user registration + Administración
+  const areaOptions = useMemo(() => {
+    const set = new Set()
+    if (Array.isArray(areas) && areas.length > 0) {
+      areas.forEach(a => {
+        const name = typeof a === 'string' ? a : a?.nombre
+        if (name && name.trim()) set.add(name.trim())
+      })
+    } else {
+      ['Cocina', 'Barra'].forEach(a => set.add(a))
+    }
+    set.add('Administración')
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+  }, [areas])
 
   // ============ DIRECTORIO FORM ============
   const [showEmpForm, setShowEmpForm] = useState(false)
@@ -685,7 +700,7 @@ export default function RecursosHumanosSection() {
 
     // Agrupar empleados activos por área
     const empleadosPorArea = {}
-    AREAS_TRABAJO.forEach(a => { empleadosPorArea[a] = [] })
+    areaOptions.forEach(a => { empleadosPorArea[a] = [] })
     empleadosActivos.forEach(emp => {
       const a = emp.area || 'General'
       if (!empleadosPorArea[a]) empleadosPorArea[a] = []
@@ -2386,7 +2401,7 @@ export default function RecursosHumanosSection() {
                   <div className="space-y-3 pt-2">
                     <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-100 pb-1">Distribución por Área (%)</h4>
                     <div className="grid grid-cols-3 gap-3">
-                      {AREAS_TRABAJO.map(area => (
+                      {areaOptions.map(area => (
                         <div key={area}>
                           <label className="text-[9px] font-bold text-slate-400 uppercase block mb-0.5">{area}</label>
                           <input
@@ -2566,7 +2581,7 @@ export default function RecursosHumanosSection() {
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Área Operativa</label>
                   <select value={empArea} onChange={e => setEmpArea(e.target.value)}
                     className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-200 outline-none">
-                    {AREAS_TRABAJO.map(a => <option key={a} value={a}>{a}</option>)}
+                    {areaOptions.map(a => <option key={a} value={a}>{a}</option>)}
                   </select>
                 </div>
               </div>

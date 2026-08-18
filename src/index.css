@@ -68,5 +68,6 @@ input:disabled, select:disabled, textarea:disabled {
     width: 100%;
     display: block !important;
   }
+  .no-print, .no-print * { display: none !important; visibility: hidden !important; }
   body { background: white; }
 }

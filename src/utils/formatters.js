@@ -1,5 +1,13 @@
+export function safeParseFloat(num) {
+  if (num === undefined || num === null || num === '') return 0;
+  if (typeof num === 'number') return isNaN(num) ? 0 : num;
+  const str = String(num).replace(/,/g, '').replace(/[^0-9.-]/g, '');
+  const parsed = parseFloat(str);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
 export function formatCurrency(num, decimals = 2) {
-  const val = parseFloat(num) || 0;
+  const val = safeParseFloat(num);
   return val.toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -7,7 +15,7 @@ export function formatCurrency(num, decimals = 2) {
 }
 
 export function formatNumber(num, minDecimals = 0, maxDecimals = 2) {
-  const val = parseFloat(num) || 0;
+  const val = safeParseFloat(num);
   return val.toLocaleString('en-US', {
     minimumFractionDigits: minDecimals,
     maximumFractionDigits: maxDecimals,
@@ -15,7 +23,7 @@ export function formatNumber(num, minDecimals = 0, maxDecimals = 2) {
 }
 
 export function formatPercentage(num, decimals = 2) {
-  const val = parseFloat(num) || 0;
+  const val = safeParseFloat(num);
   return val.toLocaleString('en-US', {
     minimumFractionDigits: 0,
     maximumFractionDigits: decimals,
@@ -59,6 +67,16 @@ export function formatDateES(dateStr) {
 }
 
 export const GRUPOS = ['Proteinas', 'Mariscos', 'Abarrotes', 'Lacteos', 'Vegetales', 'Bebidas', 'Empaque y Desechable'];
+export const CONCEPTOS_FINANCIEROS = [
+  'Alimentos',
+  'Bebidas',
+  'Limpieza y Sanitización',
+  'Empaque y Desechables',
+  'Equipo y Utensilios',
+  'Mantenimiento y Operación',
+  'Administración',
+  'Varios / Otros'
+];
 export const UNIDADES = ['kg', 'gr', 'lt', 'ml', 'pz', 'oz'];
 export const TIPOS_EVENTO = [
   { value: '', label: 'Seleccionar Ramo...' },

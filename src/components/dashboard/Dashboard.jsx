@@ -30,17 +30,17 @@ ChartJS.register(
 
 export default function Dashboard() {
   const {
-    insumos,
-    productos,
-    servicios,
-    compras,
-    gastos,
-    ventasLog,
-    eventos,
-    perfilNegocio,
-    nominas,
-    areas,
-    empleados,
+    insumos = [],
+    productos = [],
+    servicios = [],
+    compras = [],
+    gastos = [],
+    ventasLog = [],
+    eventos = [],
+    perfilNegocio = {},
+    nominas = [],
+    areas = [],
+    empleados = [],
     fetchCompras,
     fetchGastos,
     fetchVentasLog,
@@ -290,20 +290,76 @@ export default function Dashboard() {
     }]
   }
 
-  // 3.5. Purchases & Expenses by Area (Doughnut)
+  // 3.5. Income & Expenses by Area Operativa
   const areaData = {}
   areas.forEach(a => {
-    areaData[a.nombre] = { compras: 0, gastos: 0, total: 0 }
+    areaData[a.nombre] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
+  })
+
+  // Sales from ventasLog
+  ventasLog.forEach(v => {
+    if (v.fecha >= startDate && v.fecha <= endDate) {
+      const prod = productos.find(p => p.id === v.prodId)
+      const serv = servicios.find(s => s.id === v.prodId)
+      const areaName = prod?.area || serv?.area || 'Cocina'
+      if (!areaData[areaName]) {
+        areaData[areaName] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
+      }
+      areaData[areaName].ingresos += parseFloat(v.total) || 0
+    }
+  })
+
+  // Sales from 100% paid events (not generated into ventasLog)
+  eventos.forEach(ev => {
+    if (ev.estadoPago === 'Pagado 100%' && !ev.ventasGeneradas && ev.fecha >= startDate && ev.fecha <= endDate) {
+      let subtotalEv = 0
+      let itemsWithArea = []
+      ;(ev.items || []).forEach(item => {
+        let areaName = 'Cocina'
+        let price = 0
+        if (item.itemType === 'serv') {
+          const s = servicios.find(x => x.id === item.prodId)
+          if (s) {
+            price = (s.precio || 0) * item.qty
+            areaName = s.area || 'Cocina'
+          }
+        } else {
+          const p = productos.find(x => x.id === item.prodId)
+          if (p) {
+            price = (p.precio || 0) * item.qty
+            areaName = p.area || 'Cocina'
+          }
+        }
+        subtotalEv += price
+        itemsWithArea.push({ price, areaName })
+      })
+
+      const descMonto = subtotalEv * ((ev.descuento || 0) / 100)
+      const subConDesc = subtotalEv - descMonto
+      const impMonto = subConDesc * ((ev.impuesto || 0) / 100)
+      const servMonto = subConDesc * ((ev.servicio || 0) / 100)
+      const totalFinal = subConDesc + impMonto + servMonto
+
+      const evTotal = subtotalEv || 1
+      itemsWithArea.forEach(item => {
+        const proportion = item.price / evTotal
+        const allocatedIncome = totalFinal * proportion
+        if (!areaData[item.areaName]) {
+          areaData[item.areaName] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
+        }
+        areaData[item.areaName].ingresos += allocatedIncome
+      })
+    }
   })
   
   compras.forEach(c => {
     if (c.fecha >= startDate && c.fecha <= endDate) {
       const areaName = c.area || 'Cocina'
       if (!areaData[areaName]) {
-        areaData[areaName] = { compras: 0, gastos: 0, total: 0 }
+        areaData[areaName] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
       }
       areaData[areaName].compras += c.total || 0
-      areaData[areaName].total += c.total || 0
+      areaData[areaName].totalEgresos += c.total || 0
     }
   })
 
@@ -403,10 +459,10 @@ export default function Dashboard() {
     if (g.fecha >= startDate && g.fecha <= endDate) {
       const areaName = g.area || 'Cocina'
       if (!areaData[areaName]) {
-        areaData[areaName] = { compras: 0, gastos: 0, total: 0 }
+        areaData[areaName] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
       }
       areaData[areaName].gastos += g.total || g.monto || 0
-      areaData[areaName].total += g.total || g.monto || 0
+      areaData[areaName].totalEgresos += g.total || g.monto || 0
     }
   })
 
@@ -416,10 +472,10 @@ export default function Dashboard() {
     const areaComm = (cardPayByArea[areaName] || 0) * comisionPctArea
     if (areaComm > 0) {
       if (!areaData[areaName]) {
-        areaData[areaName] = { compras: 0, gastos: 0, total: 0 }
+        areaData[areaName] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
       }
       areaData[areaName].gastos += areaComm
-      areaData[areaName].total += areaComm
+      areaData[areaName].totalEgresos += areaComm
     }
   })
 
@@ -431,28 +487,35 @@ export default function Dashboard() {
       const costoPat = n.costoPatronalTotal || 0
       if (costoPat > 0) {
         if (!areaData[areaName]) {
-          areaData[areaName] = { compras: 0, gastos: 0, total: 0 }
+          areaData[areaName] = { ingresos: 0, compras: 0, gastos: 0, totalEgresos: 0, balance: 0 }
         }
         areaData[areaName].gastos += costoPat
-        areaData[areaName].total += costoPat
+        areaData[areaName].totalEgresos += costoPat
       }
     }
   })
 
   const areaNames = Object.keys(areaData)
-  const areaTotals = areaNames.map(name => areaData[name].total)
-  const hasAreaData = areaTotals.some(val => val > 0)
+  const areaIngresos = areaNames.map(name => areaData[name].ingresos)
+  const areaEgresos = areaNames.map(name => areaData[name].totalEgresos)
+  const hasAreaData = areaNames.some(name => areaData[name].ingresos > 0 || areaData[name].totalEgresos > 0)
 
   const areaChartData = {
     labels: areaNames.length > 0 ? areaNames : ['Sin datos'],
-    datasets: [{
-      data: hasAreaData ? areaTotals : [1],
-      backgroundColor: hasAreaData 
-        ? ['#6366f1', '#ec4899', '#f43f5e', '#10b981', '#f59e0b', '#3b82f6']
-        : ['#e2e8f0'],
-      borderWidth: 0,
-      hoverOffset: 4
-    }]
+    datasets: [
+      {
+        label: 'Ingresos (Ventas)',
+        data: hasAreaData ? areaIngresos : [0],
+        backgroundColor: '#10b981',
+        borderRadius: 6
+      },
+      {
+        label: 'Egresos (Compras + Gastos)',
+        data: hasAreaData ? areaEgresos : [0],
+        backgroundColor: '#f43f5e',
+        borderRadius: 6
+      }
+    ]
   }
 
   // 4. Matriz BCG Scatter plot
@@ -643,13 +706,13 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-gradient-to-br from-blue-600 via-indigo-600 to-slate-900 text-white p-5 rounded-3xl shadow-lg shadow-blue-500/10 border border-blue-400/20 relative overflow-hidden transition-all hover:scale-[1.02]">
           <div className="flex justify-between items-start">
-            <span className="text-[11px] font-black uppercase tracking-wider text-blue-200 block">Ventas Netas Totales</span>
+            <span className="text-[11px] font-black uppercase tracking-wider text-blue-200 block">Ventas Netas Totales (Sin IVA)</span>
             <span className="bg-blue-400/20 text-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-400/30">
-              Ingresos
+              Subtotal Netos
             </span>
           </div>
-          <h3 className="text-2xl font-black mt-2 text-white tracking-tight">${formatCurrency(totalIngresos)}</h3>
-          <span className="text-[10px] text-blue-200/80 mt-2 block font-medium">Facturado y cobrado en período</span>
+          <h3 className="text-2xl font-black mt-2 text-white tracking-tight">${formatCurrency(ingresosSinIva)}</h3>
+          <span className="text-[10px] text-blue-200/80 mt-2 block font-medium">Facturado subtotal sin impuesto en período</span>
         </div>
 
         <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 relative group cursor-help transition-all hover:scale-[1.02] hover:shadow-md">
@@ -797,58 +860,73 @@ export default function Dashboard() {
         </div>
 
         <div className="glass-card p-8 rounded-3xl lg:col-span-2">
-          <h4 className="font-bold text-slate-800 mb-2 uppercase tracking-wider text-xs">Reporte de Egresos por Área</h4>
-          <p className="text-xs text-slate-500 mb-6 font-semibold">Visualice la distribución de compras y gastos operativos por cada área del restaurante.</p>
+          <h4 className="font-bold text-slate-800 mb-1 uppercase tracking-wider text-xs flex items-center gap-2">
+            📊 Reporte de Ingresos y Egresos por Área
+          </h4>
+          <p className="text-xs text-slate-500 mb-6 font-semibold">
+            Visualice el flujo de ingresos (ventas), egresos (compras y gastos) y balance neto por cada área operativa del restaurante.
+          </p>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-            <div className="chart-container" style={{ height: '260px' }}>
-              <Doughnut
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-5 chart-container" style={{ height: '300px' }}>
+              <Bar
                 data={areaChartData}
                 options={{
                   responsive: true,
                   maintainAspectRatio: false,
                   plugins: {
-                    legend: { position: 'right', labels: { font: { weight: 'bold' } } },
+                    legend: { position: 'top', labels: { font: { weight: 'bold', size: 11 } } },
                     tooltip: {
                       callbacks: {
-                        label: (ctx) => {
-                          if (!hasAreaData) return ' Sin datos aún'
-                          return ` ${ctx.label}: $${formatCurrency(ctx.raw)}`
-                        }
+                        label: (ctx) => ` ${ctx.dataset.label}: $${formatCurrency(ctx.raw)}`
                       }
                     }
                   },
-                  cutout: '65%'
+                  scales: {
+                    x: { grid: { display: false }, ticks: { font: { weight: 'bold' } } },
+                    y: {
+                      beginAtZero: true,
+                      ticks: { callback: (val) => `$${formatCurrency(val)}` }
+                    }
+                  }
                 }}
               />
             </div>
             
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-widest border-b border-slate-200">
-                    <th className="px-3 py-2">Área</th>
-                    <th className="px-3 py-2 text-right">Compras</th>
-                    <th className="px-3 py-2 text-right">Gastos</th>
-                    <th className="px-3 py-2 text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                  {areaNames.map(name => (
-                    <tr key={name} className="hover:bg-slate-50/50">
-                      <td className="px-3 py-2.5 font-bold">{name}</td>
-                      <td className="px-3 py-2.5 text-right text-slate-500">${formatCurrency(areaData[name].compras)}</td>
-                      <td className="px-3 py-2.5 text-right text-slate-500">${formatCurrency(areaData[name].gastos)}</td>
-                      <td className="px-3 py-2.5 text-right font-bold text-slate-900">${formatCurrency(areaData[name].total)}</td>
+            <div className="lg:col-span-7 overflow-x-auto">
+              <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-widest border-b border-slate-200">
+                      <th className="px-4 py-3">Área Operativa</th>
+                      <th className="px-4 py-3 text-right text-emerald-700">Ingresos (Ventas)</th>
+                      <th className="px-4 py-3 text-right text-rose-700">Egresos Totales</th>
+                      <th className="px-4 py-3 text-right">Balance / Utilidad</th>
                     </tr>
-                  ))}
-                  {areaNames.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="px-3 py-4 text-center text-slate-400 italic">No hay áreas registradas.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                    {areaNames.map(name => {
+                      const data = areaData[name]
+                      const balance = (data?.ingresos || 0) - (data?.totalEgresos || 0)
+                      return (
+                        <tr key={name} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="px-4 py-3 font-bold text-slate-800">{name}</td>
+                          <td className="px-4 py-3 text-right font-extrabold text-emerald-600">${formatCurrency(data?.ingresos || 0)}</td>
+                          <td className="px-4 py-3 text-right font-extrabold text-rose-600">${formatCurrency(data?.totalEgresos || 0)}</td>
+                          <td className={`px-4 py-3 text-right font-black text-sm ${balance >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            ${formatCurrency(balance)}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                    {areaNames.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-6 text-center text-slate-400 italic">No hay áreas registradas.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

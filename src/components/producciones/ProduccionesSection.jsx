@@ -422,8 +422,8 @@ export default function ProduccionesSection() {
                 <div className="relative">
                   <input
                     type="number"
-                    step="0.01"
-                    min="0.01"
+                    step="any"
+                    min="0"
                     placeholder="0.00"
                     value={cantidad}
                     onChange={e => setCantidad(e.target.value)}
@@ -528,8 +528,8 @@ export default function ProduccionesSection() {
                         <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl pr-3 max-w-[120px]">
                           <input
                             type="number"
-                            step="0.01"
-                            min="0.01"
+                            step="any"
+                            min="0"
                             value={item.cantidad}
                             onChange={e => handleUpdateTempQty(item.idTemp, e.target.value)}
                             className="w-full bg-transparent border-none px-3 py-1.5 outline-none text-xs font-bold text-slate-700 focus:ring-0 text-right focus:outline-none"
@@ -823,7 +823,7 @@ export default function ProduccionesSection() {
                         <div className="relative">
                           <input
                             type="number"
-                            step="0.01"
+                            step="any"
                             min="0"
                             value={item.cantidadReal}
                             onChange={e => {

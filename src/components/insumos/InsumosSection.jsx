@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
-import { GRUPOS, UNIDADES, formatCurrency } from '../../utils/formatters'
+import { GRUPOS, CONCEPTOS_FINANCIEROS, UNIDADES, formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
-import { Printer, FileSpreadsheet, Eye, Trash2, Pencil, Wheat, Package, Search, Plus, BarChart2, AlertTriangle, Sparkles, CheckCircle2 } from 'lucide-react'
+import { Printer, FileSpreadsheet, Eye, Trash2, Pencil, Wheat, Package, Search, Plus, BarChart2, AlertTriangle, Sparkles, CheckCircle2, Tag } from 'lucide-react'
 
 export default function InsumosSection() {
   const {
@@ -12,13 +12,29 @@ export default function InsumosSection() {
     presentaciones,
     proveedores,
     areas,
+    grupos,
+    customGrupos,
+    addGrupo,
+    updateGrupo,
+    deleteGrupo,
+    getConceptoForGrupo,
     addInsumo,
     updateInsumo,
     addPresentacion,
     updatePresentacion,
     deleteItem,
-    showMessage
+    showMessage,
+    resetCatalogDataAndPurchases,
+    cleanDuplicateComprasAndHistory
   } = useApp()
+
+  const allGrupos = grupos && grupos.length > 0 ? grupos : GRUPOS
+  const [showGrupoModal, setShowGrupoModal] = useState(false)
+  const [nuevoGrupoVal, setNuevoGrupoVal] = useState('')
+  const [nuevoGrupoConcepto, setNuevoGrupoConcepto] = useState('Alimentos')
+  const [editingGrupoName, setEditingGrupoName] = useState(null)
+  const [editingGrupoInput, setEditingGrupoInput] = useState('')
+  const [editingGrupoConcepto, setEditingGrupoConcepto] = useState('Alimentos')
 
   // Global tab control
   const [activeTab, setActiveTab] = useState('insumos') // 'insumos' | 'presentaciones'
@@ -98,10 +114,11 @@ export default function InsumosSection() {
   const getPresProv = (p) => p?.prov || p?.proveedorId || ''
   const getPresGrupo = (p) => {
     const ins = (insumos || []).find(i => i.id === p?.insumoId)
-    if (ins && ins.grupo && ins.grupo !== 'Por Clasificar') {
-      return ins.grupo
+    const insGrp = ins?.grupo || ins?.categoria
+    if (insGrp && insGrp !== 'Por Clasificar') {
+      return insGrp
     }
-    return p?.grupo || 'Por Clasificar'
+    return p?.grupo || p?.categoria || 'Por Clasificar'
   }
   const getPresCosto = (p) => p?.costo ?? p?.precioCompra ?? 0
   const getPresRend = (p) => p?.rend ?? p?.rendimiento ?? 1
@@ -147,10 +164,24 @@ export default function InsumosSection() {
     setNombre(ins.nombre || '')
     setGrupo(ins.grupo || ins.categoria || 'Proteinas')
     setUnidad(ins.unidad || ins.unidadBase || 'kg')
-    setCostoBase(ins.costoBase !== undefined ? ins.costoBase : ins.costo)
+
+    const presRel = presentaciones.filter(p => p.insumoId === ins.id)
+    let initialCostoBase = ins.costoBase !== undefined ? ins.costoBase : ins.costo
+    if (presRel.length > 0) {
+      const unitCosts = presRel.map(p => {
+        const c = parseFloat(p.costo ?? p.precioCompra ?? p.costoCompra ?? p.total ?? 0)
+        const r = parseFloat(p.rend ?? p.rendimiento ?? 1) || 1
+        return c / r
+      }).filter(c => c > 0)
+      if (unitCosts.length > 0) {
+        initialCostoBase = Math.max(...unitCosts)
+      }
+    }
+
+    setCostoBase(initialCostoBase)
     setMerma(ins.merma || 0)
     setIva(ins.iva !== undefined ? ins.iva : 16)
-    setCostoPromedio(ins.costoPromedio || ins.costoBase || 0)
+    setCostoPromedio(ins.costoPromedio && ins.costoPromedio <= initialCostoBase * 2 ? ins.costoPromedio : initialCostoBase)
     setStockMinimo(ins.stockMinimo !== undefined ? ins.stockMinimo : '')
     setStockMaximo(ins.stockMaximo !== undefined ? ins.stockMaximo : '')
     setShowForm(true)
@@ -174,17 +205,33 @@ export default function InsumosSection() {
       return
     }
 
+    const presRel = editingId ? presentaciones.filter(p => p.insumoId === editingId) : []
+    let finalCostoBase = parsedCostoBase
+    if (presRel.length > 0) {
+      const unitCosts = presRel.map(p => {
+        const c = parseFloat(p.costo ?? p.precioCompra ?? p.costoCompra ?? p.total ?? 0)
+        const r = parseFloat(p.rend ?? p.rendimiento ?? 1) || 1
+        return c / r
+      }).filter(c => c > 0)
+      if (unitCosts.length > 0) {
+        finalCostoBase = Math.max(...unitCosts)
+      }
+    }
+
+    const finalNeto = finalCostoBase / (1 - mermaFactor)
+    const finalTotal = finalNeto * (1 + parsedIva / 100)
+
     const data = {
       nombre,
       grupo,
       unidad,
-      costoBase: parsedCostoBase,
-      costoPromedio: editingId ? (costoPromedio || parsedCostoBase || costoNeto) : (parsedCostoBase || costoNeto),
-      costoUltimo: costoTotal || costoNeto || parsedCostoBase,
+      costoBase: finalCostoBase,
+      costoPromedio: editingId ? (costoPromedio || finalCostoBase || finalNeto) : (finalCostoBase || finalNeto),
+      costoUltimo: finalTotal || finalNeto || finalCostoBase,
       merma: parsedMerma,
       iva: parsedIva,
-      costo: costoNeto || parsedCostoBase,
-      total: costoTotal,
+      costo: finalNeto || finalCostoBase,
+      total: finalTotal,
       stockMinimo: parseFloat(stockMinimo) || 0,
       stockMaximo: parseFloat(stockMaximo) || 0,
       completado: true
@@ -296,6 +343,13 @@ export default function InsumosSection() {
       addPresentacion(data)
     }
 
+    if (presInsumoId && presGrupoVal && presGrupoVal !== 'Por Clasificar') {
+      const targetIns = insumos.find(i => i.id === presInsumoId)
+      if (targetIns && (targetIns.grupo === 'Por Clasificar' || !targetIns.grupo || targetIns.categoria === 'Por Clasificar' || !targetIns.categoria)) {
+        updateInsumo(presInsumoId, { grupo: presGrupoVal, categoria: presGrupoVal })
+      }
+    }
+
     setShowPresForm(false)
     setEditingPresId(null)
     if (editingId) {
@@ -321,7 +375,11 @@ export default function InsumosSection() {
   // CONFIRM ACTION HANDLERS
   // ==========================================
   function handleDeleteConfirm() {
-    deleteItem(deleteModal.type, deleteModal.id)
+    if (deleteModal.type === 'grupo') {
+      deleteGrupo(deleteModal.name || deleteModal.id)
+    } else {
+      deleteItem(deleteModal.type, deleteModal.id)
+    }
     setDeleteModal({ open: false, id: null, type: 'insumo', name: '' })
     if (deleteModal.type === 'insumo' && editingId === deleteModal.id) {
       handleCancel()
@@ -331,6 +389,7 @@ export default function InsumosSection() {
   }
   // Filter insumos list
   const filteredInsumos = insumos.filter(ins => {
+    if (!ins.nombre || !ins.nombre.trim()) return false
     const matchesSearch = (ins.nombre || '').toLowerCase().includes(search.toLowerCase())
     const matchesGrupo = !filterGrupo || ins.grupo === filterGrupo || ins.categoria === filterGrupo
     const matchesPending = !filterPendingQuick || (ins.esRegistroRapido && !ins.completado)
@@ -364,39 +423,74 @@ export default function InsumosSection() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-200 pb-4">
         <div>
           <h2 className="text-3xl font-black text-slate-800">
-            {activeTab === 'insumos' ? 'Catálogo de Insumos Base' : 'Presentaciones de Compra'}
+            {activeTab === 'insumos' 
+              ? 'Catálogo de Insumos Base' 
+              : activeTab === 'presentaciones' 
+              ? 'Presentaciones de Compra' 
+              : 'Grupos y Categorías de Insumos'
+            }
           </h2>
           <p className="text-slate-500">
             {activeTab === 'insumos' 
               ? 'Defina las unidades mínimas, mermas y visualice el costo promedio de sus insumos.' 
-              : 'Gestione las distintas formas de adquirir sus insumos con proveedores y sus rendimientos.'
+              : activeTab === 'presentaciones'
+              ? 'Gestione las distintas formas de adquirir sus insumos con proveedores y sus rendimientos.'
+              : 'Administre y cree nuevos grupos para clasificar sus insumos y obtener mejores reportes.'
             }
           </p>
         </div>
-        <div className="flex gap-2 w-full md:w-auto">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 shrink-0">
           <button
             onClick={() => {
               setActiveTab('insumos')
+              setFilterPendingQuick(false)
               handleCancel()
               handlePresCancel()
             }}
-            className={`flex-1 md:flex-none px-6 py-3 rounded-xl font-bold text-xs uppercase transition-all flex items-center gap-2 cursor-pointer ${
+            className={`px-4 py-2.5 sm:px-5 sm:py-3 rounded-xl font-extrabold text-xs uppercase transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 relative ${
               activeTab === 'insumos' ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
             <Wheat className="w-4 h-4" /> Insumos Base
+            {pendingQuickInsumos.length > 0 && (
+              <span className="bg-rose-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full animate-pulse">
+                {pendingQuickInsumos.length}
+              </span>
+            )}
           </button>
           <button
             onClick={() => {
               setActiveTab('presentaciones')
+              if (pendingQuickPresentaciones.length > 0) {
+                setFilterPendingQuick(true)
+              } else {
+                setFilterPendingQuick(false)
+              }
               handleCancel()
               handlePresCancel()
             }}
-            className={`flex-1 md:flex-none px-6 py-3 rounded-xl font-bold text-xs uppercase transition-all flex items-center gap-2 cursor-pointer ${
+            className={`px-4 py-2.5 sm:px-5 sm:py-3 rounded-xl font-extrabold text-xs uppercase transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 relative ${
               activeTab === 'presentaciones' ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
             <Package className="w-4 h-4" /> Presentaciones
+            {pendingQuickPresentaciones.length > 0 && (
+              <span className="bg-rose-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full animate-pulse">
+                {pendingQuickPresentaciones.length}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => {
+              setActiveTab('grupos')
+              handleCancel()
+              handlePresCancel()
+            }}
+            className={`px-4 py-2.5 sm:px-5 sm:py-3 rounded-xl font-extrabold text-xs uppercase transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'grupos' ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Tag className="w-4 h-4" /> Grupos / Categorías
           </button>
         </div>
       </div>
@@ -439,16 +533,36 @@ export default function InsumosSection() {
 
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Grupo</label>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="text-xs font-bold text-slate-400 uppercase">Grupo</label>
+                        {!viewOnly && (
+                          <button
+                            type="button"
+                            onClick={() => setShowGrupoModal(true)}
+                            className="text-[10px] text-amber-600 hover:text-amber-700 font-bold cursor-pointer"
+                          >
+                            + Agregar / Editar
+                          </button>
+                        )}
+                      </div>
                       <select
                         value={grupo}
-                        onChange={e => setGrupo(e.target.value)}
+                        onChange={e => {
+                          if (e.target.value === '__add_new__') {
+                            setShowGrupoModal(true)
+                          } else {
+                            setGrupo(e.target.value)
+                          }
+                        }}
                         disabled={viewOnly}
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none font-bold text-slate-700"
                       >
-                        {GRUPOS.map(g => (
+                        {allGrupos.map(g => (
                           <option key={g} value={g}>{g}</option>
                         ))}
+                        {!viewOnly && (
+                          <option value="__add_new__" className="font-bold text-amber-600">+ Agregar Nuevo Grupo...</option>
+                        )}
                       </select>
                     </div>
                     <div>
@@ -473,7 +587,7 @@ export default function InsumosSection() {
                       </label>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         value={costoBase}
                         onChange={e => setCostoBase(e.target.value)}
                         disabled={viewOnly || isLinked}
@@ -487,7 +601,7 @@ export default function InsumosSection() {
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Merma (%)</label>
                       <input
                         type="number"
-                        step="0.1"
+                        step="any"
                         value={merma}
                         onChange={e => setMerma(e.target.value)}
                         disabled={viewOnly}
@@ -694,17 +808,16 @@ export default function InsumosSection() {
                       <Plus className="w-4 h-4" /> Nuevo Insumo
                     </button>
                   )}
-                  {totalPendingQuick > 0 && (
+                  {pendingQuickInsumos.length > 0 && (
                     <button
-                      type="button"
-                      onClick={() => setFilterPendingQuick(!filterPendingQuick)}
-                      className={`text-xs px-3 py-1.5 rounded-xl font-black transition-all cursor-pointer flex items-center gap-1 border whitespace-nowrap shrink-0 ${
+                      onClick={() => setFilterPendingQuick(prev => !prev)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all border cursor-pointer flex items-center gap-1.5 ${
                         filterPendingQuick
                           ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
                           : 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
                       }`}
                     >
-                      <span>⚠️ Pendientes ({totalPendingQuick})</span>
+                      <span>⚠️ Pendientes ({pendingQuickInsumos.length})</span>
                     </button>
                   )}
                 </div>
@@ -732,7 +845,7 @@ export default function InsumosSection() {
                     className="text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-700"
                   >
                     <option value="">Todos los grupos</option>
-                    {GRUPOS.map(g => (
+                    {allGrupos.map(g => (
                       <option key={g} value={g}>{g}</option>
                     ))}
                   </select>
@@ -801,10 +914,10 @@ export default function InsumosSection() {
                               </span>
                             </td>
                             <td className="px-6 py-4 text-blue-700 font-bold">
-                              ${formatCurrency(ins.costoPromedio || ins.costoBase || ins.costo)}
+                              ${formatCurrency(ins.costoPromedio && (ins.costoBase ? ins.costoPromedio <= ins.costoBase * 2 : true) ? ins.costoPromedio : (ins.costoBase || ins.costo))}
                             </td>
                             <td className="px-6 py-4 text-emerald-600 font-bold">
-                              ${formatCurrency(ins.costoUltimo || ins.costo)}
+                              ${formatCurrency(ins.costo || ins.costoBase || ins.costoUltimo)}
                             </td>
                             <td className="px-6 py-4 text-right">
                               <div className="flex items-center justify-end gap-1.5 flex-wrap min-w-[200px]">
@@ -947,16 +1060,36 @@ export default function InsumosSection() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Grupo / Categoría</label>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="text-xs font-bold text-slate-400 uppercase">Grupo / Categoría</label>
+                        {!presViewOnly && (
+                          <button
+                            type="button"
+                            onClick={() => setShowGrupoModal(true)}
+                            className="text-[10px] text-amber-600 hover:text-amber-700 font-bold cursor-pointer"
+                          >
+                            + Agregar / Editar
+                          </button>
+                        )}
+                      </div>
                       <select
                         value={presGrupoVal}
-                        onChange={e => setPresGrupoVal(e.target.value)}
+                        onChange={e => {
+                          if (e.target.value === '__add_new__') {
+                            setShowGrupoModal(true)
+                          } else {
+                            setPresGrupoVal(e.target.value)
+                          }
+                        }}
                         disabled={presViewOnly}
-                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none text-xs"
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none text-xs font-bold text-slate-700"
                       >
-                        {GRUPOS.map(g => (
+                        {allGrupos.map(g => (
                           <option key={g} value={g}>{g}</option>
                         ))}
+                        {!presViewOnly && (
+                          <option value="__add_new__" className="font-bold text-amber-600">+ Agregar Nuevo Grupo...</option>
+                        )}
                       </select>
                     </div>
                   </div>
@@ -967,7 +1100,7 @@ export default function InsumosSection() {
                       <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl pr-3">
                         <input
                           type="number"
-                          step="0.01"
+                          step="any"
                           value={presRendimiento}
                           onChange={e => setPresRendimiento(e.target.value)}
                           disabled={presViewOnly}
@@ -982,7 +1115,7 @@ export default function InsumosSection() {
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Costo Compra</label>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         value={presCostoCompra}
                         onChange={e => setPresCostoCompra(e.target.value)}
                         disabled={presViewOnly}
@@ -1081,6 +1214,19 @@ export default function InsumosSection() {
                         <Plus className="w-4 h-4" /> Nueva Presentación
                       </button>
                     )}
+                    {pendingQuickPresentaciones.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setFilterPendingQuick(prev => !prev)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all border cursor-pointer flex items-center gap-1.5 ${
+                          filterPendingQuick
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                            : 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
+                        }`}
+                      >
+                        <span>⚠️ Pendientes ({pendingQuickPresentaciones.length})</span>
+                      </button>
+                    )}
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -1132,7 +1278,7 @@ export default function InsumosSection() {
                     className="text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-700 w-full truncate"
                   >
                     <option value="">Todos los grupos</option>
-                    {GRUPOS.map(g => (
+                    {allGrupos.map(g => (
                       <option key={g} value={g}>{g}</option>
                     ))}
                   </select>
@@ -1235,12 +1381,200 @@ export default function InsumosSection() {
           </div>
         </div>
       )}
+      {/* RENDER GRUPOS TAB */}
+      {activeTab === 'grupos' && (
+        <div className="space-y-6 animate-in">
+          {/* Formular de Alta de Grupo */}
+          <div className="glass-card p-8 rounded-3xl shadow-lg border-t-4 border-amber-500 bg-white">
+            <div className="flex justify-between items-center mb-6">
+              <div>
+                <h4 className="font-bold text-lg flex items-center gap-2 text-slate-800">
+                  <Plus className="w-5 h-5 text-amber-500" />
+                  <span>Crear Nuevo Grupo / Categoría</span>
+                </h4>
+                <p className="text-xs text-slate-400 font-bold uppercase mt-0.5">
+                  Agregue clasificaciones personalizadas para organizar sus insumos y reportes
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async e => {
+                e.preventDefault()
+                if (!nuevoGrupoVal.trim()) return
+                const created = await addGrupo(nuevoGrupoVal, nuevoGrupoConcepto)
+                if (created) {
+                  setNuevoGrupoVal('')
+                  setNuevoGrupoConcepto('Alimentos')
+                }
+              }}
+              className="flex flex-col md:flex-row gap-4 max-w-3xl"
+            >
+              <div className="flex-1">
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Nombre del Grupo</label>
+                <input
+                  type="text"
+                  value={nuevoGrupoVal}
+                  onChange={e => setNuevoGrupoVal(e.target.value)}
+                  placeholder="Ej. Panadería, Especias, Limpieza, Vinos y Licores..."
+                  className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-amber-300 font-bold text-slate-700 text-sm"
+                  required
+                />
+              </div>
+              <div className="w-full md:w-64">
+                <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Concepto Financiero (Gasto/Compra)</label>
+                <select
+                  value={nuevoGrupoConcepto}
+                  onChange={e => setNuevoGrupoConcepto(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-amber-300 font-bold text-slate-700 text-sm"
+                >
+                  {CONCEPTOS_FINANCIEROS.map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="w-full md:w-auto bg-amber-500 hover:bg-amber-600 text-white font-extrabold px-8 py-3 rounded-xl text-xs uppercase tracking-wider transition-all shadow cursor-pointer flex items-center justify-center gap-2 shrink-0"
+                >
+                  <Plus className="w-4 h-4" /> Registrar Grupo
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Tabla de Grupos Registrados */}
+          <div className="glass-card rounded-3xl overflow-hidden shadow-lg border border-slate-100 bg-white">
+            <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <h4 className="font-bold text-sm text-slate-600 uppercase tracking-widest flex items-center gap-2">
+                <Tag className="w-4 h-4 text-amber-500" /> Listado de Grupos Registrados ({allGrupos.length})
+              </h4>
+            </div>
+            <div className="db-scroll overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[600px]">
+                <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
+                  <tr>
+                    <th className="px-6 py-4 border-b">Nombre del Grupo</th>
+                    <th className="px-6 py-4 border-b">Concepto Financiero de Gasto</th>
+                    <th className="px-6 py-4 border-b text-center">Insumos Asociados</th>
+                    <th className="px-6 py-4 border-b text-right no-print">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {allGrupos.map(g => {
+                    const insCount = insumos.filter(i => (i.grupo || i.categoria || '').toLowerCase().trim() === g.toLowerCase().trim()).length
+                    const isEditingThis = editingGrupoName === g
+                    const currentConcepto = getConceptoForGrupo ? getConceptoForGrupo(g) : 'Alimentos'
+
+                    return (
+                      <tr key={g} className="hover:bg-slate-50/50 transition-colors">
+                        <td className="px-6 py-4 font-black text-slate-800 text-sm">
+                          {isEditingThis ? (
+                            <input
+                              type="text"
+                              value={editingGrupoInput}
+                              onChange={e => setEditingGrupoInput(e.target.value)}
+                              className="bg-white border border-amber-400 px-3 py-1.5 rounded-xl text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-300 w-full max-w-xs"
+                              autoFocus
+                            />
+                          ) : (
+                            <span>{g}</span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4">
+                          {isEditingThis ? (
+                            <select
+                              value={editingGrupoConcepto}
+                              onChange={e => setEditingGrupoConcepto(e.target.value)}
+                              className="bg-white border border-amber-400 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-300"
+                            >
+                              {CONCEPTOS_FINANCIEROS.map(c => (
+                                <option key={c} value={c}>{c}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="px-3 py-1 rounded-lg text-xs font-extrabold bg-blue-50 text-blue-700 border border-blue-100">
+                              {currentConcepto}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-center font-bold text-slate-600">
+                          <span className="bg-slate-100 text-slate-700 px-3 py-1 rounded-full text-xs font-bold">
+                            {insCount} insumo{insCount === 1 ? '' : 's'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-right no-print">
+                          <div className="flex items-center justify-end gap-2">
+                            {isEditingThis ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (editingGrupoInput.trim()) {
+                                      await updateGrupo(g, editingGrupoInput.trim(), editingGrupoConcepto)
+                                    }
+                                    setEditingGrupoName(null)
+                                    setEditingGrupoInput('')
+                                  }}
+                                  className="bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Guardar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingGrupoName(null)
+                                    setEditingGrupoInput('')
+                                  }}
+                                  className="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingGrupoName(g)
+                                    setEditingGrupoInput(g)
+                                    setEditingGrupoConcepto(currentConcepto)
+                                  }}
+                                  className="text-amber-600 hover:text-amber-700 transition-colors p-2 rounded-lg hover:bg-amber-50 cursor-pointer inline-flex items-center gap-1 text-xs font-bold"
+                                  title="Editar grupo"
+                                >
+                                  <Pencil className="w-4 h-4" /> Editar
+                                </button>
+                                 <button
+                                   type="button"
+                                   onClick={() => setDeleteModal({ open: true, id: g, type: 'grupo', name: g })}
+                                   className="text-slate-400 hover:text-red-500 transition-colors p-2 rounded-lg hover:bg-red-50 cursor-pointer inline-flex items-center gap-1 text-xs font-bold"
+                                   title="Eliminar grupo"
+                                 >
+                                   <Trash2 className="w-4 h-4" /> Eliminar
+                                 </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirmation modal */}
       <DeleteModal
         open={deleteModal.open}
         text={
-          deleteModal.type === 'insumo'
+          deleteModal.type === 'grupo'
+            ? `¿Desea eliminar el grupo "${deleteModal.name}"? Esta acción no se puede deshacer.`
+            : deleteModal.type === 'insumo'
             ? `Eliminar el insumo "${deleteModal.name}" afectará a todas las presentaciones, sub-recetas y platos del menú asociados. ¿Desea continuar?`
             : `¿Desea eliminar la presentación "${deleteModal.name}"? Se recalcularán los costos del insumo base asociado. Esta acción no se puede deshacer.`
         }
@@ -1259,6 +1593,107 @@ export default function InsumosSection() {
         currentPrice={parseFloat(priceChartModal.insumo?.costoUltimo ?? priceChartModal.insumo?.costo ?? 0)}
         avgPrice={parseFloat(priceChartModal.insumo?.costoPromedio ?? priceChartModal.insumo?.costo ?? 0)}
       />
+
+      {/* MODAL GESTIONAR / AGREGAR GRUPOS */}
+      {showGrupoModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl border border-slate-100">
+            <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
+              <div>
+                <h3 className="font-extrabold text-lg text-slate-800 flex items-center gap-2">
+                  🏷️ Gestionar Grupos / Categorías
+                </h3>
+                <p className="text-xs text-slate-400 font-bold uppercase mt-0.5">
+                  Cree o administre clasificaciones para insumos
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGrupoModal(false)}
+                className="text-slate-400 hover:text-slate-600 font-bold p-1 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={async e => {
+                e.preventDefault()
+                if (!nuevoGrupoVal.trim()) return
+                const created = await addGrupo(nuevoGrupoVal)
+                if (created) {
+                  setGrupo(created.nombre)
+                  setPresGrupoVal(created.nombre)
+                  setNuevoGrupoVal('')
+                  setShowGrupoModal(false)
+                }
+              }}
+              className="space-y-3 mb-6"
+            >
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase block mb-1">
+                  Nombre del Nuevo Grupo
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={nuevoGrupoVal}
+                    onChange={e => setNuevoGrupoVal(e.target.value)}
+                    placeholder="Ej. Panadería, Especias, Limpieza..."
+                    className="flex-1 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-amber-300 font-bold text-slate-700 text-sm"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="bg-amber-500 hover:bg-amber-600 text-white font-extrabold px-4 py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
+                  >
+                    + Agregar
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <div>
+              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
+                Grupos Disponibles ({allGrupos.length})
+              </h4>
+              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                {allGrupos.map(g => {
+                  const isCustom = (customGrupos || []).some(cg => (cg.nombre || '').toLowerCase().trim() === g.toLowerCase().trim())
+                  return (
+                    <div
+                      key={g}
+                      className="flex items-center justify-between bg-slate-50 border border-slate-200/60 px-3 py-2 rounded-xl text-xs font-bold text-slate-700"
+                    >
+                      <span>{g}</span>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          onClick={() => deleteGrupo(g)}
+                          className="text-slate-400 hover:text-red-500 p-1 cursor-pointer"
+                          title="Eliminar grupo personalizado"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="mt-6 pt-3 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowGrupoModal(false)}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold px-5 py-2 rounded-xl text-xs transition-colors cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

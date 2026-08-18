@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import DeleteModal from '../common/DeleteModal'
-import { Trash2, Pencil, LayoutGrid, AlertCircle, Plus, X } from 'lucide-react'
+import { Trash2, Pencil, LayoutGrid, AlertCircle, Plus, X, Monitor, Check } from 'lucide-react'
 
 export default function AreasSection() {
   const {
@@ -21,6 +21,7 @@ export default function AreasSection() {
   const [editingId, setEditingId] = useState(null)
   const [nombre, setNombre] = useState('')
   const [descripcion, setDescripcion] = useState('')
+  const [kdsActivo, setKdsActivo] = useState(true)
 
   // Delete modal state
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, name: '' })
@@ -29,6 +30,7 @@ export default function AreasSection() {
     setEditingId(null)
     setNombre('')
     setDescripcion('')
+    setKdsActivo(true)
     setShowForm(true)
   }
 
@@ -36,12 +38,23 @@ export default function AreasSection() {
     setEditingId(areaItem.id)
     setNombre(areaItem.nombre)
     setDescripcion(areaItem.descripcion || '')
+    setKdsActivo(areaItem.kdsActivo !== undefined ? areaItem.kdsActivo : true)
     setShowForm(true)
   }
 
   function handleCancel() {
     setShowForm(false)
     setEditingId(null)
+  }
+
+  async function handleToggleKds(areaItem, e) {
+    if (e) e.stopPropagation()
+    const newKdsState = areaItem.kdsActivo === false ? true : false
+    await updateArea(areaItem.id, {
+      ...areaItem,
+      kdsActivo: newKdsState
+    })
+    showMessage(`KDS en ${areaItem.nombre} ${newKdsState ? 'habilitado 🟢' : 'deshabilitado ⚪'}.`, 'info')
   }
 
   async function handleSubmit(e) {
@@ -53,7 +66,8 @@ export default function AreasSection() {
 
     const data = {
       nombre: nombre.trim(),
-      descripcion: descripcion.trim()
+      descripcion: descripcion.trim(),
+      kdsActivo: !!kdsActivo
     }
 
     if (editingId) {
@@ -138,6 +152,37 @@ export default function AreasSection() {
                 </div>
               </div>
 
+              {/* KDS Activation Switch in Form */}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className={`p-2.5 rounded-xl ${kdsActivo ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-200 text-slate-500'}`}>
+                    <Monitor className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="font-bold text-sm text-slate-800 block">KDS (Kitchen Display System)</span>
+                    <span className="text-xs text-slate-500 font-medium">
+                      {kdsActivo 
+                        ? '🟢 Habilitado: Esta área tendrá su propia pantalla de comandas en vivo.' 
+                        : '⚪ Deshabilitado: No se mostrará como pantalla KDS independiente.'
+                      }
+                    </span>
+                  </div>
+                </div>
+
+                {/* Switch Button */}
+                <button
+                  type="button"
+                  onClick={() => setKdsActivo(!kdsActivo)}
+                  className={`w-14 h-8 flex items-center rounded-full p-1 transition-colors cursor-pointer ${
+                    kdsActivo ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'
+                  }`}
+                >
+                  <div className="w-6 h-6 rounded-full bg-white shadow-md flex items-center justify-center transition-transform">
+                    {kdsActivo && <Check className="w-3.5 h-3.5 text-emerald-600 font-bold" />}
+                  </div>
+                </button>
+              </div>
+
               <div className="flex justify-end gap-4">
                 <button
                   type="button"
@@ -165,10 +210,11 @@ export default function AreasSection() {
           const prodCount = productos.filter(p => p.area === areaItem.nombre).length
           const cmpCount = (compras || []).filter(c => c.area === areaItem.nombre).length
           const gstCount = (gastos || []).filter(g => g.area === areaItem.nombre).length
+          const isKdsActive = areaItem.kdsActivo !== false
 
           return (
             <div key={areaItem.id} className="glass-card p-6 rounded-2xl border border-slate-100 bg-white shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow relative overflow-hidden group">
-              <div className="absolute top-0 right-0 p-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/80 rounded-bl-xl">
+              <div className="absolute top-0 right-0 p-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/80 rounded-bl-xl z-10">
                 <button
                   onClick={() => handleEdit(areaItem)}
                   className="p-1 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
@@ -186,18 +232,41 @@ export default function AreasSection() {
               </div>
 
               <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
-                    <LayoutGrid className="w-4 h-4" />
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
+                      <LayoutGrid className="w-4 h-4" />
+                    </div>
+                    <h4 className="font-bold text-slate-800 text-base">{areaItem.nombre}</h4>
                   </div>
-                  <h4 className="font-bold text-slate-800 text-base">{areaItem.nombre}</h4>
                 </div>
+
                 <p className="text-xs text-slate-500 line-clamp-2 mb-4 min-h-[2rem]">
                   {areaItem.descripcion || 'Sin descripción.'}
                 </p>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 grid grid-cols-2 gap-2 text-center">
+              {/* KDS Quick Switch Toggle on Card */}
+              <div className="mb-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1.5">
+                  <Monitor className={`w-3.5 h-3.5 ${isKdsActive ? 'text-emerald-600' : 'text-slate-400'}`} />
+                  KDS Pantalla:
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => handleToggleKds(areaItem, e)}
+                  title={isKdsActive ? 'Desactivar Pantalla KDS para esta área' : 'Activar Pantalla KDS para esta área'}
+                  className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+                    isKdsActive ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'
+                  }`}
+                >
+                  <div className="w-5 h-5 rounded-full bg-white shadow-md flex items-center justify-center">
+                    {isKdsActive && <Check className="w-3 h-3 text-emerald-600 font-bold" />}
+                  </div>
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-center">
                 <div className="bg-slate-50 p-2 rounded-xl">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block">Platos</span>
                   <span className="text-sm font-black text-slate-700">{prodCount}</span>

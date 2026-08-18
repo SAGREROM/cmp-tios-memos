@@ -28,7 +28,8 @@ import {
   X,
   BookOpen,
   BookUser,
-  ChevronLeft
+  ChevronLeft,
+  Monitor
 } from 'lucide-react'
 
 const navItems = [
@@ -47,6 +48,7 @@ const navItems = [
 
   { type: 'divider', label: 'Operacion & Control' },
   { path: '/ventas', label: 'Comandero', icon: Utensils },
+  { path: '/kds', label: 'KDS Pantalla', icon: Monitor },
   { path: '/directorio', label: 'Directorio', icon: BookUser },
 
   { type: 'divider', label: 'Herramientas IA' },
@@ -54,7 +56,7 @@ const navItems = [
 ]
 
 export default function Sidebar() {
-  const { insumos, presentaciones, eventos, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar } = useApp()
+  const { insumos, presentaciones, eventos, comandas, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar } = useApp()
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -83,6 +85,13 @@ export default function Sidebar() {
   const pendingQuickInsumosCount = (insumos || []).filter(i => i.esRegistroRapido && !i.completado).length
   const pendingQuickPresCount = (presentaciones || []).filter(p => p.esRegistroRapido && !p.completado).length
   const totalPendingQuickInsumos = pendingQuickInsumosCount + pendingQuickPresCount
+
+  // Active pending KDS comandas count for real-time notification badge
+  const activeKdsComandasCount = (comandas || []).filter(c => {
+    if (c.estado === 'entregado' || c.estado === 'archivado') return false
+    const pendingItems = (c.items || []).filter(item => item.estado !== 'entregado')
+    return pendingItems.length > 0
+  }).length
 
   useEffect(() => {
     setMobileOpen(false)
@@ -215,6 +224,11 @@ export default function Sidebar() {
                 {item.path === '/insumos' && totalPendingQuickInsumos > 0 && (
                   <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-md animate-pulse" title={`${totalPendingQuickInsumos} insumos/presentaciones pendientes de revisar`}>
                     {totalPendingQuickInsumos}
+                  </span>
+                )}
+                {item.path === '/kds' && activeKdsComandasCount > 0 && (
+                  <span className="bg-red-600 text-white font-extrabold text-[10px] px-2 py-0.5 rounded-full shadow-md animate-pulse border border-red-400 flex items-center justify-center min-w-[20px]" title={`${activeKdsComandasCount} comandas activas en KDS`}>
+                    {activeKdsComandasCount}
                   </span>
                 )}
               </NavLink>

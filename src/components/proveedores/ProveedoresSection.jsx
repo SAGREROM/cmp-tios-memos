@@ -9,7 +9,9 @@ export default function ProveedoresSection() {
   const {
     proveedores,
     insumos,
+    presentaciones = [],
     subRecetas,
+    grupos,
     addProveedor,
     updateProveedor,
     updateInsumo,
@@ -19,6 +21,8 @@ export default function ProveedoresSection() {
     updateCompra,
     fetchCompras
   } = useApp()
+
+  const allGrupos = grupos && grupos.length > 0 ? grupos : GRUPOS
 
   const [selectedProfileProveedor, setSelectedProfileProveedor] = useState(null)
   const [tieneCredito, setTieneCredito] = useState(false)
@@ -64,7 +68,8 @@ export default function ProveedoresSection() {
   }
 
   function handleView(prov) {
-    setEditingId(prov.id)
+    const provId = prov.id || prov._id
+    setEditingId(provId)
     setViewOnly(true)
     setNombre(prov.nombre || '')
     setRazon(prov.razon || '')
@@ -118,12 +123,45 @@ export default function ProveedoresSection() {
   }
 
   function confirmDeleteProv(prov) {
-    setDeleteModal({ open: true, id: prov.id, name: prov.nombre })
+    const provNameLower = (prov.nombre || '').toLowerCase().trim()
+    const provIdStr = String(prov.id || '')
+
+    // 1. Insumos vinculados
+    const linkedInsumos = (insumos || []).filter(i => {
+      const p1 = (i.prov || i.proveedor || i.proveedorBase || '').toLowerCase().trim()
+      const p2 = String(i.proveedorId || '')
+      const inList = (i.proveedoresList || []).some(pName => (pName || '').toLowerCase().trim() === provNameLower)
+      return p1 === provNameLower || p2 === provIdStr || inList
+    })
+
+    // 2. Presentaciones de almacén vinculadas
+    const linkedPresentaciones = (presentaciones || []).filter(p => {
+      const p1 = (p.prov || p.proveedorId || p.proveedor || '').toLowerCase().trim()
+      return p1 === provNameLower || String(p.proveedorId || '') === provIdStr
+    })
+
+    const totalCount = linkedInsumos.length + linkedPresentaciones.length
+
+    setDeleteModal({
+      open: true,
+      id: prov.id,
+      name: prov.nombre,
+      productsCount: totalCount
+    })
   }
 
   function handleDeleteConfirm() {
-    deleteItem('proveedor', deleteModal.id)
-    setDeleteModal({ open: false, id: null, name: '' })
+    const provName = deleteModal.name
+    const count = deleteModal.productsCount || 0
+    deleteItem('proveedores', deleteModal.id)
+    setDeleteModal({ open: false, id: null, name: '', productsCount: 0 })
+
+    if (count > 0) {
+      showMessage(`Proveedor "${provName}" eliminado. Este proveedor contaba con ${count} producto(s)/insumo(s) vinculado(s).`, 'warning')
+    } else {
+      showMessage(`Proveedor "${provName}" eliminado exitosamente. (0 productos vinculados).`, 'info')
+    }
+
     if (editingId === deleteModal.id) {
       handleCancel()
     }
@@ -493,7 +531,7 @@ export default function ProveedoresSection() {
                         disabled={viewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
                       >
-                        {GRUPOS.map(g => (
+                        {allGrupos.map(g => (
                           <option key={g} value={g}>{g}</option>
                         ))}
                         <option value="Servicios">Servicios</option>
@@ -634,7 +672,7 @@ export default function ProveedoresSection() {
                     className="text-xs px-4 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-slate-300 bg-white"
                   >
                     <option value="">Todos los grupos</option>
-                    {GRUPOS.map(g => (
+                    {allGrupos.map(g => (
                       <option key={g} value={g}>{g}</option>
                     ))}
                     <option value="Servicios">Servicios</option>
@@ -729,9 +767,9 @@ export default function ProveedoresSection() {
 
       <DeleteModal
         open={deleteModal.open}
-        text={`¿Desea eliminar al proveedor "${deleteModal.name}"? Esta acción no se puede deshacer.`}
+        text={`¿Desea eliminar al proveedor "${deleteModal.name}"? Este proveedor cuenta con ${deleteModal.productsCount || 0} producto(s)/insumo(s) vinculado(s). Esta acción no se puede deshacer.`}
         onConfirm={handleDeleteConfirm}
-        onCancel={() => setDeleteModal({ open: false, id: null, name: '' })}
+        onCancel={() => setDeleteModal({ open: false, id: null, name: '', productsCount: 0 })}
       />
     </div>
   )
