@@ -36,7 +36,7 @@ export default function FinanzasSection() {
   const {
     ventasLog, productos, compras, gastos, mermas, descuentosAplicados, descuentos,
     perfilNegocio, insumos, presentaciones, configFinanzas, setConfigFinanzas, showMessage, nominas,
-    areas,
+    areas, eventos,
     fetchVentasLog, fetchCompras, fetchGastos, fetchMermas, fetchDescuentosAplicados, fetchNominas,
   } = useApp()
 

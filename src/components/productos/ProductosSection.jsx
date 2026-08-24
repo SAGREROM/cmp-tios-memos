@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
-import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
+import { printDataTable, exportTableToExcel, printRecetarioProductos } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2, Image as ImageIcon, Upload, X } from 'lucide-react'
+import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2, Image as ImageIcon, Upload, X, BookOpen, DollarSign, ChefHat, FileText, Layers } from 'lucide-react'
 
 export default function ProductosSection() {
   const {
@@ -23,6 +23,9 @@ export default function ProductosSection() {
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [viewOnly, setViewOnly] = useState(false)
+  const [showPrintRecetarioModal, setShowPrintRecetarioModal] = useState(false)
+  const [printCostMode, setPrintCostMode] = useState(true) // true: Con costos, false: Sin costos
+  const [printOnePerPage, setPrintOnePerPage] = useState(false) // false: Ahorro continuo, true: 1 por pagina
   const [formTab, setFormTab] = useState('comercial') // 'comercial' or 'receta'
 
   const [nombre, setNombre] = useState('')
@@ -394,10 +397,17 @@ export default function ProductosSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-3 flex-wrap">
+        <button
+          onClick={() => setShowPrintRecetarioModal(true)}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-5 py-3 rounded-xl transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+          title="Imprimir Recetario Completo de Menú"
+        >
+          <Printer className="w-4 h-4" /> IMPRIMIR RECETARIO
+        </button>
         <button
           onClick={handleNew}
-          className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
+          className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
         >
           <span>+</span> NUEVO PRODUCTO
         </button>
@@ -406,58 +416,85 @@ export default function ProductosSection() {
       {/* Form Panel */}
       {showForm && (
         <div className="animate-in">
-          <header className="mb-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-            <div className="flex items-center gap-4">
-              <h3 className="font-bold text-xl text-slate-800">
-                {editingId ? (viewOnly ? 'Ficha de Plato' : 'Editar Plato') : 'Nuevo Plato'}
-              </h3>
-              <div className="flex gap-2">
-                {viewOnly && (
-                  <>
-                    <button
-                      onClick={handlePrintProd}
-                      className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> IMPRIMIR RECETA
-                    </button>
-                    <button
-                      onClick={handleEdit}
-                      className="text-xs bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-bold hover:bg-slate-300 transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" /> EDITAR
-                    </button>
-                  </>
-                )}
+          <header className="mb-6 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-200/80 pb-5">
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold shadow-xs">
+                <Utensils className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-xl text-slate-800 tracking-tight">
+                  {editingId ? (viewOnly ? 'Ficha Técnica de Plato' : 'Editar Plato') : 'Nuevo Plato'}
+                </h3>
+                <p className="text-xs text-slate-500 font-medium">
+                  {viewOnly ? 'Consulta y parámetros del platillo' : 'Configura precio, ingredientes y procedimiento'}
+                </p>
               </div>
             </div>
-            <div className="flex p-1.5 bg-slate-200 rounded-2xl">
-              <button
-                type="button"
-                onClick={() => setFormTab('comercial')}
-                className={`px-8 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  formTab === 'comercial' ? 'bg-white shadow text-slate-900' : 'text-slate-500'
-                }`}
-              >
-                COMERCIAL
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormTab('receta')}
-                className={`px-8 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  formTab === 'receta' ? 'bg-white shadow text-slate-900' : 'text-slate-500'
-                }`}
-              >
-                ESTRUCTURA DE RECETA
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormTab('personalizacion')}
-                className={`px-8 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  formTab === 'personalizacion' ? 'bg-white shadow text-slate-900' : 'text-slate-500'
-                }`}
-              >
-                PERSONALIZACIÓN
-              </button>
+
+            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-between lg:justify-end">
+              {viewOnly && (
+                <div className="flex items-center gap-2 bg-slate-100/70 p-1.5 rounded-2xl border border-slate-200/60 shadow-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentProd = productos.find(p => p.id === editingId)
+                      if (currentProd) setPriceChartModal({ open: true, producto: currentProd })
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    title="Ver Gráfica de Variación de Costo"
+                  >
+                    <BarChart2 className="w-3.5 h-3.5 text-emerald-600" /> Historial
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePrintProd}
+                    className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white hover:bg-slate-800 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    title="Imprimir Ficha de Plato"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-slate-300" /> Imprimir Receta
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleEdit}
+                    className="px-3.5 py-1.5 rounded-xl bg-white text-amber-700 hover:bg-amber-50 border border-amber-200/80 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    title="Habilitar Modo Edición"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-amber-600" /> Editar
+                  </button>
+                </div>
+              )}
+
+              <div className="flex p-1 bg-slate-200/80 rounded-2xl border border-slate-300/50">
+                <button
+                  type="button"
+                  onClick={() => setFormTab('comercial')}
+                  className={`px-6 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    formTab === 'comercial' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  COMERCIAL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormTab('receta')}
+                  className={`px-6 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    formTab === 'receta' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  ESTRUCTURA DE RECETA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormTab('personalizacion')}
+                  className={`px-6 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    formTab === 'personalizacion' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  PERSONALIZACIÓN
+                </button>
+              </div>
             </div>
           </header>
 
@@ -1088,9 +1125,9 @@ export default function ProductosSection() {
                         ${formatCurrency(p.precio)}
                       </td>
                       <td className="px-6 py-4">
-                        <div className="font-bold text-slate-800">${formatCurrency(currentDynamicCost)} <span className="text-[9px] text-emerald-600 font-bold uppercase">(En Vivo)</span></div>
+                        <div className="font-bold text-slate-800">${formatCurrency(currentDynamicCost)} <span className="text-[9px] text-emerald-600 font-bold uppercase no-print">(En Vivo)</span></div>
                         {p.costoReceta && Math.abs(p.costoReceta - currentDynamicCost) > 0.01 && (
-                          <div className="text-[10px] text-slate-400 line-through">${formatCurrency(p.costoReceta)} Anterior</div>
+                          <div className="text-[10px] text-slate-400 line-through no-print">${formatCurrency(p.costoReceta)} Anterior</div>
                         )}
                       </td>
                       <td className={`px-6 py-4 ${fcColor}`}>
@@ -1107,42 +1144,39 @@ export default function ProductosSection() {
                       <td className="px-6 py-4 font-bold text-slate-500">
                         {p.ventas || 0}
                       </td>
-                      <td className="px-6 py-4 text-right space-x-2 no-print">
-                        <button
-                          onClick={() => setPriceChartModal({ open: true, producto: p })}
-                          className="bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1"
-                          title="Ver Gráfica de Variación de Costo"
-                        >
-                          <BarChart2 className="w-3.5 h-3.5" /> Historial
-                        </button>
-                        <button
-                          onClick={() => handleEditProd(p)}
-                          className="bg-amber-50 text-amber-700 hover:bg-amber-100 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                          title="Editar Receta y Parámetros"
-                        >
-                          <Pencil className="w-3.5 h-3.5" /> EDITAR
-                        </button>
-                        <button
-                          onClick={() => handleView(p)}
-                          className="text-slate-400 hover:text-blue-500 transition-colors ml-1 cursor-pointer inline-flex items-center p-1.5 rounded-lg hover:bg-slate-100"
-                          title="Vista Previa / Ficha Técnica"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDuplicate(p)}
-                          className="text-slate-400 hover:text-emerald-500 transition-colors ml-1 cursor-pointer inline-flex items-center p-1.5 rounded-lg hover:bg-slate-100"
-                          title="Duplicar Producto"
-                        >
-                          <Copy className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => confirmDeleteProd(p)}
-                          className="text-slate-400 hover:text-red-500 transition-colors ml-1 cursor-pointer inline-flex items-center p-1.5 rounded-lg hover:bg-slate-100"
-                          title="Eliminar Producto"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      <td className="px-4 py-3 text-center no-print align-middle">
+                        <div className="flex flex-col items-center gap-1 w-[120px] mx-auto">
+                          <button
+                            onClick={() => setPriceChartModal({ open: true, producto: p })}
+                            className="w-full h-7 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-1 cursor-pointer"
+                            title="Ver Gráfica de Variación de Costo"
+                          >
+                            <BarChart2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Historial
+                          </button>
+                          <div className="w-full h-7 grid grid-cols-3 gap-0.5 bg-slate-100/90 p-0.5 rounded-xl border border-slate-200/80">
+                            <button
+                              onClick={() => handleView(p)}
+                              className="h-full w-full flex items-center justify-center text-slate-500 hover:text-indigo-600 hover:bg-white rounded-lg transition-all cursor-pointer"
+                              title="Visualizar Ficha Técnica"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDuplicate(p)}
+                              className="h-full w-full flex items-center justify-center text-slate-500 hover:text-emerald-600 hover:bg-white rounded-lg transition-all cursor-pointer"
+                              title="Copiar / Duplicar"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => confirmDeleteProd(p)}
+                              className="h-full w-full flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-white rounded-lg transition-all cursor-pointer"
+                              title="Eliminar"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -1231,6 +1265,142 @@ export default function ProductosSection() {
         currentPrice={parseFloat(priceChartModal.producto?.costoReceta || 0)}
         avgPrice={parseFloat(priceChartModal.producto?.costoRecetaPromedio || priceChartModal.producto?.costoReceta || 0)}
       />
+
+      {/* Modal Modalidad Impresión de Recetario */}
+      {showPrintRecetarioModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200 no-print">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 space-y-6 animate-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-start border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
+                  <BookOpen className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-800 text-lg">Imprimir Recetario de Menú</h3>
+                  <p className="text-xs text-slate-500 font-medium">Configura los parámetros para ({productos.length} productos)</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowPrintRecetarioModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-5">
+              {/* Option 1: Información de Costos */}
+              <div>
+                <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                  1. Información Monetaria y Costos
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPrintCostMode(true)}
+                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                      printCostMode
+                        ? 'border-emerald-500 bg-emerald-50/60 text-emerald-900 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <DollarSign className="w-4 h-4 text-emerald-600" /> Con Costos
+                      </span>
+                      {printCostMode && <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full"></span>}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-tight">Precios, costos, food cost % e ingredientes con montos.</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPrintCostMode(false)}
+                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                      !printCostMode
+                        ? 'border-blue-500 bg-blue-50/60 text-blue-900 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <ChefHat className="w-4 h-4 text-blue-600" /> Sin Costos
+                      </span>
+                      {!printCostMode && <span className="w-2.5 h-2.5 bg-blue-500 rounded-full"></span>}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-tight">Ficha de cocina: Solo recetas, cantidades y procedimientos.</p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Option 2: Distribución de Páginas */}
+              <div>
+                <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                  2. Formato y Distribución de Páginas
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPrintOnePerPage(false)}
+                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                      !printOnePerPage
+                        ? 'border-indigo-500 bg-indigo-50/60 text-indigo-900 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <Layers className="w-4 h-4 text-indigo-600" /> Ahorro Papel
+                      </span>
+                      {!printOnePerPage && <span className="w-2.5 h-2.5 bg-indigo-500 rounded-full"></span>}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-tight">Continuo: acomoda varias recetas de forma fluida.</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPrintOnePerPage(true)}
+                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                      printOnePerPage
+                        ? 'border-purple-500 bg-purple-50/60 text-purple-900 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-purple-600" /> 1 por Página
+                      </span>
+                      {printOnePerPage && <span className="w-2.5 h-2.5 bg-purple-500 rounded-full"></span>}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-tight">Fuerza salto de página por cada platillo individual.</p>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Action Footer */}
+            <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowPrintRecetarioModal(false)}
+                className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPrintRecetarioModal(false)
+                  printRecetarioProductos(productos, insumos, subRecetas, printCostMode, printOnePerPage, perfilNegocio)
+                }}
+                className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md shadow-indigo-100 transition-all cursor-pointer flex items-center gap-2 uppercase tracking-wider"
+              >
+                <Printer className="w-4 h-4" /> Generar e Imprimir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

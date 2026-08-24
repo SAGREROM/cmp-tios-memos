@@ -170,7 +170,7 @@ export function calcEventoNeeded(items, productos, subRecetas, insumos, servicio
 
   (items || []).forEach(eItem => {
     if (eItem.itemType === 'serv') return;
-    const p = productos.find(x => x.id === eItem.prodId);
+    const p = productos.find(x => String(x.id) === String(eItem.prodId));
     if (!p || !p.items) return;
     p.items.forEach(recetaItem => {
       if (recetaItem.tipo === 'ins') {
@@ -181,6 +181,32 @@ export function calcEventoNeeded(items, productos, subRecetas, insumos, servicio
     });
   });
   return needed;
+}
+
+export function calcEventoPrepList(items, productos, subRecetas, insumos) {
+  const subRecetasNeeded = {};
+  const insumosNeeded = {};
+
+  (items || []).forEach(eItem => {
+    if (eItem.itemType === 'serv') return;
+    const p = productos.find(x => String(x.id) === String(eItem.prodId));
+    if (!p || !p.items) return;
+    const qty = parseFloat(eItem.qty) || 1;
+
+    p.items.forEach(recetaItem => {
+      const id = recetaItem.id || recetaItem.insumoId;
+      const tipo = recetaItem.tipo || 'ins';
+      const cant = (parseFloat(recetaItem.cantidad) || 0) * qty;
+
+      if (tipo === 'sub') {
+        subRecetasNeeded[id] = (subRecetasNeeded[id] || 0) + cant;
+      } else {
+        insumosNeeded[id] = (insumosNeeded[id] || 0) + cant;
+      }
+    });
+  });
+
+  return { subRecetasNeeded, insumosNeeded };
 }
 
 // Calculate evento totals

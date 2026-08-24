@@ -59,15 +59,41 @@ input:disabled, select:disabled, textarea:disabled {
 }
 
 @media print {
-  body * { visibility: hidden; }
-  #print-container, #print-container * { visibility: visible; }
-  #print-container {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    display: block !important;
+  #root,
+  body > *:not(#print-container):not(script):not(style) {
+    display: none !important;
   }
-  .no-print, .no-print * { display: none !important; visibility: hidden !important; }
-  body { background: white; }
+
+  #print-container {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  #print-container,
+  #print-container * {
+    visibility: visible !important;
+  }
+
+  .no-print,
+  .no-print *,
+  .print-hide,
+  .print-hide * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  html, body {
+    background: white !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
 }
+

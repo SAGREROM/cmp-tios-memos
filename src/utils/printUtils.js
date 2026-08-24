@@ -1,8 +1,16 @@
-import { formatCurrency } from './formatters';
+import { formatCurrency, formatNumber, formatDateES } from './formatters';
 import { getDisplayFolio } from '../context/AppContext';
+import { calcEventoPrepList } from './calculations';
 
 function getPrintContainer() {
-  return document.getElementById('print-container');
+  let el = document.getElementById('print-container');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'print-container';
+    el.style.display = 'none';
+    document.body.appendChild(el);
+  }
+  return el;
 }
 
 export function printDataTable(tableContainerId, title, options = {}) {
@@ -737,4 +745,761 @@ export function printSalesPresentationPDF(contactoVendedor = {}) {
     printContainer.style.display = 'none';
   }, 300);
 }
+
+export function printRecetarioProductos(productos = [], insumos = [], subRecetas = [], withCosts = true, onePerPage = false, perfilNegocio = {}) {
+  const printContainer = getPrintContainer();
+  if (!printContainer) return;
+
+  const dateStr = new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' });
+  const businessName = perfilNegocio.nombreComercial || perfilNegocio.razonSocial || 'CostMaster Pro';
+  const logoHtml = perfilNegocio.logo ? `<img src="${perfilNegocio.logo}" style="max-height: 55px; max-width: 180px; object-fit: contain; margin-bottom: 6px;" />` : '';
+
+  const modeBadgeHtml = withCosts
+    ? `<span style="background-color: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase;">RECETARIO ADMINISTRATIVO Y FINANCIERO (CON COSTOS)</span>`
+    : `<span style="background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase;">FICHA OPERATIVA DE COCINA (SIN COSTOS)</span>`;
+
+  const formatBadgeHtml = onePerPage
+    ? `<span style="background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase; margin-left: 6px;">1 RECETA POR PÁGINA</span>`
+    : `<span style="background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase; margin-left: 6px;">AHORRO DE PÁGINAS (CONTINUO)</span>`;
+
+  let totalCatalogCost = 0;
+
+  const productsHtml = productos.map((p, index) => {
+    let itemsSum = 0;
+    const items = p.items || [];
+    const ingredientRows = items.map(item => {
+      let name = 'Ingrediente eliminado';
+      let unit = '';
+      let costoUnit = 0;
+      let typeLabel = '';
+
+      if (item.tipo === 'ins') {
+        const ins = insumos.find(i => i.id === item.id);
+        if (ins) {
+          name = ins.nombre;
+          unit = ins.unidad || '';
+          costoUnit = parseFloat(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costoNeto || ins.costo || 0);
+          typeLabel = 'Insumo';
+        }
+      } else if (item.tipo === 'sub') {
+        const sub = subRecetas.find(s => s.id === item.id);
+        if (sub) {
+          name = sub.nombre;
+          unit = sub.unidad || '';
+          costoUnit = parseFloat(sub.costoUnitario || 0);
+          typeLabel = 'Sub-Receta';
+        }
+      }
+
+      const subtotal = costoUnit * item.cantidad;
+      itemsSum += subtotal;
+
+      if (withCosts) {
+        return `
+          <tr>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: left;">
+              <strong>${name}</strong> <span style="font-size: 10px; color: #64748b;">(${typeLabel})</span>
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: center; font-weight: 600;">
+              ${formatNumber(item.cantidad, 0, 3)} ${unit}
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: right;">
+              $${formatCurrency(costoUnit)}
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: right; font-weight: 700;">
+              $${formatCurrency(subtotal)}
+            </td>
+          </tr>
+        `;
+      } else {
+        return `
+          <tr>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: left;">
+              <strong>${name}</strong> <span style="font-size: 10px; color: #64748b;">(${typeLabel})</span>
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: center; font-weight: 700;">
+              ${formatNumber(item.cantidad, 0, 3)} ${unit}
+            </td>
+          </tr>
+        `;
+      }
+    }).join('');
+
+    const precioVenta = parseFloat(p.precio) || 0;
+    const iva = parseFloat(p.iva) || 0;
+    const precioSinIva = precioVenta / (1 + iva / 100);
+    const costoReceta = itemsSum > 0 ? itemsSum : (parseFloat(p.costoReceta) || 0);
+    totalCatalogCost += costoReceta;
+    const foodCost = precioSinIva > 0 ? (costoReceta / precioSinIva) * 100 : 0;
+    const margenPercent = 100 - foodCost;
+    const margenDinero = precioSinIva - costoReceta;
+
+    const financialBoxHtml = withCosts ? `
+      <div style="display: flex; gap: 15px; margin-bottom: 15px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px;">
+        <div style="flex: 1; border-right: 1px solid #e2e8f0; padding-right: 10px;">
+          <p style="margin: 0; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700;">Precio de Venta</p>
+          <p style="margin: 2px 0 0 0; font-size: 16px; font-weight: 900; color: #0f172a;">$${formatCurrency(precioVenta)} <span style="font-size: 10px; color: #64748b; font-weight: normal;">(inc. ${iva}% IVA)</span></p>
+          <p style="margin: 2px 0 0 0; font-size: 10px; color: #475569;">Base sin IVA: $${formatCurrency(precioSinIva)}</p>
+        </div>
+        <div style="flex: 1; border-right: 1px solid #e2e8f0; padding-right: 10px;">
+          <p style="margin: 0; font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700;">Costo Total Receta</p>
+          <p style="margin: 2px 0 0 0; font-size: 16px; font-weight: 900; color: #b45309;">$${formatCurrency(costoReceta)}</p>
+          <p style="margin: 2px 0 0 0; font-size: 10px; color: #475569;">Margen Ganancia: $${formatCurrency(margenDinero)}</p>
+        </div>
+        <div style="flex: 1; text-align: center;">
+          <p style="margin: 0; font-size: 10px; text-transform: uppercase; color: ${foodCost > 35 ? '#dc2626' : '#059669'}; font-weight: 700;">Food Cost %</p>
+          <p style="margin: 2px 0 0 0; font-size: 20px; font-weight: 900; color: ${foodCost > 35 ? '#dc2626' : '#059669'};">${foodCost.toFixed(1)}%</p>
+          <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">Margen: ${margenPercent.toFixed(1)}%</p>
+        </div>
+      </div>
+    ` : '';
+
+    const procedureHtml = p.procedimiento && p.procedimiento.trim() ? `
+      <div style="margin-top: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+        <h4 style="margin: 0 0 6px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">Instrucciones / Procedimiento de Preparación</h4>
+        <p style="margin: 0; font-size: 11px; line-height: 1.5; color: #1e293b; white-space: pre-wrap;">${p.procedimiento}</p>
+      </div>
+    ` : '';
+
+    const tableHeaders = withCosts ? `
+      <thead>
+        <tr style="background-color: #0f172a; color: #ffffff;">
+          <th style="padding: 8px 10px; text-align: left; font-size: 11px; text-transform: uppercase;">Ingrediente / Componente</th>
+          <th style="padding: 8px 10px; text-align: center; font-size: 11px; text-transform: uppercase; width: 20%;">Cantidad Requerida</th>
+          <th style="padding: 8px 10px; text-align: right; font-size: 11px; text-transform: uppercase; width: 18%;">Costo Unit.</th>
+          <th style="padding: 8px 10px; text-align: right; font-size: 11px; text-transform: uppercase; width: 18%;">Subtotal</th>
+        </tr>
+      </thead>
+    ` : `
+      <thead>
+        <tr style="background-color: #0f172a; color: #ffffff;">
+          <th style="padding: 8px 10px; text-align: left; font-size: 11px; text-transform: uppercase;">Ingrediente / Componente</th>
+          <th style="padding: 8px 10px; text-align: center; font-size: 11px; text-transform: uppercase; width: 35%;">Cantidad Requerida</th>
+        </tr>
+      </thead>
+    `;
+
+    const tableFooter = withCosts ? `
+      <tfoot>
+        <tr style="background-color: #f8fafc;">
+          <td colspan="3" style="padding: 8px 10px; text-align: right; font-weight: 800; font-size: 12px; border-top: 2px solid #0f172a;">COSTO TOTAL RECETA:</td>
+          <td style="padding: 8px 10px; text-align: right; font-weight: 900; font-size: 13px; border-top: 2px solid #0f172a; color: #b45309;">$${formatCurrency(costoReceta)}</td>
+        </tr>
+      </tfoot>
+    ` : '';
+
+    const isLast = index === productos.length - 1;
+    const pageBreakCss = onePerPage
+      ? (isLast ? 'page-break-after: avoid; break-after: avoid;' : 'page-break-after: always; break-after: page;')
+      : 'page-break-inside: avoid; break-inside: avoid;';
+
+    return `
+      <div style="${pageBreakCss} margin-bottom: 25px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 18px; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px;">
+          <div>
+            <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em;">Platillo #${index + 1} — Área: ${p.area || 'Cocina'}</div>
+            <h3 style="margin: 2px 0 0 0; font-size: 18px; font-weight: 900; color: #0f172a; text-transform: uppercase;">${p.nombre}</h3>
+          </div>
+          ${p.imagen ? `<img src="${p.imagen}" style="width: 55px; height: 55px; object-fit: cover; border-radius: 8px; border: 1px solid #cbd5e1;" />` : ''}
+        </div>
+
+        ${financialBoxHtml}
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+          ${tableHeaders}
+          <tbody>
+            ${ingredientRows.length > 0 ? ingredientRows : `<tr><td colspan="${withCosts ? 4 : 2}" style="padding: 10px; text-align: center; color: #94a3b8; font-style: italic;">Sin ingredientes registrados</td></tr>`}
+          </tbody>
+          ${tableFooter}
+        </table>
+
+        ${procedureHtml}
+      </div>
+    `;
+  }).join('');
+
+  printContainer.innerHTML = `
+    <style>
+      @page { size: portrait; margin: 10mm 12mm; }
+      body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 0; }
+      .recetario-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
+      .recetario-title { font-size: 22px; font-weight: 900; text-transform: uppercase; color: #0f172a; margin: 4px 0 0 0; letter-spacing: -0.02em; }
+    </style>
+    <div style="max-width: 900px; margin: 0 auto; padding: 10px;">
+      <div class="recetario-header">
+        <div>
+          ${logoHtml}
+          <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #64748b;">${businessName}</div>
+          <h1 class="recetario-title">CATÁLOGO DE RECETARIOS DE MENÚ</h1>
+          <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">${modeBadgeHtml} ${formatBadgeHtml}</div>
+        </div>
+        <div style="text-align: right; font-size: 11px; color: #475569;">
+          <p style="margin: 0; font-weight: 700;"><strong>Fecha de Emisión:</strong> ${dateStr}</p>
+          <p style="margin: 3px 0 0 0;"><strong>Total Platillos:</strong> ${productos.length} Recetas</p>
+          ${withCosts ? `<p style="margin: 3px 0 0 0; font-weight: 800; color: #b45309;"><strong>Inversión Catálogo:</strong> $${formatCurrency(totalCatalogCost)}</p>` : ''}
+        </div>
+      </div>
+
+      ${productsHtml}
+
+      <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 10px; color: #64748b; font-style: italic;">
+        CostMaster Pro — Sistema de Gestión Integral & Arquitectura de Costos
+      </div>
+    </div>
+  `;
+
+  printContainer.style.display = 'block';
+  setTimeout(() => {
+    window.print();
+    printContainer.style.display = 'none';
+  }, 400);
+}
+
+export function printRecetarioSubRecetas(subRecetas = [], insumos = [], withCosts = true, onePerPage = false, perfilNegocio = {}) {
+  const printContainer = getPrintContainer();
+  if (!printContainer) return;
+
+  const dateStr = new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' });
+  const businessName = perfilNegocio.nombreComercial || perfilNegocio.razonSocial || 'CostMaster Pro';
+  const logoHtml = perfilNegocio.logo ? `<img src="${perfilNegocio.logo}" style="max-height: 55px; max-width: 180px; object-fit: contain; margin-bottom: 6px;" />` : '';
+
+  const modeBadgeHtml = withCosts
+    ? `<span style="background-color: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase;">RECETARIO DE SUB-RECETAS (CON COSTOS Y MEZCLAS)</span>`
+    : `<span style="background-color: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase;">FICHA OPERATIVA DE PRODUCCIÓN (SIN COSTOS)</span>`;
+
+  const formatBadgeHtml = onePerPage
+    ? `<span style="background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase; margin-left: 6px;">1 RECETA POR PÁGINA</span>`
+    : `<span style="background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 9999px; font-weight: 800; font-size: 11px; text-transform: uppercase; margin-left: 6px;">AHORRO DE PÁGINAS (CONTINUO)</span>`;
+
+  let totalCatalogCost = 0;
+
+  const subHtml = subRecetas.map((sub, index) => {
+    const items = sub.items || [];
+    let itemsSum = 0;
+
+    const ingredientRows = items.map(item => {
+      const isSub = item.tipo === 'subreceta' || Boolean(item.subRecetaId);
+      let name = 'Elemento eliminado';
+      let unit = '';
+      let costoUnit = 0;
+      let typeLabel = '';
+
+      if (isSub) {
+        const subId = item.subRecetaId || item.id;
+        const linkedSub = subRecetas.find(s => s.id === subId);
+        if (linkedSub) {
+          name = linkedSub.nombre;
+          unit = linkedSub.unidad || '';
+          costoUnit = parseFloat(linkedSub.costoUnitario || 0);
+          typeLabel = 'Sub-Receta';
+        }
+      } else {
+        const insId = item.insumoId || item.id;
+        const ins = insumos.find(i => i.id === insId);
+        if (ins) {
+          name = ins.nombre;
+          unit = ins.unidad || '';
+          costoUnit = parseFloat(ins.costoUltimo ?? ins.costo ?? 0);
+          typeLabel = 'Insumo';
+        }
+      }
+
+      const subtotal = costoUnit * item.cantidad;
+      itemsSum += subtotal;
+
+      if (withCosts) {
+        return `
+          <tr>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: left;">
+              <strong>${name}</strong> <span style="font-size: 10px; color: #64748b;">(${typeLabel})</span>
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: center; font-weight: 600;">
+              ${formatNumber(item.cantidad, 0, 3)} ${unit}
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: right;">
+              $${formatCurrency(costoUnit)}
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: right; font-weight: 700;">
+              $${formatCurrency(subtotal)}
+            </td>
+          </tr>
+        `;
+      } else {
+        return `
+          <tr>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: left;">
+              <strong>${name}</strong> <span style="font-size: 10px; color: #64748b;">(${typeLabel})</span>
+            </td>
+            <td style="padding: 8px 10px; border-bottom: 1px solid #e2e8f0; font-size: 12px; text-align: center; font-weight: 700;">
+              ${formatNumber(item.cantidad, 0, 3)} ${unit}
+            </td>
+          </tr>
+        `;
+      }
+    }).join('');
+
+    const rend = parseFloat(sub.rendimiento) || 1;
+    const costoTotalMezcla = itemsSum > 0 ? itemsSum : (parseFloat(sub.costoTotal) || 0);
+    totalCatalogCost += costoTotalMezcla;
+    const costoUnitarioMezcla = rend > 0 ? costoTotalMezcla / rend : 0;
+
+    const financialBoxHtml = withCosts ? `
+      <div style="display: flex; gap: 15px; margin-bottom: 15px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 12px;">
+        <div style="flex: 1; border-right: 1px solid #fde68a; padding-right: 10px;">
+          <p style="margin: 0; font-size: 10px; text-transform: uppercase; color: #b45309; font-weight: 700;">Rendimiento Batch</p>
+          <p style="margin: 2px 0 0 0; font-size: 16px; font-weight: 900; color: #78350f;">${rend} ${sub.unidad || ''}</p>
+        </div>
+        <div style="flex: 1; border-right: 1px solid #fde68a; padding-right: 10px;">
+          <p style="margin: 0; font-size: 10px; text-transform: uppercase; color: #b45309; font-weight: 700;">Costo Total Mezcla</p>
+          <p style="margin: 2px 0 0 0; font-size: 16px; font-weight: 900; color: #b45309;">$${formatCurrency(costoTotalMezcla)}</p>
+        </div>
+        <div style="flex: 1; text-align: center;">
+          <p style="margin: 0; font-size: 10px; text-transform: uppercase; color: #b45309; font-weight: 700;">Costo Unitario / ${sub.unidad || 'Unid'}</p>
+          <p style="margin: 2px 0 0 0; font-size: 18px; font-weight: 900; color: #b45309;">$${formatCurrency(costoUnitarioMezcla)}</p>
+        </div>
+      </div>
+    ` : `
+      <div style="margin-bottom: 15px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 15px;">
+        <p style="margin: 0; font-size: 11px; color: #475569;"><strong>Rendimiento de Producción:</strong> <span style="font-size: 14px; font-weight: 800; color: #0f172a;">${rend} ${sub.unidad || ''}</span></p>
+      </div>
+    `;
+
+    const procedureHtml = sub.procedimiento && sub.procedimiento.trim() ? `
+      <div style="margin-top: 12px; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+        <h4 style="margin: 0 0 6px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #475569; border-bottom: 1px solid #f1f5f9; padding-bottom: 4px;">Procedimiento de Preparación / Mezclado</h4>
+        <p style="margin: 0; font-size: 11px; line-height: 1.5; color: #1e293b; white-space: pre-wrap;">${sub.procedimiento}</p>
+      </div>
+    ` : '';
+
+    const tableHeaders = withCosts ? `
+      <thead>
+        <tr style="background-color: #1e293b; color: #ffffff;">
+          <th style="padding: 8px 10px; text-align: left; font-size: 11px; text-transform: uppercase;">Insumo / Componente</th>
+          <th style="padding: 8px 10px; text-align: center; font-size: 11px; text-transform: uppercase; width: 20%;">Cantidad</th>
+          <th style="padding: 8px 10px; text-align: right; font-size: 11px; text-transform: uppercase; width: 18%;">Costo Unit.</th>
+          <th style="padding: 8px 10px; text-align: right; font-size: 11px; text-transform: uppercase; width: 18%;">Subtotal</th>
+        </tr>
+      </thead>
+    ` : `
+      <thead>
+        <tr style="background-color: #1e293b; color: #ffffff;">
+          <th style="padding: 8px 10px; text-align: left; font-size: 11px; text-transform: uppercase;">Insumo / Componente</th>
+          <th style="padding: 8px 10px; text-align: center; font-size: 11px; text-transform: uppercase; width: 35%;">Cantidad</th>
+        </tr>
+      </thead>
+    `;
+
+    const tableFooter = withCosts ? `
+      <tfoot>
+        <tr style="background-color: #f8fafc;">
+          <td colspan="3" style="padding: 8px 10px; text-align: right; font-weight: 800; font-size: 12px; border-top: 2px solid #1e293b;">COSTO TOTAL MEZCLA:</td>
+          <td style="padding: 8px 10px; text-align: right; font-weight: 900; font-size: 13px; border-top: 2px solid #1e293b; color: #b45309;">$${formatCurrency(costoTotalMezcla)}</td>
+        </tr>
+      </tfoot>
+    ` : '';
+
+    const isLast = index === subRecetas.length - 1;
+    const pageBreakCss = onePerPage
+      ? (isLast ? 'page-break-after: avoid; break-after: avoid;' : 'page-break-after: always; break-after: page;')
+      : 'page-break-inside: avoid; break-inside: avoid;';
+
+    return `
+      <div style="${pageBreakCss} margin-bottom: 25px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 18px; background: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #b45309; padding-bottom: 8px; margin-bottom: 12px;">
+          <div>
+            <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #b45309; letter-spacing: 0.05em;">Sub-Receta #${index + 1} — Área: ${sub.area || 'Cocina'}</div>
+            <h3 style="margin: 2px 0 0 0; font-size: 18px; font-weight: 900; color: #0f172a; text-transform: uppercase;">${sub.nombre}</h3>
+          </div>
+        </div>
+
+        ${financialBoxHtml}
+
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+          ${tableHeaders}
+          <tbody>
+            ${ingredientRows.length > 0 ? ingredientRows : `<tr><td colspan="${withCosts ? 4 : 2}" style="padding: 10px; text-align: center; color: #94a3b8; font-style: italic;">Sin insumos registrados</td></tr>`}
+          </tbody>
+          ${tableFooter}
+        </table>
+
+        ${procedureHtml}
+      </div>
+    `;
+  }).join('');
+
+  printContainer.innerHTML = `
+    <style>
+      @page { size: portrait; margin: 10mm 12mm; }
+      body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 0; }
+      .recetario-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #b45309; padding-bottom: 12px; margin-bottom: 20px; }
+      .recetario-title { font-size: 22px; font-weight: 900; text-transform: uppercase; color: #0f172a; margin: 4px 0 0 0; letter-spacing: -0.02em; }
+    </style>
+    <div style="max-width: 900px; margin: 0 auto; padding: 10px;">
+      <div class="recetario-header">
+        <div>
+          ${logoHtml}
+          <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #b45309;">${businessName}</div>
+          <h1 class="recetario-title">CATÁLOGO DE SUB-RECETAS Y MEZCLAS BASES</h1>
+          <div style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">${modeBadgeHtml} ${formatBadgeHtml}</div>
+        </div>
+        <div style="text-align: right; font-size: 11px; color: #475569;">
+          <p style="margin: 0; font-weight: 700;"><strong>Fecha de Emisión:</strong> ${dateStr}</p>
+          <p style="margin: 3px 0 0 0;"><strong>Total Sub-Recetas:</strong> ${subRecetas.length} Batches</p>
+          ${withCosts ? `<p style="margin: 3px 0 0 0; font-weight: 800; color: #b45309;"><strong>Valor Total Mezclas:</strong> $${formatCurrency(totalCatalogCost)}</p>` : ''}
+        </div>
+      </div>
+
+      ${subHtml}
+
+      <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 10px; color: #64748b; font-style: italic;">
+        CostMaster Pro — Sistema de Gestión Integral & Arquitectura de Costos
+      </div>
+    </div>
+  `;
+
+  printContainer.style.display = 'block';
+  setTimeout(() => {
+    window.print();
+    printContainer.style.display = 'none';
+  }, 400);
+}
+
+export function printCotizacionCliente(evento, perfilNegocio = {}, totals = {}, productos = [], servicios = []) {
+  try {
+    if (!evento) {
+      alert("No se pudo imprimir: la información de la cotización no está disponible.");
+      return;
+    }
+
+    const printContainer = getPrintContainer();
+    if (!printContainer) return;
+
+    const dateStr = formatDateES ? formatDateES(new Date()) : new Date().toLocaleDateString('es-MX');
+    const eventDateStr = evento?.fecha ? (formatDateES ? formatDateES(new Date(evento.fecha)) : evento.fecha) : 'Por definir';
+
+    const logoHtml = perfilNegocio?.logo
+      ? `<img src="${perfilNegocio.logo}" alt="Logo" style="max-height: 55px; max-width: 180px; object-fit: contain; margin-bottom: 6px;" />`
+      : '';
+
+    const businessName = perfilNegocio?.nombreComercial || perfilNegocio?.nombre || 'CostMaster Pro Banquetes & Eventos';
+    const businessTel = perfilNegocio?.telefono || perfilNegocio?.tel || '';
+    const businessEmail = perfilNegocio?.email || '';
+    const bankInfo = perfilNegocio?.datosBancarios || 'Banco: Santander | CLABE: 014180000000000000 | Cuenta: 12345678';
+
+    const pax = parseInt(evento?.pax) || 1;
+    const subtotalNeto = totals?.subtotalNeto || 0;
+    const totalGeneral = totals?.totalGeneral || 0;
+    const pricePerPax = pax > 0 ? (totalGeneral / pax) : 0;
+    const anticipoRequerido = totalGeneral * 0.5; // 50% deposit standard
+
+    // Generate menu items list by resolving product/service names and prices
+    const itemRowsHtml = (evento?.items || []).map((item, idx) => {
+      let name = item.nombre;
+      let price = item.precio || 0;
+      let unit = item.unidad || 'serv';
+
+      if (!name || price === 0) {
+        if (item.itemType === 'serv') {
+          const s = (servicios || []).find(x => x.id === item.prodId);
+          if (s) {
+            name = name || s.nombre;
+            price = price || s.precio || 0;
+            unit = unit || s.unidad || 'serv';
+          }
+        } else {
+          const p = (productos || []).find(x => x.id === item.prodId);
+          if (p) {
+            name = name || p.nombre;
+            price = price || p.precio || 0;
+            unit = unit || p.unidad || 'porción';
+          }
+        }
+      }
+
+      const qty = item.qty || item.cantidad || 1;
+      const itemDesc = item.descuento || 0;
+      const itemTotal = (price * qty) * (1 - itemDesc / 100);
+
+      return `
+        <tr style="border-bottom: 1px solid #e2e8f0;">
+          <td style="padding: 10px 12px; font-weight: 700; color: #1e293b;">${idx + 1}. ${name || 'Concepto / Servicio'}</td>
+          <td style="padding: 10px 12px; text-align: center; color: #475569;">${qty} ${unit}</td>
+          <td style="padding: 10px 12px; text-align: right; color: #475569;">$${formatCurrency(price)}</td>
+          <td style="padding: 10px 12px; text-align: right; font-weight: 700; color: #0f172a;">$${formatCurrency(itemTotal)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    printContainer.innerHTML = `
+      <style>
+        @page { size: portrait; margin: 12mm 15mm; }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 0; }
+        .proposal-card { max-width: 850px; margin: 0 auto; padding: 10px; }
+        .header-flex { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #4f46e5; padding-bottom: 16px; margin-bottom: 24px; }
+        .client-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px; margin-bottom: 24px; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      </style>
+
+      <div class="proposal-card">
+        <div class="header-flex">
+          <div>
+            ${logoHtml}
+            <h2 style="margin: 0; font-size: 20px; font-weight: 900; color: #4f46e5; uppercase; tracking-tight: -0.02em;">PROPUESTA COMERCIAL & COTIZACIÓN</h2>
+            <div style="font-size: 13px; font-weight: 800; color: #0f172a; mt-1;">${businessName}</div>
+            <div style="font-size: 11px; color: #64748b;">${businessTel ? 'Tel: ' + businessTel : ''} ${businessEmail ? ' | Email: ' + businessEmail : ''}</div>
+          </div>
+          <div style="text-align: right;">
+            <div style="display: inline-block; background: #eef2ff; color: #4f46e5; font-size: 11px; font-weight: 900; padding: 4px 12px; rounded-radius: 20px; border: 1px solid #c7d2fe; margin-bottom: 6px;">
+              FOLIO: ${evento.folio || 'COT-' + String(evento.id || 1).padStart(4, '0')}
+            </div>
+            <div style="font-size: 11px; color: #475569; font-weight: 600;">Fecha Emisión: ${dateStr}</div>
+            <div style="font-size: 11px; color: #dc2626; font-weight: 700; margin-top: 2px;">Vigencia: 15 Días Naturales</div>
+          </div>
+        </div>
+
+        <!-- Client & Event Info -->
+        <div class="client-box">
+          <div class="grid-2">
+            <div>
+              <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em; margin-bottom: 4px;">Información del Cliente</div>
+              <div style="font-size: 15px; font-weight: 800; color: #0f172a;">${evento.cliente || 'Cliente General'}</div>
+              ${evento.tel ? `<div style="font-size: 12px; color: #475569; margin-top: 2px;">📞 ${evento.tel}</div>` : ''}
+              ${evento.email ? `<div style="font-size: 12px; color: #475569; margin-top: 2px;">✉️ ${evento.email}</div>` : ''}
+            </div>
+            <div>
+              <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em; margin-bottom: 4px;">Detalles del Evento</div>
+              <div style="font-size: 14px; font-weight: 800; color: #0f172a;">${evento.nombre || 'Servicio de Banquete'}</div>
+              <div style="font-size: 12px; color: #475569; margin-top: 2px;">📅 <strong>Fecha Evento:</strong> ${eventDateStr}</div>
+              <div style="font-size: 12px; color: #475569; margin-top: 2px;">👥 <strong>Número de Asistentes:</strong> ${pax} Personas (PAX)</div>
+              ${evento.direccion ? `<div style="font-size: 12px; color: #475569; margin-top: 2px;">📍 <strong>Lugar:</strong> ${evento.direccion}</div>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <!-- Proposal Items Table -->
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px;">
+          <thead>
+            <tr style="background: #4f46e5; color: #ffffff;">
+              <th style="padding: 10px 12px; text-align: left; font-weight: 800; border-radius: 8px 0 0 8px;">Concepto / Platillo / Servicio</th>
+              <th style="padding: 10px 12px; text-align: center; font-weight: 800; width: 15%;">Cantidad</th>
+              <th style="padding: 10px 12px; text-align: right; font-weight: 800; width: 20%;">Precio Unit.</th>
+              <th style="padding: 10px 12px; text-align: right; font-weight: 800; width: 20%; border-radius: 0 8px 8px 0;">Importe Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemRowsHtml || '<tr><td colspan="4" style="padding: 15px; text-align: center; color: #94a3b8; font-style: italic;">Sin conceptos registrados en el presupuesto</td></tr>'}
+          </tbody>
+        </table>
+
+        <!-- Totals & Payment Breakdown -->
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 24px;">
+          <div style="flex: 1; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 16px; padding: 14px;">
+            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #3730a3; margin-bottom: 6px;">Condiciones de Pago & Anticipo</div>
+            <div style="font-size: 11px; color: #312e81; leading-tight;">
+              • Anticipo para reserva (50%): <strong style="font-size: 13px; color: #4f46e5;">$${formatCurrency(anticipoRequerido)}</strong><br />
+              • Liquidación restante (50%): En o antes de la fecha del evento.<br />
+              • ${bankInfo}
+            </div>
+          </div>
+
+          <div style="width: 280px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 16px; padding: 14px;">
+            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-bottom: 6px;">
+              <span>Tarifa Promedio / PAX:</span>
+              <strong>$${formatCurrency(pricePerPax)} / pers</strong>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-bottom: 6px;">
+              <span>Subtotal Servicios:</span>
+              <span>$${formatCurrency(subtotalNeto)}</span>
+            </div>
+            ${evento.descuento ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #16a34a; margin-bottom: 6px;"><span>Descuento Aplicado:</span><span>-$${formatCurrency(totals.montoDescuento || 0)}</span></div>` : ''}
+            ${evento.impuesto ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-bottom: 6px;"><span>Impuestos / IVA:</span><span>+$${formatCurrency(totals.montoImpuesto || 0)}</span></div>` : ''}
+            <div style="display: flex; justify-content: space-between; font-size: 16px; font-weight: 900; color: #0f172a; border-top: 2px solid #4f46e5; padding-top: 8px; margin-top: 4px;">
+              <span>TOTAL COTIZACIÓN:</span>
+              <span style="color: #4f46e5;">$${formatCurrency(totalGeneral)}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Acceptance Signature Footer -->
+        <div style="margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; text-align: center;">
+          <div>
+            <div style="border-bottom: 1px solid #94a3b8; height: 45px; margin-bottom: 6px;"></div>
+            <div style="font-size: 11px; font-weight: 800; color: #334155;">Firma de Aceptación del Cliente</div>
+            <div style="font-size: 10px; color: #64748b;">${evento.cliente || 'Nombre y Firma'}</div>
+          </div>
+          <div>
+            <div style="border-bottom: 1px solid #94a3b8; height: 45px; margin-bottom: 6px;"></div>
+            <div style="font-size: 11px; font-weight: 800; color: #334155;">Por el Prestador de Servicio</div>
+            <div style="font-size: 10px; color: #64748b;">${businessName}</div>
+          </div>
+        </div>
+
+        <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 10px; color: #94a3b8;">
+          Cotización generada por CostMaster Pro — Sistema de Arquitectura de Costos & Banquetes
+        </div>
+      </div>
+    `;
+
+    printContainer.style.display = 'block';
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => {
+        printContainer.style.display = 'none';
+      }, 500);
+    }, 200);
+  } catch (err) {
+    console.error('Error al imprimir cotización cliente:', err);
+    alert('Ocurrió un error al generar la cotización: ' + err.message);
+  }
+}
+
+export function printPrepListCocina(evento, productos = [], subRecetas = [], insumos = [], perfilNegocio = {}) {
+  try {
+    if (!evento) return;
+    const printContainer = getPrintContainer();
+    if (!printContainer) return;
+
+    const businessName = perfilNegocio?.nombreEmpresa || 'CostMaster Pro Catering';
+    const dateStr = formatDateES ? formatDateES(new Date()) : new Date().toLocaleDateString('es-MX');
+    const eventDateStr = evento?.fecha ? (formatDateES ? formatDateES(new Date(evento.fecha)) : evento.fecha) : 'Por definir';
+
+    // Calculate consolidated sub-recipes & ingredients needed for PAX using calcEventoPrepList
+    const { subRecetasNeeded: subRecetaTotals, insumosNeeded: ingredientTotals } = calcEventoPrepList(evento.items || [], productos, subRecetas, insumos);
+
+    const subRecetasRowsHtml = Object.keys(subRecetaTotals).length === 0 ? `
+      <tr><td colSpan="4" style="padding: 12px; text-align: center; color: #94a3b8; font-style: italic;">No hay sub-recetas requeridas directamente</td></tr>
+    ` : Object.keys(subRecetaTotals).map(srId => {
+      const sr = subRecetas.find(s => String(s.id) === String(srId));
+      const nombre = sr?.nombre || 'Sub-Receta';
+      const unidad = sr?.unidadMedida || 'lt';
+      const cant = subRecetaTotals[srId] || 0;
+      return `
+        <tr style="border-bottom: 1px solid #e2e8f0;">
+          <td style="padding: 10px; text-align: center; width: 40px;"><input type="checkbox" style="transform: scale(1.3);" /></td>
+          <td style="padding: 10px; font-weight: 800; color: #0f172a;">${nombre}</td>
+          <td style="padding: 10px; text-align: right; font-weight: 900; color: #0284c7; font-size: 13px;">
+            ${formatNumber ? formatNumber(cant, 2) : cant.toFixed(2)} ${unidad}
+          </td>
+          <td style="padding: 10px; font-size: 11px; color: #64748b;">Elaboración anticipada en cocina fría / caliente</td>
+        </tr>
+      `;
+    }).join('');
+
+    const ingredientsRowsHtml = Object.keys(ingredientTotals).length === 0 ? `
+      <tr><td colSpan="4" style="padding: 12px; text-align: center; color: #94a3b8; font-style: italic;">Sin insumos directos registrados</td></tr>
+    ` : Object.keys(ingredientTotals).map(insId => {
+      const ins = insumos.find(i => String(i.id) === String(insId));
+      const nombre = ins?.nombre || 'Insumo';
+      const unidad = ins?.unidad || 'kg';
+      const cant = ingredientTotals[insId];
+      const grupo = ins?.grupo || 'Abarrotes';
+      return `
+        <tr style="border-bottom: 1px solid #f1f5f9;">
+          <td style="padding: 8px 10px; text-align: center; width: 40px;"><input type="checkbox" style="transform: scale(1.2);" /></td>
+          <td style="padding: 8px 10px; font-weight: 700; color: #334155;">${nombre}</td>
+          <td style="padding: 8px 10px; text-align: right; font-weight: 800; color: #16a34a;">
+            ${formatNumber ? formatNumber(cant, 2) : cant.toFixed(2)} <span style="font-size: 10px; font-weight: bold; color: #64748b;">${unidad}</span>
+          </td>
+          <td style="padding: 8px 10px; font-size: 11px; color: #64748b;">${grupo}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const htmlContent = `
+      <div style="font-family: 'Segoe UI', system-ui, sans-serif; color: #0f172a; max-width: 900px; margin: 0 auto; padding: 25px; background: #ffffff;">
+        <!-- Header -->
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0f172a; padding-bottom: 15px; margin-bottom: 20px;">
+          <div>
+            <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.5px; color: #0284c7; text-transform: uppercase;">
+              HOJA DE TRABAJO Y PREP-LIST DE COCINA 👨‍🍳
+            </div>
+            <h1 style="font-size: 22px; font-weight: 900; margin: 4px 0 2px 0; color: #0f172a;">${evento.nombre}</h1>
+            <p style="font-size: 12px; color: #475569; margin: 0; font-weight: 600;">
+              Folio: <strong>${evento.folio || 'COT-' + evento.id}</strong> | Cliente: <strong>${evento.cliente || 'General'}</strong>
+            </p>
+          </div>
+          <div style="text-align: right;">
+            <div style="background: #f1f5f9; padding: 8px 16px; border-radius: 12px; border: 1px solid #cbd5e1; text-align: center;">
+              <span style="font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; display: block;">VOLUMEN PRODUCCIÓN</span>
+              <strong style="font-size: 20px; font-weight: 900; color: #0f172a;">👥 ${evento.pax || 1} PAX</strong>
+            </div>
+            <p style="font-size: 11px; color: #64748b; margin-top: 6px;">Fecha Evento: <strong>${eventDateStr}</strong></p>
+          </div>
+        </div>
+
+        <!-- Section 1: Sub-Recetas Misenplace -->
+        <div style="margin-bottom: 25px;">
+          <h3 style="font-size: 14px; font-weight: 900; color: #0369a1; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; border-left: 4px solid #0284c7; padding-left: 8px;">
+            1. Sub-Recetas a Preparar (Bases, Salsas, Adobos y Fondos)
+          </h3>
+          <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+            <thead>
+              <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1; text-align: left; font-size: 11px; color: #64748b; text-transform: uppercase;">
+                <th style="padding: 8px 10px; text-align: center; width: 40px;">Check</th>
+                <th style="padding: 8px 10px;">Sub-Receta / Preparación</th>
+                <th style="padding: 8px 10px; text-align: right;">Cantidad Requerida</th>
+                <th style="padding: 8px 10px;">Instrucciones / Notas</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${subRecetasRowsHtml}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Section 2: Insumos primarios misenplace -->
+        <div style="margin-bottom: 30px;">
+          <h3 style="font-size: 14px; font-weight: 900; color: #15803d; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 10px; border-left: 4px solid #16a34a; padding-left: 8px;">
+            2. Misenplace e Insumos Directos de Cocina
+          </h3>
+          <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+            <thead>
+              <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1; text-align: left; font-size: 11px; color: #64748b; text-transform: uppercase;">
+                <th style="padding: 8px 10px; text-align: center; width: 40px;">Check</th>
+                <th style="padding: 8px 10px;">Insumo / Ingrediente</th>
+                <th style="padding: 8px 10px; text-align: right;">Porción Total</th>
+                <th style="padding: 8px 10px;">Categoría</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ingredientsRowsHtml}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Signatures -->
+        <div style="margin-top: 50px; display: grid; grid-template-columns: 1fr 1fr; gap: 50px; text-align: center;">
+          <div>
+            <div style="border-bottom: 1px dashed #94a3b8; height: 40px; margin-bottom: 6px;"></div>
+            <div style="font-size: 11px; font-weight: 800; color: #0f172a;">Chef Ejecutivo / Responsable Cocina</div>
+            <div style="font-size: 10px; color: #64748b;">Firma de Conformidad Prep-List</div>
+          </div>
+          <div>
+            <div style="border-bottom: 1px dashed #94a3b8; height: 40px; margin-bottom: 6px;"></div>
+            <div style="font-size: 11px; font-weight: 800; color: #0f172a;">Supervisión de Calidad</div>
+            <div style="font-size: 10px; color: #64748b;">Verificación Misenplace</div>
+          </div>
+        </div>
+
+        <div style="margin-top: 30px; border-top: 1px solid #e2e8f0; padding-top: 10px; text-align: center; font-size: 10px; color: #94a3b8;">
+          Prep-List generado el ${dateStr} por CostMaster Pro — Sistema de Gestión Gastronómica
+        </div>
+      </div>
+    `;
+
+    printContainer.innerHTML = htmlContent;
+    printContainer.style.display = 'block';
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => {
+        printContainer.style.display = 'none';
+      }, 500);
+    }, 200);
+  } catch (err) {
+    console.error('Error al imprimir Prep-List:', err);
+    alert('Ocurrió un error al generar la Prep-List: ' + err.message);
+  }
+}
+
+
 

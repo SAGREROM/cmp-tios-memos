@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { GRUPOS, UNIDADES, formatCurrency, formatDateES, TIPOS_EVENTO } from '../../utils/formatters'
-import { printCotizacion, printListaCompras } from '../../utils/printUtils'
-import { calcEventoNeeded, calcEventoTotals } from '../../utils/calculations'
+import { GRUPOS, UNIDADES, formatCurrency, formatDateES, TIPOS_EVENTO, ALERGENOS } from '../../utils/formatters'
+import { printCotizacion, printListaCompras, printCotizacionCliente, printPrepListCocina } from '../../utils/printUtils'
+import { calcEventoNeeded, calcEventoTotals, calcEventoPrepList } from '../../utils/calculations'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, ShoppingCart, DollarSign, Copy, Boxes, Users, TrendingUp, Sparkles, CheckCircle2, Layers } from 'lucide-react'
+import { Printer, FileSpreadsheet, Trash2, Pencil, ShoppingCart, DollarSign, Copy, Boxes, Users, TrendingUp, Sparkles, CheckCircle2, Layers, AlertTriangle, TrendingDown, LayoutGrid, List, FileText, Check, Clock, Upload, Paperclip, Eye, CreditCard, Wallet, ArrowRight, X, ChefHat, UtensilsCrossed, AlertOctagon } from 'lucide-react'
 
 export default function EventosSection() {
   const {
@@ -20,6 +20,7 @@ export default function EventosSection() {
     addEvento,
     updateEvento,
     addRequisicion,
+    addProduccion,
     deleteItem,
     showMessage
   } = useApp()
@@ -28,6 +29,7 @@ export default function EventosSection() {
   const [showDetail, setShowDetail] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [viewOnly, setViewOnly] = useState(false)
+  const [viewMode, setViewMode] = useState('table') // 'table' or 'kanban'
   const [detailTab, setDetailTab] = useState('cot') // 'cot' or 'calc'
 
   // Form states
@@ -63,6 +65,101 @@ export default function EventosSection() {
 
   // Pipeline tab filter: 'all' | 'pendiente' | 'confirmado' | 'completado'
   const [pipelineTab, setPipelineTab] = useState('all')
+
+  // Anticipo Modal states
+  const [showAnticipoModal, setShowAnticipoModal] = useState(false)
+  const [anticipoEvento, setAnticipoEvento] = useState(null)
+  const [anticipoMonto, setAnticipoMonto] = useState('')
+  const [anticipoMetodo, setAnticipoMetodo] = useState('transferencia')
+  const [anticipoComprobante, setAnticipoComprobante] = useState(null)
+  const [anticipoComprobanteNombre, setAnticipoComprobanteNombre] = useState('')
+  const [anticipoNotas, setAnticipoNotas] = useState('')
+
+  // Proof Viewer Modal state
+  const [viewProofModal, setViewProofModal] = useState({ open: false, url: null, name: '' })
+
+  // Prep-List Modal states
+  const [showPrepListModal, setShowPrepListModal] = useState(false)
+  const [prepListEvento, setPrepListEvento] = useState(null)
+  const [checkedPrepItems, setCheckedPrepItems] = useState({})
+
+  function handleOpenPrepList(ev) {
+    setPrepListEvento(ev)
+    setCheckedPrepItems({})
+    setShowPrepListModal(true)
+  }
+
+  function togglePrepItem(id) {
+    setCheckedPrepItems(prev => ({ ...prev, [id]: !prev[id] }))
+  }
+
+  async function handleInjectProduccionOrders(evento) {
+    const { subRecetasNeeded: subRecetaTotals } = calcEventoPrepList(evento?.items || [], productos, subRecetas, insumos)
+
+    const srKeys = Object.keys(subRecetaTotals)
+    if (srKeys.length === 0) {
+      showMessage('No hay sub-recetas registradas en este evento para enviar a Producción.')
+      return
+    }
+
+    let createdCount = 0
+    for (const srId of srKeys) {
+      const sr = subRecetas.find(s => s.id === srId)
+      if (sr) {
+        const cant = subRecetaTotals[srId]
+        await addProduccion({
+          fecha: new Date().toISOString().split('T')[0],
+          subRecetaId: sr.id,
+          subRecetaNombre: sr.nombre,
+          cantidad: cant,
+          unidadMedida: sr.unidadMedida || 'lt',
+          costoTotal: (sr.costoUnitario || 0) * cant,
+          observaciones: `Orden generada desde Evento: ${evento.nombre} (${evento.folio || 'COT-' + evento.id})`,
+          estado: 'Pendiente'
+        })
+        createdCount++
+      }
+    }
+
+    showMessage(`👨‍🍳 Se generaron ${createdCount} órdenes de producción en el Módulo de Producciones.`, 'success')
+  }
+
+  function handleOpenAnticipoModal(ev) {
+    const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
+    const defMonto = ev.montoAnticipo || ev.montoPagado || (t.totalGeneral * 0.5)
+    setAnticipoEvento(ev)
+    setAnticipoMonto(defMonto ? defMonto.toString() : '')
+    setAnticipoMetodo(ev.metodoPago || 'transferencia')
+    setAnticipoComprobante(ev.comprobantePago || null)
+    setAnticipoComprobanteNombre(ev.comprobanteNombre || '')
+    setAnticipoNotas(ev.notasAnticipo || '')
+    setShowAnticipoModal(true)
+  }
+
+  async function handleSaveAnticipo() {
+    if (!anticipoEvento) return
+    const montoNum = parseFloat(anticipoMonto) || 0
+    const t = calcEventoTotals(anticipoEvento.items || [], productos, servicios, anticipoEvento.descuento || 0, anticipoEvento.impuesto || 0, anticipoEvento.servicio || 0)
+    const pct = t.totalGeneral > 0 ? (montoNum / t.totalGeneral) * 100 : 0
+    const nuevoEstado = pct >= 100 ? 'Pagado 100%' : 'Anticipo'
+
+    const updatedData = {
+      ...anticipoEvento,
+      estadoPago: nuevoEstado,
+      montoPagado: montoNum,
+      montoAnticipo: montoNum,
+      porcentajeAnticipo: pct,
+      metodoPago: anticipoMetodo,
+      comprobantePago: anticipoComprobante,
+      comprobanteNombre: anticipoComprobanteNombre,
+      notasAnticipo: anticipoNotas,
+      fechaAnticipo: new Date().toISOString()
+    }
+
+    await updateEvento(anticipoEvento.id, updatedData)
+    setShowAnticipoModal(false)
+    showMessage(`✅ Anticipo de $${formatCurrency(montoNum)} (${pct.toFixed(1)}%) registrado correctamente.`, 'success')
+  }
 
   // Quick Duplicate Quotation / Event
   function handleDuplicate(ev) {
@@ -428,12 +525,21 @@ export default function EventosSection() {
     let totalPax = 0
     let totalConfirmedCount = 0
     let totalProfitSum = 0
+    let totalAnticiposCobrados = 0
 
     eventos.forEach(ev => {
       const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
-      totalCotizado += t.totalGeneral || 0
+      const evTotal = t.totalGeneral || 0
+      totalCotizado += evTotal
       const evPax = parseInt(ev.pax) || 0
       totalPax += evPax
+
+      const montoCobrado = parseFloat(ev.montoPagado || ev.montoAnticipo || 0)
+      if (ev.estadoPago === 'Pagado 100%') {
+        totalAnticiposCobrados += evTotal
+      } else {
+        totalAnticiposCobrados += montoCobrado
+      }
 
       if (ev.estadoPago === 'Pagado 100%' || ev.estadoPago === 'Anticipo') {
         totalConfirmedCount++
@@ -451,13 +557,16 @@ export default function EventosSection() {
 
     const avgPaxPrice = totalPax > 0 ? (totalCotizado / totalPax) : 0
     const avgProfitPct = totalCotizado > 0 ? (totalProfitSum / totalCotizado) * 100 : 0
+    const totalSaldoPendiente = Math.max(0, totalCotizado - totalAnticiposCobrados)
 
     return {
       totalCotizado,
       totalPax,
       totalConfirmedCount,
       avgPaxPrice,
-      avgProfitPct
+      avgProfitPct,
+      totalAnticiposCobrados,
+      totalSaldoPendiente
     }
   }, [eventos, productos, servicios, subRecetas, insumos])
 
@@ -496,25 +605,49 @@ export default function EventosSection() {
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
               <div className="flex items-center gap-3">
-                <h2 className="text-3xl font-bold">Bandeja de Eventos y Banquetes</h2>
-                <span className="bg-red-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm">
+                <h2 className="text-3xl font-bold text-slate-800">Centro de Cotizaciones & Eventos</h2>
+                <span className="bg-amber-500 text-white text-xs font-black px-3 py-1 rounded-full shadow-xs">
                   {pendingCount} Pendiente{pendingCount !== 1 ? 's' : ''}
                 </span>
               </div>
-              <p className="text-slate-500">Cotizaciones activas, cálculo de mercaderías e inyecciones de caja.</p>
+              <p className="text-slate-500 text-sm mt-1">Gestión de presupuestos, simulador de banquetes y seguimiento de anticipos.</p>
             </div>
-            <div className="flex gap-2">
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* View Mode Switcher */}
+              <div className="flex p-1 bg-slate-200/80 rounded-2xl border border-slate-300/50">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === 'table' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" /> Lista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('kanban')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    viewMode === 'kanban' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> Tablero Kanban
+                </button>
+              </div>
+
               {selectedEventIds.length > 0 && (
                 <button
                   onClick={() => setShowConsolidated(true)}
-                  className="bg-emerald-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-emerald-700 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs"
+                  className="bg-emerald-600 text-white font-bold px-4 py-2.5 rounded-xl hover:bg-emerald-700 transition-all shadow-sm flex items-center gap-2 cursor-pointer text-xs"
                 >
-                  <ShoppingCart className="w-4 h-4" /> INFORME CONSOLIDADO ({selectedEventIds.length})
+                  <ShoppingCart className="w-4 h-4" /> Consolidado ({selectedEventIds.length})
                 </button>
               )}
+              
               <button
                 onClick={handleNew}
-                className="bg-purple-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-purple-700 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
+                className="bg-indigo-600 text-white font-extrabold px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
               >
                 <span>+</span> CREAR EVENTO
               </button>
@@ -523,251 +656,617 @@ export default function EventosSection() {
 
           {/* Executive KPI Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white p-5 rounded-3xl shadow-md border border-indigo-700/40 relative overflow-hidden">
+            {/* Card 1: Total Cotizado */}
+            <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 text-white p-5 rounded-3xl shadow-md border border-indigo-700/40 relative overflow-hidden flex flex-col justify-between">
               <div className="flex justify-between items-start">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">Total Cotizado</span>
-                  <h3 className="text-2xl font-black mt-1">${formatCurrency(executiveMetrics.totalCotizado)}</h3>
+                  <h3 className="text-2xl font-black mt-1 tracking-tight">${formatCurrency(executiveMetrics.totalCotizado)}</h3>
                 </div>
-                <div className="p-3 bg-indigo-600/50 rounded-2xl text-indigo-200">
+                <div className="p-3 bg-indigo-500/30 text-indigo-200 rounded-2xl border border-indigo-400/20">
                   <DollarSign className="w-5 h-5" />
                 </div>
               </div>
-              <p className="text-[11px] text-slate-300 mt-2 font-medium">Acumulado global de presupuestos</p>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Eventos Confirmados</span>
-                <h3 className="text-2xl font-black text-slate-800 mt-1">{executiveMetrics.totalConfirmedCount}</h3>
-                <p className="text-[11px] text-emerald-600 font-bold mt-1">Con anticipo o pagado 100%</p>
-              </div>
-              <div className="p-3 bg-emerald-50 text-emerald-600 rounded-2xl">
-                <CheckCircle2 className="w-5 h-5" />
+              <div className="mt-3 pt-3 border-t border-indigo-800/60 flex items-center justify-between text-[11px] text-indigo-200 font-medium">
+                <span>Anticipos cobrados:</span>
+                <strong className="text-emerald-400 font-extrabold">${formatCurrency(executiveMetrics.totalAnticiposCobrados)}</strong>
               </div>
             </div>
 
-            <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Promedio por Persona</span>
-                <h3 className="text-2xl font-black text-slate-800 mt-1">${formatCurrency(executiveMetrics.avgPaxPrice)}</h3>
-                <p className="text-[11px] text-slate-400 font-semibold mt-1">Ticket medio por PAX</p>
-              </div>
-              <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl">
-                <Users className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-200/80 flex justify-between items-start">
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Margen Promedio</span>
-                <h3 className="text-2xl font-black text-emerald-600 mt-1">{executiveMetrics.avgProfitPct.toFixed(1)}%</h3>
-                <p className="text-[11px] text-slate-400 font-semibold mt-1">Utilidad bruta estimada</p>
-              </div>
-              <div className="p-3 bg-amber-50 text-amber-600 rounded-2xl">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-            </div>
-          </div>
-
-          <div id="evento-table-panel" className="glass-card rounded-3xl overflow-hidden shadow-sm">
-            {/* Pipeline Tabs Bar */}
-            <div className="bg-slate-100 p-2 border-b border-slate-200 flex flex-wrap gap-2 items-center justify-between">
-              <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setPipelineTab('all')}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    pipelineTab === 'all' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Todas ({eventos.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPipelineTab('pendiente')}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    pipelineTab === 'pendiente' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  ⏳ Pendientes / Por Confirmar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPipelineTab('confirmado')}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    pipelineTab === 'confirmado' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  ✅ Confirmadas / Anticipo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPipelineTab('completado')}
-                  className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    pipelineTab === 'completado' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  ⚡ Inyectadas a Caja
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 pr-2">
-                <div className="flex items-center gap-1 border-r border-slate-300 pr-2">
-                  <button
-                    onClick={() => printDataTable('evento-table-panel', 'Historial de Eventos')}
-                    className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-                    title="Imprimir Tabla"
-                  >
-                    <Printer className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => exportTableToExcel('evento-table-panel', 'Cotizaciones')}
-                    className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                    title="Exportar a Excel"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                  </button>
+            {/* Card 2: Eventos Confirmados */}
+            <div className="bg-white p-5 rounded-3xl shadow-xs border border-slate-200/80 flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Eventos Confirmados</span>
+                  <h3 className="text-2xl font-black text-slate-800 mt-1">{executiveMetrics.totalConfirmedCount} Eventos</h3>
                 </div>
-                <input
-                  type="text"
-                  placeholder="Buscar evento, folio o cliente..."
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="text-xs px-4 py-2 rounded-xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-purple-300 font-semibold w-full sm:w-64"
-                />
+                <div className="p-3 bg-emerald-50 text-emerald-600 rounded-2xl">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                <span className="text-slate-400 font-semibold">Saldo por cobrar:</span>
+                <strong className="text-amber-600 font-extrabold">${formatCurrency(executiveMetrics.totalSaldoPendiente)}</strong>
               </div>
             </div>
-            <div className="db-scroll">
-              <table className="w-full text-left border-collapse text-xs min-w-[750px]">
-                <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
-                  <tr>
-                    <th className="px-4 py-4 text-center w-12">
-                      <input
-                        type="checkbox"
-                        onChange={handleSelectAll}
-                        checked={filteredEventos.length > 0 && selectedEventIds.length === filteredEventos.length}
-                        className="w-4 h-4 cursor-pointer accent-purple-600"
-                      />
-                    </th>
-                    <th className="px-6 py-4 border-b">Evento / Estatus</th>
-                    <th className="px-6 py-4 border-b">Fecha</th>
-                    <th className="px-6 py-4 border-b">Cliente</th>
-                    <th className="px-6 py-4 border-b">Folio</th>
-                    <th className="px-6 py-4 border-b text-right">Monto Total</th>
-                    <th className="px-6 py-4 border-b text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredEventos.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" className="px-6 py-8 text-center text-slate-400 italic">
-                        No hay eventos registrados.
-                      </td>
-                    </tr>
+
+            {/* Card 3: Promedio por Persona */}
+            <div className="bg-white p-5 rounded-3xl shadow-xs border border-slate-200/80 flex flex-col justify-between">
+              <div className="flex justify-between items-start">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Ticket Medio / PAX</span>
+                  <h3 className="text-2xl font-black text-slate-800 mt-1">${formatCurrency(executiveMetrics.avgPaxPrice)}</h3>
+                </div>
+                <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl">
+                  <Users className="w-5 h-5" />
+                </div>
+              </div>
+              <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+                <span>Total Asistentes:</span>
+                <strong className="text-slate-800 font-extrabold">{executiveMetrics.totalPax} PAX</strong>
+              </div>
+            </div>
+
+            {/* Card 4: Margen Promedio con Salud Financiera */}
+            {(() => {
+              const profit = executiveMetrics.avgProfitPct
+              const isHealthy = profit >= 30
+              const isModerate = profit >= 0 && profit < 30
+
+              const textColor = isHealthy ? 'text-emerald-600' : isModerate ? 'text-amber-600' : 'text-rose-600'
+              const bgColor = isHealthy ? 'bg-emerald-50 text-emerald-600' : isModerate ? 'bg-amber-50 text-amber-600' : 'bg-rose-50 text-rose-600'
+              const label = isHealthy ? 'Rentabilidad Saludable' : isModerate ? 'Margen Aceptable' : 'Alerta: Margen Negativo'
+              const IconComponent = isHealthy ? TrendingUp : isModerate ? AlertTriangle : TrendingDown
+
+              return (
+                <div className="bg-white p-5 rounded-3xl shadow-xs border border-slate-200/80 flex flex-col justify-between">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Margen Promedio</span>
+                      <h3 className={`text-2xl font-black mt-1 ${textColor}`}>
+                        {profit.toFixed(1)}%
+                      </h3>
+                    </div>
+                    <div className={`p-3 rounded-2xl ${bgColor}`}>
+                      <IconComponent className="w-5 h-5" />
+                    </div>
+                  </div>
+                  <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400 font-semibold">Salud Financiera:</span>
+                    <strong className={`font-extrabold ${textColor}`}>{label}</strong>
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
+          {/* Render View Mode: Kanban Board or Table Panel */}
+          {viewMode === 'kanban' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-in">
+              {/* Column 1: Pendientes / En Negociación */}
+              <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
+                <div className="flex items-center justify-between px-2">
+                  <span className="font-extrabold text-xs uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-amber-600" /> Cotizaciones ({eventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).length})
+                  </span>
+                  <span className="text-[10px] bg-amber-200/60 text-amber-900 font-extrabold px-2 py-0.5 rounded-full">Borrador</span>
+                </div>
+                
+                <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
+                  {eventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).length === 0 ? (
+                    <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
+                      Sin cotizaciones pendientes
+                    </div>
                   ) : (
-                    filteredEventos.map(ev => {
-                      const evDate = ev.fecha ? new Date(ev.fecha) : new Date()
-                      evDate.setHours(0, 0, 0, 0)
-                      const isPast = evDate < hoy
-
-                      // Total Final of the event
-                      let evSubtotal = 0
-                      ;(ev.items || []).forEach(item => {
-                        let price = 0
-                        if (item.itemType === 'serv') {
-                          const s = servicios.find(x => x.id === item.prodId)
-                          if (s) price = s.precio || 0
-                        } else {
-                          const p = productos.find(x => x.id === item.prodId)
-                          if (p) price = p.precio || 0
-                        }
-                        const itemDesc = item.descuento || 0
-                        evSubtotal += (price * item.qty) * (1 - itemDesc / 100)
-                      })
-
-                      const evDesc = evSubtotal * ((ev.descuento || 0) / 100)
-                      const evSubDesc = evSubtotal - evDesc
-                      const evTax = evSubDesc * ((ev.impuesto || 0) / 100)
-                      const evServ = evSubDesc * ((ev.servicio || 0) / 100)
-                      const evTotal = evSubDesc + evTax + evServ
-
-                      // Status dot styling
-                      const statusDotColor = isPast ? 'bg-slate-400' : 'bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.6)]'
-
-                      // Payment badge styling
-                      let badgeClass = 'bg-slate-100 text-slate-600'
-                      if (ev.estadoPago === 'Anticipo') badgeClass = 'bg-amber-100 text-amber-600'
-                      else if (ev.estadoPago === 'Pagado 100%') badgeClass = 'bg-emerald-100 text-emerald-600'
-
+                    eventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).map(ev => {
+                      const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
                       return (
-                        <tr key={ev.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-4 py-4 text-center">
-                            <input
-                              type="checkbox"
-                              checked={selectedEventIds.includes(ev.id)}
-                              onChange={() => handleSelectToggle(ev.id)}
-                              className="w-4 h-4 cursor-pointer accent-purple-600"
-                            />
-                          </td>
-                          <td className="px-6 py-4 font-semibold">
-                            <div className="flex items-center gap-2">
-                              <span className={`inline-block w-2.5 h-2.5 rounded-full ${statusDotColor}`}></span>
-                              <span className="text-slate-800 text-sm font-bold">{ev.nombre}</span>
+                        <div key={ev.id} className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all space-y-3 group">
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <span className="text-[10px] font-black text-slate-400 font-mono">{ev.folio || 'COT-' + ev.id}</span>
+                              <h4 className="font-extrabold text-slate-800 text-sm leading-tight group-hover:text-indigo-600 transition-colors">{ev.nombre}</h4>
+                              <p className="text-xs text-slate-500 font-medium mt-0.5">👤 {ev.cliente || 'Cliente General'}</p>
                             </div>
-                            <div className="flex flex-wrap gap-1 mt-1.5">
-                              <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${badgeClass} inline-block`}>
-                                {ev.estadoPago || 'Pendiente'}
-                              </span>
-                              <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-slate-100 text-slate-600 inline-block">
-                                {ev.metodoPago === 'efectivo' ? '💵 Efectivo' : ev.metodoPago === 'tarjeta' ? '💳 Tarjeta' : '🔄 Transferencia'}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 text-slate-500 font-bold">
-                            {ev.fecha ? formatDateES(ev.fecha) : '-'}
-                          </td>
-                          <td className="px-6 py-4 text-slate-600 font-medium">
-                            {ev.cliente || '-'}
-                          </td>
-                          <td className="px-6 py-4 font-mono text-xs text-slate-500 font-bold">
-                            {ev.folio || '-'}
-                          </td>
-                          <td className="px-6 py-4 font-black text-slate-800 text-right text-sm">
-                            ${formatCurrency(evTotal)}
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                onClick={() => handleDuplicate(ev)}
-                                className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer inline-flex items-center gap-1"
-                                title="Duplicar esta cotización con un nuevo folio"
-                              >
-                                <Copy className="w-3.5 h-3.5" /> Duplicar
-                              </button>
-                              <button
-                                onClick={() => handleView(ev)}
-                                className="bg-purple-50 text-purple-700 hover:bg-purple-100 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer"
-                              >
-                                VER / EDITAR
-                              </button>
-                              <button
-                                onClick={() => confirmDeleteEvento(ev)}
-                                className="text-slate-400 hover:text-red-500 transition-colors p-1.5 cursor-pointer inline-flex items-center"
-                                title="Eliminar Evento"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                            <span className="px-2 py-1 bg-amber-50 text-amber-700 font-bold text-[10px] rounded-lg shrink-0">
+                              👥 {ev.pax || 1} PAX
+                            </span>
+                          </div>
+
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 flex justify-between items-center">
+                            <span className="text-[10px] text-slate-400 font-bold uppercase">Total Cotizado</span>
+                            <span className="font-black text-slate-900 text-base">${formatCurrency(t.totalGeneral)}</span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
+                              title="Imprimir Propuesta Comercial"
+                            >
+                              <FileText className="w-3.5 h-3.5" /> PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleView(ev)}
+                              className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-slate-200"
+                              title="Ver / Editar Ficha"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Ficha
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPrepList(ev)}
+                              className="py-1.5 px-2 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-sky-200/60"
+                              title="Hoja Prep-List de Cocina"
+                            >
+                              <ChefHat className="w-3.5 h-3.5" /> Prep
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAnticipoModal(ev)}
+                            className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                            title="Registrar Anticipo y Confirmar Evento"
+                          >
+                            <Check className="w-4 h-4" /> Confirmar con Anticipo
+                          </button>
+                        </div>
                       )
                     })
                   )}
-                </tbody>
-              </table>
+                </div>
+              </div>
+
+              {/* Column 2: Confirmados con Anticipo */}
+              <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
+                <div className="flex items-center justify-between px-2">
+                  <span className="font-extrabold text-xs uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Confirmados ({eventos.filter(e => e.estadoPago === 'Anticipo').length})
+                  </span>
+                  <span className="text-[10px] bg-emerald-200/60 text-emerald-900 font-extrabold px-2 py-0.5 rounded-full">Anticipo Recibido</span>
+                </div>
+
+                <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
+                  {eventos.filter(e => e.estadoPago === 'Anticipo').length === 0 ? (
+                    <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
+                      Sin eventos confirmados
+                    </div>
+                  ) : (
+                    eventos.filter(e => e.estadoPago === 'Anticipo').map(ev => {
+                      const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
+                      const montoAnt = ev.montoAnticipo || ev.montoPagado || 0
+                      const pctAnt = ev.porcentajeAnticipo || (t.totalGeneral > 0 ? (montoAnt / t.totalGeneral) * 100 : 0)
+
+                      return (
+                        <div key={ev.id} className="bg-white p-4 rounded-2xl border border-emerald-200/80 shadow-2xs hover:shadow-md transition-all space-y-3 group">
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <span className="text-[10px] font-black text-slate-400 font-mono">{ev.folio || 'COT-' + ev.id}</span>
+                              <h4 className="font-extrabold text-slate-800 text-sm leading-tight group-hover:text-emerald-600 transition-colors">{ev.nombre}</h4>
+                              <p className="text-xs text-slate-500 font-medium mt-0.5">👤 {ev.cliente || 'Cliente General'}</p>
+                            </div>
+                            <span className="px-2 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-lg shrink-0">
+                              📅 {ev.fecha ? formatDateES(ev.fecha) : 'Próximo'}
+                            </span>
+                          </div>
+
+                          {/* Deposit Info Box */}
+                          <div className="bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-200/80 space-y-1">
+                            <div className="flex justify-between items-center text-xs">
+                              <span className="text-[10px] text-emerald-800 font-bold uppercase">Anticipo Recibido</span>
+                              <strong className="font-black text-emerald-950">${formatCurrency(montoAnt)} ({pctAnt.toFixed(1)}%)</strong>
+                            </div>
+                            <div className="flex justify-between items-center text-[11px] pt-1 border-t border-emerald-200/60">
+                              <span className="text-slate-500 font-medium">Método: <strong className="text-slate-700 uppercase font-bold">{ev.metodoPago || 'Efectivo'}</strong></span>
+                              {ev.comprobantePago && (
+                                <button
+                                  type="button"
+                                  onClick={() => setViewProofModal({ open: true, url: ev.comprobantePago, name: ev.comprobanteNombre || 'Comprobante' })}
+                                  className="text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer transition-all"
+                                  title="Ver Comprobante Adjunto"
+                                >
+                                  <Paperclip className="w-3 h-3" /> Comprobante
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
+                              title="Imprimir Propuesta Comercial"
+                            >
+                              <FileText className="w-3.5 h-3.5" /> PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleView(ev)}
+                              className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-slate-200"
+                              title="Ver / Editar Ficha"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Ficha
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPrepList(ev)}
+                              className="py-1.5 px-2 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-sky-200/60"
+                              title="Hoja Prep-List de Cocina"
+                            >
+                              <ChefHat className="w-3.5 h-3.5" /> Prep
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAnticipoModal(ev)}
+                            className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                            title="Editar Pago / Anticipo"
+                          >
+                            <DollarSign className="w-4 h-4" /> Registrar Pago / Anticipo
+                          </button>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Column 3: Pagados 100% */}
+              <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
+                <div className="flex items-center justify-between px-2">
+                  <span className="font-extrabold text-xs uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                    <DollarSign className="w-4 h-4 text-indigo-600" /> Liquidados ({eventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).length})
+                  </span>
+                  <span className="text-[10px] bg-indigo-200/60 text-indigo-900 font-extrabold px-2 py-0.5 rounded-full">Listo p/ Evento</span>
+                </div>
+
+                <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
+                  {eventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).length === 0 ? (
+                    <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
+                      Sin eventos liquidados
+                    </div>
+                  ) : (
+                    eventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).map(ev => {
+                      const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
+                      return (
+                        <div key={ev.id} className="bg-white p-4 rounded-2xl border border-indigo-200/80 shadow-2xs hover:shadow-md transition-all space-y-3 group">
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <span className="text-[10px] font-black text-slate-400 font-mono">{ev.folio || 'COT-' + ev.id}</span>
+                              <h4 className="font-extrabold text-slate-800 text-sm leading-tight group-hover:text-indigo-600 transition-colors">{ev.nombre}</h4>
+                              <p className="text-xs text-slate-500 font-medium mt-0.5">👤 {ev.cliente || 'Cliente General'}</p>
+                            </div>
+                            <span className="px-2 py-1 bg-indigo-50 text-indigo-700 font-bold text-[10px] rounded-lg shrink-0">
+                              👥 {ev.pax || 1} PAX
+                            </span>
+                          </div>
+
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 flex justify-between items-center">
+                            <span className="text-[10px] text-slate-400 font-bold uppercase">Total Pagado</span>
+                            <span className="font-black text-indigo-700 text-base">${formatCurrency(t.totalGeneral)}</span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
+                              title="Imprimir Propuesta Comercial"
+                            >
+                              <FileText className="w-3.5 h-3.5" /> PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleView(ev)}
+                              className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-slate-200"
+                              title="Ver Ficha Técnica"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Ficha
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicate(ev)}
+                              className="py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-purple-200/60"
+                              title="Duplicar Evento"
+                            >
+                              <Copy className="w-3.5 h-3.5" /> Copiar
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Column 4: Completados & Inyectados a Caja */}
+              <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
+                <div className="flex items-center justify-between px-2">
+                  <span className="font-extrabold text-xs uppercase tracking-wider text-purple-700 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-purple-600" /> Inyectados a Caja ({eventos.filter(e => e.ventasGeneradas).length})
+                  </span>
+                  <span className="text-[10px] bg-purple-200/60 text-purple-900 font-extrabold px-2 py-0.5 rounded-full">Finalizados</span>
+                </div>
+
+                <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
+                  {eventos.filter(e => e.ventasGeneradas).length === 0 ? (
+                    <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
+                      Sin eventos finalizados
+                    </div>
+                  ) : (
+                    eventos.filter(e => e.ventasGeneradas).map(ev => {
+                      const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
+                      return (
+                        <div key={ev.id} className="bg-white p-4 rounded-2xl border border-purple-200/80 shadow-2xs hover:shadow-md transition-all space-y-3 group opacity-90">
+                          <div className="flex justify-between items-start gap-2">
+                            <div>
+                              <span className="text-[10px] font-black text-slate-400 font-mono">{ev.folio || 'COT-' + ev.id}</span>
+                              <h4 className="font-extrabold text-slate-800 text-sm leading-tight">{ev.nombre}</h4>
+                              <p className="text-xs text-slate-500 font-medium mt-0.5">👤 {ev.cliente || 'Cliente General'}</p>
+                            </div>
+                            <span className="px-2 py-1 bg-purple-50 text-purple-700 font-bold text-[10px] rounded-lg shrink-0">
+                              ⚡ Venta Cerrada
+                            </span>
+                          </div>
+
+                          <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 flex justify-between items-center">
+                            <span className="text-[10px] text-slate-400 font-bold uppercase">Ingreso Venta</span>
+                            <span className="font-black text-purple-800 text-base">${formatCurrency(t.totalGeneral)}</span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
+                              title="Imprimir Propuesta Comercial"
+                            >
+                              <FileText className="w-3.5 h-3.5" /> PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleView(ev)}
+                              className="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-slate-200"
+                              title="Ver Ficha"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Ficha
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicate(ev)}
+                              className="py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-purple-200/60"
+                              title="Duplicar Evento"
+                            >
+                              <Copy className="w-3.5 h-3.5" /> Copiar
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div id="evento-table-panel" className="glass-card rounded-3xl overflow-hidden shadow-sm">
+              {/* Pipeline Tabs Bar */}
+              <div className="bg-slate-100 p-2 border-b border-slate-200 flex flex-wrap gap-2 items-center justify-between">
+                <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setPipelineTab('all')}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                      pipelineTab === 'all' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Todas ({eventos.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPipelineTab('pendiente')}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                      pipelineTab === 'pendiente' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ⏳ Pendientes / Por Confirmar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPipelineTab('confirmado')}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                      pipelineTab === 'confirmado' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ✅ Confirmadas / Anticipo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPipelineTab('completado')}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                      pipelineTab === 'completado' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ⚡ Inyectadas a Caja
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 pr-2">
+                  <div className="flex items-center gap-1 border-r border-slate-300 pr-2">
+                    <button
+                      onClick={() => printDataTable('evento-table-panel', 'Historial de Eventos')}
+                      className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                      title="Imprimir Tabla"
+                    >
+                      <Printer className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => exportTableToExcel('evento-table-panel', 'Cotizaciones')}
+                      className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                      title="Exportar a Excel"
+                    >
+                      <FileSpreadsheet className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Buscar evento, folio o cliente..."
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    className="text-xs px-4 py-2 rounded-xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-purple-300 font-semibold w-full sm:w-64"
+                  />
+                </div>
+              </div>
+              <div className="db-scroll">
+                <table className="w-full text-left border-collapse text-xs min-w-[750px]">
+                  <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
+                    <tr>
+                      <th className="px-4 py-4 text-center w-12">
+                        <input
+                          type="checkbox"
+                          onChange={handleSelectAll}
+                          checked={filteredEventos.length > 0 && selectedEventIds.length === filteredEventos.length}
+                          className="w-4 h-4 cursor-pointer accent-purple-600"
+                        />
+                      </th>
+                      <th className="px-6 py-4 border-b">Evento / Estatus</th>
+                      <th className="px-6 py-4 border-b">Fecha</th>
+                      <th className="px-6 py-4 border-b">Cliente</th>
+                      <th className="px-6 py-4 border-b">Folio</th>
+                      <th className="px-6 py-4 border-b text-right">Monto Total</th>
+                      <th className="px-6 py-4 border-b text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredEventos.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" className="px-6 py-8 text-center text-slate-400 italic">
+                          No hay eventos registrados.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredEventos.map(ev => {
+                        const evDate = ev.fecha ? new Date(ev.fecha) : new Date()
+                        evDate.setHours(0, 0, 0, 0)
+                        const isPast = evDate < hoy
+
+                        // Total Final of the event
+                        let evSubtotal = 0
+                        ;(ev.items || []).forEach(item => {
+                          let price = 0
+                          if (item.itemType === 'serv') {
+                            const s = servicios.find(x => x.id === item.prodId)
+                            if (s) price = s.precio || 0
+                          } else {
+                            const p = productos.find(x => x.id === item.prodId)
+                            if (p) price = p.precio || 0
+                          }
+                          const itemDesc = item.descuento || 0
+                          evSubtotal += (price * item.qty) * (1 - itemDesc / 100)
+                        })
+
+                        const evServicio = evSubtotal * ((ev.servicio || 0) / 100)
+                        const evDescuento = evSubtotal * ((ev.descuento || 0) / 100)
+                        const evNeto = evSubtotal + evServicio - evDescuento
+                        const evImpuesto = evNeto * ((ev.impuesto || 0) / 100)
+                        const evTotal = evNeto + evImpuesto
+
+                        let badgeClass = 'bg-amber-100 text-amber-800'
+                        let statusDotColor = 'bg-amber-500'
+
+                        if (ev.estadoPago === 'Pagado 100%') {
+                          badgeClass = 'bg-emerald-100 text-emerald-800'
+                          statusDotColor = 'bg-emerald-500'
+                        } else if (ev.estadoPago === 'Anticipo') {
+                          badgeClass = 'bg-blue-100 text-blue-800'
+                          statusDotColor = 'bg-blue-500'
+                        }
+
+                        if (ev.ventasGeneradas) {
+                          badgeClass = 'bg-purple-100 text-purple-800'
+                          statusDotColor = 'bg-purple-500'
+                        }
+
+                        return (
+                          <tr key={ev.id} className="hover:bg-slate-50/50 transition-colors">
+                            <td className="px-4 py-4 text-center">
+                              <input
+                                type="checkbox"
+                                checked={selectedEventIds.includes(ev.id)}
+                                onChange={() => handleSelectToggle(ev.id)}
+                                className="w-4 h-4 cursor-pointer accent-purple-600"
+                              />
+                            </td>
+                            <td className="px-6 py-4 font-semibold">
+                              <div className="flex items-center gap-2">
+                                <span className={`inline-block w-2.5 h-2.5 rounded-full ${statusDotColor}`}></span>
+                                <span className="text-slate-800 text-sm font-bold">{ev.nombre}</span>
+                              </div>
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${badgeClass} inline-block`}>
+                                  {ev.estadoPago || 'Pendiente'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-slate-100 text-slate-600 inline-block">
+                                  {ev.metodoPago === 'efectivo' ? '💵 Efectivo' : ev.metodoPago === 'tarjeta' ? '💳 Tarjeta' : '🔄 Transferencia'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-6 py-4 text-slate-500 font-bold">
+                              {ev.fecha ? formatDateES(ev.fecha) : '-'}
+                            </td>
+                            <td className="px-6 py-4 text-slate-600 font-medium">
+                              {ev.cliente || '-'}
+                            </td>
+                            <td className="px-6 py-4 font-mono text-xs text-slate-500 font-bold">
+                              {ev.folio || '-'}
+                            </td>
+                            <td className="px-6 py-4 font-black text-slate-800 text-right text-sm">
+                              ${formatCurrency(evTotal)}
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  onClick={() => {
+                                    const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
+                                    printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)
+                                  }}
+                                  className="bg-blue-50 text-blue-700 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer inline-flex items-center gap-1"
+                                  title="Imprimir Propuesta Comercial para Cliente"
+                                >
+                                  <FileText className="w-3.5 h-3.5" /> Cotización Cliente
+                                </button>
+                                <button
+                                  onClick={() => handleDuplicate(ev)}
+                                  className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer inline-flex items-center gap-1"
+                                  title="Duplicar esta cotización con un nuevo folio"
+                                >
+                                  <Copy className="w-3.5 h-3.5" /> Duplicar
+                                </button>
+                                <button
+                                  onClick={() => handleView(ev)}
+                                  className="bg-purple-50 text-purple-700 hover:bg-purple-100 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer"
+                                >
+                                  VER / EDITAR
+                                </button>
+                                <button
+                                  onClick={() => confirmDeleteEvento(ev)}
+                                  className="text-slate-400 hover:text-red-500 transition-colors p-1.5 cursor-pointer inline-flex items-center"
+                                  title="Eliminar Evento"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -786,7 +1285,20 @@ export default function EventosSection() {
                       onClick={() => printCotizacion(editingId ? eventos.find(e => e.id === editingId) : null, productos, servicios, perfilNegocio)}
                       className="text-xs bg-slate-900 text-white px-4 py-2 rounded-xl font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
                     >
-                      <Printer className="w-3.5 h-3.5" /> PREVIEW COTIZACION OFICIAL
+                      <Printer className="w-3.5 h-3.5" /> HOJA INTERNA
+                    </button>
+                    <button
+                      onClick={() => {
+                        const currentEv = eventos.find(e => e.id === editingId)
+                        if (currentEv) {
+                          const t = calcEventoTotals(currentEv.items || [], productos, servicios, currentEv.descuento || 0, currentEv.impuesto || 0, currentEv.servicio || 0)
+                          printCotizacionCliente(currentEv, perfilNegocio, t, productos, servicios)
+                        }
+                      }}
+                      className="text-xs bg-indigo-600 text-white px-4 py-2 rounded-xl font-extrabold hover:bg-indigo-700 transition-colors shadow flex items-center gap-1.5 cursor-pointer"
+                      title="Imprimir Propuesta Comercial para Cliente"
+                    >
+                      <FileText className="w-3.5 h-3.5" /> PROPUESTA CLIENTE
                     </button>
                     <button
                       onClick={handleEdit}
@@ -1643,6 +2155,480 @@ export default function EventosSection() {
           </div>
         </div>
       )}
+
+      {/* Modal: Registrar Anticipo & Confirmar Evento */}
+      {showAnticipoModal && anticipoEvento && (() => {
+        const t = calcEventoTotals(anticipoEvento.items || [], productos, servicios, anticipoEvento.descuento || 0, anticipoEvento.impuesto || 0, anticipoEvento.servicio || 0)
+        const totalGeneral = t.totalGeneral || 0
+        const montoNum = parseFloat(anticipoMonto) || 0
+        const pct = totalGeneral > 0 ? (montoNum / totalGeneral) * 100 : 0
+        const saldo = Math.max(0, totalGeneral - montoNum)
+
+        let pctBadgeBg = 'bg-amber-50 text-amber-800 border-amber-200'
+        let pctMsg = `⚠️ Anticipo menor al 50% recomendado ($${formatCurrency(totalGeneral * 0.5)})`
+        if (pct >= 100) {
+          pctBadgeBg = 'bg-indigo-50 text-indigo-800 border-indigo-200'
+          pctMsg = '🎉 Liquidación Total (100% Cobertura Completa)'
+        } else if (pct >= 50) {
+          pctBadgeBg = 'bg-emerald-50 text-emerald-800 border-emerald-200'
+          pctMsg = '✅ Anticipo Estándar (50% o superior)'
+        } else if (pct > 0) {
+          pctBadgeBg = 'bg-amber-50 text-amber-800 border-amber-200'
+          pctMsg = `⚠️ Anticipo Parcial (${pct.toFixed(1)}% — Falta $${formatCurrency(totalGeneral * 0.5 - montoNum)} para el 50%)`
+        }
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4 animate-in no-print">
+            <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]">
+              {/* Modal Header */}
+              <div className="bg-gradient-to-r from-slate-900 to-indigo-950 p-6 text-white flex justify-between items-center">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      CONFIRMAR EVENTO
+                    </span>
+                    <span className="text-xs font-mono text-slate-400">{anticipoEvento.folio || 'COT-' + anticipoEvento.id}</span>
+                  </div>
+                  <h3 className="font-extrabold text-lg mt-1 text-white">{anticipoEvento.nombre}</h3>
+                  <p className="text-xs text-slate-300">👤 {anticipoEvento.cliente || 'Cliente General'} • 👥 {anticipoEvento.pax || 1} PAX</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAnticipoModal(false)}
+                  className="text-slate-400 hover:text-white p-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-6 space-y-5 overflow-y-auto flex-1">
+                {/* Total Summary Box */}
+                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 flex justify-between items-center">
+                  <div>
+                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">Total Cotización</span>
+                    <span className="text-2xl font-black text-slate-900">${formatCurrency(totalGeneral)}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">Saldo Restante</span>
+                    <span className="text-lg font-black text-rose-600">${formatCurrency(saldo)}</span>
+                  </div>
+                </div>
+
+                {/* Amount Input & Preset Buttons */}
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-slate-800 flex justify-between items-center">
+                    <span>Monto de Anticipo Recibido ($)</span>
+                    <span className="text-[11px] font-mono text-indigo-600 font-black">
+                      {pct.toFixed(1)}% del Total
+                    </span>
+                  </label>
+
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 font-black text-slate-400 text-lg">$</span>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="0.00"
+                      value={anticipoMonto}
+                      onChange={e => setAnticipoMonto(e.target.value)}
+                      className="w-full text-xl font-black text-slate-900 pl-9 pr-4 py-3 bg-white border-2 border-indigo-100 focus:border-indigo-600 rounded-2xl outline-none transition-all shadow-xs"
+                    />
+                  </div>
+
+                  {/* Percentage Presets */}
+                  <div className="grid grid-cols-4 gap-2 pt-1">
+                    {[25, 50, 75, 100].map(p => {
+                      const calcVal = (totalGeneral * (p / 100)).toFixed(2)
+                      const isSel = Math.abs(montoNum - parseFloat(calcVal)) < 1
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setAnticipoMonto(calcVal)}
+                          className={`py-1.5 px-2 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                            isSel
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                              : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                          }`}
+                        >
+                          {p}% (${formatCurrency(totalGeneral * (p / 100))})
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Percentage Indicator Badge */}
+                <div className={`p-3.5 rounded-2xl border ${pctBadgeBg} flex items-center gap-2 text-xs font-bold`}>
+                  <span>{pctMsg}</span>
+                </div>
+
+                {/* Payment Method Selector */}
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-slate-800 block">Forma de Pago del Anticipo</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAnticipoMetodo('efectivo')}
+                      className={`py-2.5 px-3 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                        anticipoMetodo === 'efectivo'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      💵 Efectivo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAnticipoMetodo('tarjeta')}
+                      className={`py-2.5 px-3 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                        anticipoMetodo === 'tarjeta'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      💳 Tarjeta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAnticipoMetodo('transferencia')}
+                      className={`py-2.5 px-3 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                        anticipoMetodo === 'transferencia'
+                          ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      🔄 Transferencia
+                    </button>
+                  </div>
+                </div>
+
+                {/* Proof Uploader */}
+                <div className="space-y-2">
+                  <label className="text-xs font-extrabold text-slate-800 flex items-center justify-between">
+                    <span>Comprobante de Pago (Foto / PDF)</span>
+                    <span className="text-[10px] text-slate-400 font-semibold">Opcional para Transferencias</span>
+                  </label>
+
+                  {anticipoComprobante ? (
+                    <div className="bg-indigo-50 border border-indigo-200 p-3.5 rounded-2xl flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="p-2 bg-indigo-600 text-white rounded-xl">
+                          <Paperclip className="w-4 h-4" />
+                        </div>
+                        <div className="overflow-hidden">
+                          <p className="text-xs font-black text-indigo-950 truncate max-w-[200px]">
+                            {anticipoComprobanteNombre || 'Comprobante_Pago'}
+                          </p>
+                          <span className="text-[10px] text-indigo-600 font-bold">Comprobante Cargado</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setViewProofModal({ open: true, url: anticipoComprobante, name: anticipoComprobanteNombre || 'Comprobante' })}
+                          className="p-2 text-indigo-600 hover:bg-indigo-100 rounded-xl transition-colors cursor-pointer"
+                          title="Ver Comprobante"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAnticipoComprobante(null)
+                            setAnticipoComprobanteNombre('')
+                          }}
+                          className="p-2 text-rose-500 hover:bg-rose-100 rounded-xl transition-colors cursor-pointer"
+                          title="Eliminar Comprobante"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        id="comprobante-file-input"
+                        className="hidden"
+                        onChange={e => {
+                          const file = e.target.files?.[0]
+                          if (!file) return
+                          if (file.size > 8 * 1024 * 1024) {
+                            showMessage('El archivo supera los 8MB permitidos.', 'error')
+                            return
+                          }
+                          const reader = new FileReader()
+                          reader.onload = (evt) => {
+                            setAnticipoComprobante(evt.target.result)
+                            setAnticipoComprobanteNombre(file.name)
+                          }
+                          reader.readAsDataURL(file)
+                        }}
+                      />
+                      <label
+                        htmlFor="comprobante-file-input"
+                        className="border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50 hover:bg-indigo-50/50 p-4 rounded-2xl cursor-pointer flex flex-col items-center justify-center text-center gap-1.5 transition-all group"
+                      >
+                        <Upload className="w-6 h-6 text-slate-400 group-hover:text-indigo-600 transition-colors" />
+                        <span className="text-xs font-extrabold text-slate-700 group-hover:text-indigo-900">
+                          Haz clic para adjuntar comprobante
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          Admite fotos JPG, PNG o documentos PDF (Máx 8MB)
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional Notes */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-slate-800 block">Observaciones / Referencia del Depósito</label>
+                  <textarea
+                    rows="2"
+                    placeholder="Ej. Transferencia Santander ref. 98401 realizada por Juan..."
+                    value={anticipoNotas}
+                    onChange={e => setAnticipoNotas(e.target.value)}
+                    className="w-full text-xs p-3 rounded-2xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-indigo-400 font-medium"
+                  />
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAnticipoModal(false)}
+                  className="flex-1 py-3 bg-white border border-slate-200 text-slate-700 font-bold rounded-2xl hover:bg-slate-100 transition-all text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveAnticipo}
+                  className="flex-2 py-3 bg-emerald-600 text-white font-extrabold rounded-2xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-200 text-xs cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Check className="w-4 h-4" /> Guardar Anticipo y Confirmar Evento
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Proof Viewer Modal */}
+      {viewProofModal.open && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[130] flex items-center justify-center p-4 animate-in no-print">
+          <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[90vh]">
+            <div className="p-4 bg-slate-900 text-white flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Paperclip className="w-4 h-4 text-emerald-400" />
+                <span className="font-extrabold text-sm truncate max-w-xs">{viewProofModal.name}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewProofModal({ open: false, url: null, name: '' })}
+                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-auto flex-1 flex items-center justify-center bg-slate-100 min-h-[350px]">
+              {viewProofModal.url && viewProofModal.url.startsWith('data:application/pdf') ? (
+                <iframe src={viewProofModal.url} className="w-full h-[500px] rounded-2xl border border-slate-300" title="Comprobante PDF" />
+              ) : (
+                <img src={viewProofModal.url} alt="Comprobante de Pago" className="max-w-full max-h-[500px] object-contain rounded-2xl shadow-md" />
+              )}
+            </div>
+            <div className="p-3 bg-slate-50 border-t border-slate-200 text-right">
+              <a
+                href={viewProofModal.url}
+                download={viewProofModal.name || 'Comprobante_Pago'}
+                className="px-4 py-2 bg-indigo-600 text-white font-extrabold rounded-xl text-xs hover:bg-indigo-700 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 rotate-180" /> Descargar Archivo
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Prep-List de Cocina / Hoja de Producción */}
+      {showPrepListModal && prepListEvento && (() => {
+        const ev = prepListEvento
+        const { subRecetasNeeded: subRecetaTotals, insumosNeeded: ingredientTotals } = calcEventoPrepList(ev?.items || [], productos, subRecetas, insumos)
+
+        const srKeys = Object.keys(subRecetaTotals)
+        const ingKeys = Object.keys(ingredientTotals)
+        const totalItemsCount = srKeys.length + ingKeys.length
+        const completedCount = Object.values(checkedPrepItems).filter(Boolean).length
+        const pctDone = totalItemsCount > 0 ? (completedCount / totalItemsCount) * 100 : 0
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-md z-[120] flex items-center justify-center p-4 animate-in no-print">
+            <div className="bg-white rounded-3xl w-full max-w-3xl shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[92vh]">
+              {/* Header */}
+              <div className="bg-gradient-to-r from-sky-950 via-slate-900 to-indigo-950 p-6 text-white flex justify-between items-center">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                      HOJA DE TRABAJO Y PREP-LIST DE COCINA 👨‍🍳
+                    </span>
+                    <span className="text-xs font-mono text-slate-300">{ev.folio || 'COT-' + ev.id}</span>
+                  </div>
+                  <h3 className="font-extrabold text-xl mt-1 text-white">{ev.nombre}</h3>
+                  <p className="text-xs text-slate-300">👤 {ev.cliente || 'Cliente General'} • 👥 <strong className="text-white font-extrabold">{ev.pax || 1} PAX</strong></p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPrepListModal(false)}
+                  className="text-slate-400 hover:text-white p-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Progress Bar */}
+              <div className="bg-sky-50 px-6 py-3 border-b border-sky-100 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 w-full max-w-xs">
+                  <span className="text-xs font-black text-sky-950 shrink-0">Avance Prep-List:</span>
+                  <div className="flex-1 bg-sky-200 h-2.5 rounded-full overflow-hidden">
+                    <div className="bg-sky-600 h-full transition-all duration-300" style={{ width: `${pctDone}%` }}></div>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-sky-800 shrink-0">{completedCount}/{totalItemsCount} ({pctDone.toFixed(0)}%)</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleInjectProduccionOrders(ev)}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    title="Crear órdenes en el módulo de producciones"
+                  >
+                    <Boxes className="w-3.5 h-3.5" /> Enviar a Producciones
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => printPrepListCocina(ev, productos, subRecetas, insumos, perfilNegocio)}
+                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Imprimir Prep-List
+                  </button>
+                </div>
+              </div>
+
+              {/* Body */}
+              <div className="p-6 space-y-6 overflow-y-auto flex-1">
+                {/* Sub-recipes section */}
+                <div>
+                  <h4 className="text-xs font-black text-sky-900 uppercase tracking-wider mb-3 flex items-center gap-2">
+                    <UtensilsCrossed className="w-4 h-4 text-sky-600" /> 1. Sub-Recetas a Preparar (Bases, Salsas, Adobos)
+                  </h4>
+                  {srKeys.length === 0 ? (
+                    <div className="p-4 text-center text-slate-400 text-xs italic bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                      No requiere preparación previa de sub-recetas
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {srKeys.map(srId => {
+                        const sr = subRecetas.find(s => String(s.id) === String(srId))
+                        const cant = subRecetaTotals[srId] || 0
+                        const isDone = !!checkedPrepItems[`sr_${srId}`]
+
+                        return (
+                          <div
+                            key={srId}
+                            onClick={() => togglePrepItem(`sr_${srId}`)}
+                            className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
+                              isDone ? 'bg-emerald-50 border-emerald-200 text-emerald-950 line-through opacity-75' : 'bg-white border-slate-200 hover:border-sky-300 shadow-2xs'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <input
+                                type="checkbox"
+                                checked={isDone}
+                                readOnly
+                                className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                              />
+                              <div>
+                                <h5 className="font-extrabold text-sm text-slate-800">{sr?.nombre || 'Sub-Receta'}</h5>
+                                <p className="text-[10px] text-slate-400 font-medium">Preparar con anticipación en cocina fría / caliente</p>
+                              </div>
+                            </div>
+                            <span className="font-black text-sky-700 bg-sky-50 px-3 py-1 rounded-xl text-xs border border-sky-100">
+                              {cant.toFixed(2)} {sr?.unidadMedida || 'lt'}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Direct Ingredients Misenplace */}
+                <div>
+                  <h4 className="text-xs font-black text-emerald-900 uppercase tracking-wider mb-3 flex items-center gap-2">
+                    <Boxes className="w-4 h-4 text-emerald-600" /> 2. Misenplace e Insumos Directos de Cocina
+                  </h4>
+                  {ingKeys.length === 0 ? (
+                    <div className="p-4 text-center text-slate-400 text-xs italic bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                      Sin insumos directos registrados
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {ingKeys.map(insId => {
+                        const ins = insumos.find(i => String(i.id) === String(insId))
+                        const cant = ingredientTotals[insId] || 0
+                        const isDone = !!checkedPrepItems[`ins_${insId}`]
+
+                        return (
+                          <div
+                            key={insId}
+                            onClick={() => togglePrepItem(`ins_${insId}`)}
+                            className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
+                              isDone ? 'bg-emerald-50 border-emerald-200 text-emerald-950 line-through opacity-75' : 'bg-white border-slate-200 hover:border-emerald-300 shadow-2xs'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={isDone}
+                                readOnly
+                                className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                              />
+                              <div>
+                                <h5 className="font-bold text-xs text-slate-800">{ins?.nombre || 'Insumo'}</h5>
+                                <span className="text-[9px] text-slate-400 font-semibold">{ins?.grupo || 'Abarrotes'}</span>
+                              </div>
+                            </div>
+                            <span className="font-extrabold text-emerald-700 text-xs">
+                              {cant.toFixed(2)} {ins?.unidad || 'kg'}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-4 bg-slate-50 border-t border-slate-100 text-right">
+                <button
+                  type="button"
+                  onClick={() => setShowPrepListModal(false)}
+                  className="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-extrabold rounded-2xl text-xs transition-all cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       <DeleteModal
         open={deleteModal.open}

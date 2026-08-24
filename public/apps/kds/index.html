@@ -24,9 +24,10 @@
         .nav-inactive:hover { background-color: #1e293b; color: #f8fafc; }
         
         @media print {
-            body { background: white; color: black; }
+            body { background: white; color: black; margin: 0; padding: 0; height: auto !important; }
+            body > *:not(#print-area):not(script):not(style) { display: none !important; }
             .no-print { display: none !important; }
-            #print-area { display: block !important; }
+            #print-area { display: block !important; position: static !important; width: 100% !important; }
         }
     </style>
 </head>
