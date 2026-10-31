@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency } from '../../utils/formatters'
+import { formatCurrency, safeParseFloat } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel, printRecetarioProductos } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
@@ -8,15 +8,15 @@ import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart
 
 export default function ProductosSection() {
   const {
-    productos,
-    insumos,
-    subRecetas,
-    areas,
+    productos = [],
+    insumos = [],
+    subRecetas = [],
+    areas = [],
     addProducto,
     updateProducto,
     deleteItem,
     showMessage,
-    perfilNegocio
+    perfilNegocio = {}
   } = useApp()
 
   // Form states
@@ -29,6 +29,7 @@ export default function ProductosSection() {
   const [formTab, setFormTab] = useState('comercial') // 'comercial' or 'receta'
 
   const [nombre, setNombre] = useState('')
+  const [descripcion, setDescripcion] = useState('')
   const [imagen, setImagen] = useState('')
   const [area, setArea] = useState('Cocina')
   const [precio, setPrecio] = useState('0')
@@ -71,36 +72,142 @@ export default function ProductosSection() {
   const [priceChartModal, setPriceChartModal] = useState({ open: false, producto: null })
 
   // Calculations
-  const parsedPrecio = parseFloat(precio) || 0
-  const parsedIva = parseFloat(iva) || 0
+  const parsedPrecio = safeParseFloat(precio)
+  const parsedIva = safeParseFloat(iva)
+
+  function findRecipeInsumo(item) {
+    if (!item || !insumos || insumos.length === 0) return null
+    const targetId = item.id || item.insumoId
+    let ins = insumos.find(i => String(i.id).trim() === String(targetId).trim())
+    if (!ins) {
+      const candidates = [item.nombre, item.name, item.id, item.insumoId].filter(Boolean)
+      for (const cand of candidates) {
+        const candLower = String(cand).trim().toLowerCase()
+        if (!candLower) continue
+        ins = insumos.find(i => {
+          const iName = (i.nombre || '').trim().toLowerCase()
+          return iName && (iName === candLower || iName.includes(candLower) || candLower.includes(iName))
+        })
+        if (ins) break
+      }
+    }
+    return ins || null
+  }
+
+  function findRecipeSubReceta(item) {
+    if (!item || !subRecetas || subRecetas.length === 0) return null
+    const targetId = item.id || item.subRecetaId
+    let sub = subRecetas.find(s => String(s.id).trim() === String(targetId).trim())
+    if (!sub) {
+      const candidates = [item.nombre, item.name, item.id, item.subRecetaId].filter(Boolean)
+      for (const cand of candidates) {
+        const candLower = String(cand).trim().toLowerCase()
+        if (!candLower) continue
+        sub = subRecetas.find(s => {
+          const sName = (s.nombre || '').trim().toLowerCase()
+          return sName && (sName === candLower || sName.includes(candLower) || candLower.includes(sName))
+        })
+        if (sub) break
+      }
+    }
+    return sub || null
+  }
 
   const getInsumoUnitCost = (ins) => {
     if (!ins) return 0
-    return parseFloat(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costoNeto || ins.costo || 0)
+    const base = safeParseFloat(ins.costoBase)
+    const prom = safeParseFloat(ins.costoPromedio)
+    const ult = safeParseFloat(ins.costoUltimo)
+    const net = safeParseFloat(ins.costoNeto || ins.costo)
+
+    let candidate = prom || base || ult || net || 0
+    if (base > 0 && candidate > base * 2.5) {
+      const mermaF = safeParseFloat(ins.merma) >= 100 ? 0.99 : (safeParseFloat(ins.merma) / 100)
+      candidate = base / (1 - mermaF)
+    }
+    return candidate
   }
 
-  const costoReceta = items.reduce((sum, item) => {
-    if (item.tipo === 'ins') {
-      const ins = insumos.find(i => i.id === item.id)
-      const costo = getInsumoUnitCost(ins)
-      return sum + costo * item.cantidad
-    } else if (item.tipo === 'sub') {
-      const sub = subRecetas.find(s => s.id === item.id)
-      const costo = sub ? parseFloat(sub.costoUnitario || 0) : 0
-      return sum + costo * item.cantidad
+  function resolveRecipeItem(item) {
+    if (!item) return { realId: null, realName: 'Eliminado', unit: '', costo: 0, tipo: 'ins', isSub: false, obj: null, isOrphan: true }
+
+    // 1. Try SubReceta first
+    const sub = findRecipeSubReceta(item)
+    if (sub) {
+      return {
+        realId: sub.id,
+        realName: sub.nombre,
+        unit: sub.unidad || 'PZ',
+        costo: safeParseFloat(sub.costoUnitario),
+        tipo: 'sub',
+        isSub: true,
+        obj: sub,
+        isOrphan: false
+      }
     }
-    return sum
+
+    // 2. Try Insumo
+    const ins = findRecipeInsumo(item)
+    if (ins) {
+      return {
+        realId: ins.id,
+        realName: ins.nombre,
+        unit: ins.unidad || 'kg',
+        costo: getInsumoUnitCost(ins),
+        tipo: 'ins',
+        isSub: false,
+        obj: ins,
+        isOrphan: false
+      }
+    }
+
+    // 3. Fallback to inline name if present
+    const fallbackName = item.nombre || item.name
+    if (fallbackName) {
+      const isSub = item.tipo === 'sub' || item.tipo === 'subreceta' || Boolean(item.subRecetaId)
+      return {
+        realId: item.id || item.subRecetaId || item.insumoId,
+        realName: fallbackName,
+        unit: item.unidad || '',
+        costo: safeParseFloat(item.costo || item.costoUnitario),
+        tipo: isSub ? 'sub' : 'ins',
+        isSub,
+        obj: null,
+        isOrphan: false
+      }
+    }
+
+    // 4. Orphaned item
+    return {
+      realId: item.id || item.subRecetaId || item.insumoId,
+      realName: 'Eliminado',
+      unit: '',
+      costo: 0,
+      tipo: item.tipo || 'ins',
+      isSub: item.tipo === 'sub' || Boolean(item.subRecetaId),
+      obj: null,
+      isOrphan: true
+    }
+  }
+
+  const costoReceta = (items || []).reduce((sum, item) => {
+    if (!item) return sum
+    const qty = safeParseFloat(item.cantidad)
+    const res = resolveRecipeItem(item)
+    return sum + (res.costo * qty)
   }, 0)
 
-  const precioSinIva = parsedPrecio / (1 + parsedIva / 100)
-  const foodCost = precioSinIva > 0 ? (costoReceta / precioSinIva) * 100 : 0
-  const margen = 100 - foodCost
-  const margenDinero = precioSinIva - costoReceta
+  const precioSinIva = parsedPrecio > 0 ? (parsedPrecio / (1 + parsedIva / 100)) : 0
+  const rawFoodCost = precioSinIva > 0 ? (costoReceta / precioSinIva) * 100 : 0
+  const foodCost = isNaN(rawFoodCost) || !isFinite(rawFoodCost) ? 0 : rawFoodCost
+  const margen = Math.max(0, 100 - foodCost)
+  const margenDinero = Math.max(0, precioSinIva - costoReceta)
 
   // SVG circle calculations
   const radius = 90
   const circumference = 2 * Math.PI * radius
-  const strokeDashoffset = circumference - (circumference * Math.max(0, Math.min(100, foodCost))) / 100
+  const rawDashOffset = circumference - (circumference * Math.max(0, Math.min(100, foodCost))) / 100
+  const strokeDashoffset = isNaN(rawDashOffset) || !isFinite(rawDashOffset) ? circumference : rawDashOffset
   const isHighCost = foodCost > 35
   const circleColor = isHighCost ? '#ef4444' : '#f59e0b'
 
@@ -124,6 +231,7 @@ export default function ProductosSection() {
     setEditingId(null)
     setViewOnly(false)
     setNombre('')
+    setDescripcion('')
     setImagen('')
     setArea(areas[0]?.nombre || 'Cocina')
     setPrecio('0')
@@ -139,53 +247,39 @@ export default function ProductosSection() {
     setTimeout(scrollToTop, 50)
   }
 
-  function handleView(prod) {
+  function handleEditProduct(prod, isViewOnly = false) {
     setEditingId(prod.id)
-    setViewOnly(true)
-    setNombre(prod.nombre)
+    setViewOnly(isViewOnly)
+    setNombre(prod.nombre || '')
+    setDescripcion(prod.descripcion || prod.desc || '')
     setImagen(prod.imagen || '')
     setArea(prod.area || 'Cocina')
-    setPrecio(prod.precio)
-    setIva(prod.iva !== undefined ? prod.iva : 16)
+    setPrecio(prod.precio !== undefined ? prod.precio : '0')
+    setIva(prod.iva !== undefined && prod.iva !== null && prod.iva !== '' ? prod.iva : 16)
     setProcedimiento(prod.procedimiento || '')
-    setItems(prod.items || [])
+    setItems(Array.isArray(prod.items) ? prod.items : [])
     setCompuesto(prod.compuesto || false)
-    setExtras(prod.extras || [])
-    setCambios(prod.cambios || [])
-    setPreferencias(prod.preferencias || [])
+    setExtras(Array.isArray(prod.extras) ? prod.extras : [])
+    setCambios(Array.isArray(prod.cambios) ? prod.cambios : [])
+    setPreferencias(Array.isArray(prod.preferencias) ? prod.preferencias : [])
     setFormTab('comercial')
     setShowForm(true)
     setTimeout(scrollToTop, 50)
   }
 
-  function handleEditProd(prod) {
-    setEditingId(prod.id)
-    setViewOnly(false)
-    setNombre(prod.nombre)
-    setImagen(prod.imagen || '')
-    setArea(prod.area || 'Cocina')
-    setPrecio(prod.precio)
-    setIva(prod.iva !== undefined ? prod.iva : 16)
-    setProcedimiento(prod.procedimiento || '')
-    setItems(prod.items || [])
-    setCompuesto(prod.compuesto || false)
-    setExtras(prod.extras || [])
-    setCambios(prod.cambios || [])
-    setPreferencias(prod.preferencias || [])
-    setFormTab('comercial')
-    setShowForm(true)
-    setTimeout(scrollToTop, 50)
+  function handleView(prod) {
+    handleEditProduct(prod, true)
   }
 
   function handleEdit() {
     setViewOnly(false)
-    setTimeout(scrollToTop, 50)
   }
 
   function handleCancel() {
     setShowForm(false)
     setEditingId(null)
     setViewOnly(false)
+    setDescripcion('')
     setImagen('')
     setCompuesto(false)
     setExtras([])
@@ -204,26 +298,61 @@ export default function ProductosSection() {
   }
 
   function handleAddIngredient(item) {
-    const exists = items.some(it => it.id === item.id && it.tipo === item.tipo)
-    if (exists) {
-      showMessage('Este elemento ya está agregado a la receta.')
-      setShowSearchModal(false)
-      return
+    const resolved = resolveRecipeItem(item)
+    const isSub = resolved.isSub
+    const realId = resolved.realId || item.id
+    const realName = resolved.realName !== 'Eliminado' ? resolved.realName : item.nombre
+
+    const newItemObj = {
+      id: realId,
+      tipo: isSub ? 'sub' : 'ins',
+      cantidad: 1,
+      nombre: realName
+    }
+    if (isSub) {
+      newItemObj.subRecetaId = realId
+    } else {
+      newItemObj.insumoId = realId
     }
 
-    setItems(prev => [...prev, { id: item.id, tipo: item.tipo, cantidad: 1 }])
+    // Replace if item matches or if an orphaned row exists
+    const existingIdx = items.findIndex(it => {
+      const res = resolveRecipeItem(it)
+      if (res.isOrphan) return true // replace orphaned row
+      if (String(res.realId).trim() === String(realId).trim()) return true
+      if (realName && res.realName && res.realName.trim().toLowerCase() === realName.trim().toLowerCase()) return true
+      return false
+    })
+
+    if (existingIdx >= 0) {
+      setItems(prev => {
+        const next = [...prev]
+        next[existingIdx] = newItemObj
+        return next
+      })
+    } else {
+      setItems(prev => [...prev, newItemObj])
+    }
+
     setShowSearchModal(false)
     setSearchQuery('')
   }
 
-  function handleRemoveItem(id, tipo) {
-    setItems(prev => prev.filter(item => !(item.id === id && item.tipo === tipo)))
+  function handleAddItem(id, tipo) {
+    const isSub = tipo === 'sub'
+    const targetObj = isSub ? subRecetas.find(s => s.id === id) : insumos.find(i => i.id === id)
+    if (targetObj) {
+      handleAddIngredient({ ...targetObj, tipo })
+    }
   }
 
-  function handleQtyChange(id, tipo, qtyVal) {
-    const qty = parseFloat(qtyVal) || 0
-    setItems(prev => prev.map(item =>
-      item.id === id && item.tipo === tipo ? { ...item, cantidad: qty } : item
+  function handleRemoveItem(idxToRemove) {
+    setItems(prev => prev.filter((_, idx) => idx !== idxToRemove))
+  }
+
+  function handleQtyChange(idxToChange, qtyVal) {
+    setItems(prev => prev.map((item, idx) =>
+      idx === idxToChange ? { ...item, cantidad: qtyVal } : item
     ))
   }
 
@@ -243,8 +372,38 @@ export default function ProductosSection() {
     }
 
     const currentProd = editingId ? productos.find(p => p.id === editingId) : null
+    
+    // Resolve and sanitize all items before saving to Firestore (without undefined keys)
+    const cleanItems = items.map(it => {
+      const res = resolveRecipeItem(it)
+      const cleanObj = {
+        id: res.realId || it.id || 'item_' + Date.now(),
+        tipo: res.isSub ? 'sub' : 'ins',
+        cantidad: safeParseFloat(it.cantidad),
+        nombre: res.realName !== 'Eliminado' ? res.realName : (it.nombre || 'Eliminado')
+      }
+      if (res.isSub) {
+        cleanObj.subRecetaId = res.realId || it.subRecetaId || it.id
+      } else {
+        cleanObj.insumoId = res.realId || it.insumoId || it.id
+      }
+      return cleanObj
+    }).filter(it => it.id && (it.nombre !== 'Eliminado' || it.cantidad > 0))
+
+    if (cleanItems.length === 0) {
+      showMessage('Debe tener al menos un ingrediente válido en la receta.')
+      return
+    }
+
+    const cleanExtras = (extras || []).map(ex => ({
+      ...ex,
+      cantidad: safeParseFloat(ex.cantidad),
+      precio: safeParseFloat(ex.precio)
+    }))
+
     const data = {
       nombre,
+      descripcion,
       imagen,
       precio: parsedPrecio,
       iva: parsedIva,
@@ -256,9 +415,9 @@ export default function ProductosSection() {
       margen,
       utilidadLimpia: margenDinero,
       ventas: currentProd ? (currentProd.ventas || 0) : 0,
-      items,
+      items: cleanItems,
       compuesto,
-      extras,
+      extras: cleanExtras,
       cambios,
       preferencias
     }
@@ -290,36 +449,19 @@ export default function ProductosSection() {
     if (!printContainer) return
 
     const rows = items.map(item => {
-      let name = 'Eliminado'
-      let unit = ''
-      let costo = 0
-      let typeLabel = ''
-
-      if (item.tipo === 'ins') {
-        const ins = insumos.find(i => i.id === item.id)
-        if (ins) {
-          name = ins.nombre
-          unit = ins.unidad
-          costo = getInsumoUnitCost(ins)
-          typeLabel = 'Insumo'
-        }
-      } else if (item.tipo === 'sub') {
-        const sub = subRecetas.find(s => s.id === item.id)
-        if (sub) {
-          name = sub.nombre
-          unit = sub.unidad
-          costo = sub.costoUnitario
-          typeLabel = 'Sub-Receta'
-        }
-      }
-
-      const subtotal = costo * item.cantidad
+      const res = resolveRecipeItem(item)
+      const name = res.realName
+      const unit = res.unit
+      const costo = res.costo
+      const typeLabel = res.isSub ? 'Sub-Receta' : 'Insumo'
+      const cant = safeParseFloat(item.cantidad)
+      const subtotal = costo * cant
 
       return `<tr>
         <td style="padding:10px; border-bottom:1px solid #ddd; text-align:left;">
           <strong>${name}</strong> <span style="font-size: 10px; color: #777;">(${typeLabel})</span>
         </td>
-        <td style="padding:10px; border-bottom:1px solid #ddd; text-align:center;">${item.cantidad.toFixed(2)} ${unit}</td>
+        <td style="padding:10px; border-bottom:1px solid #ddd; text-align:center;">${cant.toFixed(2)} ${unit}</td>
         <td style="padding:10px; border-bottom:1px solid #ddd; text-align:right;">$${formatCurrency(costo)}</td>
         <td style="padding:10px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(subtotal)}</td>
       </tr>`
@@ -520,6 +662,20 @@ export default function ProductosSection() {
                         />
                       </div>
 
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-500 uppercase block">
+                          Descripción Comercial (Para cotizaciones y menú)
+                        </label>
+                        <textarea
+                          rows="2"
+                          value={descripcion}
+                          onChange={e => setDescripcion(e.target.value)}
+                          disabled={viewOnly}
+                          className="w-full text-xs text-slate-700 border border-slate-200 rounded-xl bg-slate-50/50 p-2.5 outline-none focus:border-blue-500 focus:bg-white transition-all disabled:text-slate-500 resize-none font-normal"
+                          placeholder="Ej. Deliciosa preparación con guarnición selecta..."
+                        />
+                      </div>
+
                       {/* Imagen del Producto para el Comandero POS */}
                       <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
                         <label className="text-xs font-bold text-slate-600 uppercase flex items-center justify-between">
@@ -642,17 +798,17 @@ export default function ProductosSection() {
                   <div className="glass-card p-10 rounded-[2rem] flex flex-col items-center justify-center text-center shadow-xl">
                     <div className="relative w-56 h-56 flex items-center justify-center">
                       <svg className="w-full h-full -rotate-90">
-                        <circle cx="112" cy="112" r={radius} stroke="#f1f5f9" stroke-width="16" fill="transparent" />
+                        <circle cx="112" cy="112" r={radius} stroke="#f1f5f9" strokeWidth="16" fill="transparent" />
                         <circle
                           cx="112"
                           cy="112"
                           r={radius}
                           stroke={circleColor}
-                          stroke-width="16"
+                          strokeWidth="16"
                           fill="transparent"
-                          stroke-dasharray={circumference}
-                          stroke-dashoffset={strokeDashoffset}
-                          stroke-linecap="round"
+                          strokeDasharray={circumference}
+                          strokeDashoffset={strokeDashoffset}
+                          strokeLinecap="round"
                           style={{ transition: 'stroke-dashoffset 0.3s, stroke 0.3s' }}
                         />
                       </svg>
@@ -876,37 +1032,18 @@ export default function ProductosSection() {
                           </td>
                         </tr>
                       ) : (
-                        items.map(item => {
-                          let name = 'Eliminado'
-                          let unit = ''
-                          let costo = 0
-                          let typeLabel = ''
-                          let badgeBg = ''
-
-                          if (item.tipo === 'ins') {
-                            const ins = insumos.find(i => i.id === item.id)
-                            if (ins) {
-                              name = ins.nombre
-                              unit = ins.unidad
-                              costo = getInsumoUnitCost(ins)
-                              typeLabel = 'Insumo'
-                              badgeBg = 'bg-slate-100 text-slate-600'
-                            }
-                          } else if (item.tipo === 'sub') {
-                            const sub = subRecetas.find(s => s.id === item.id)
-                            if (sub) {
-                              name = sub.nombre
-                              unit = sub.unidad
-                              costo = sub.costoUnitario
-                              typeLabel = 'Sub-Receta'
-                              badgeBg = 'bg-amber-100 text-amber-700'
-                            }
-                          }
-
-                          const subtotal = costo * item.cantidad
+                        items.map((item, idx) => {
+                          const res = resolveRecipeItem(item)
+                          const name = res.realName
+                          const unit = res.unit
+                          const costo = res.costo
+                          const typeLabel = res.isSub ? 'Sub-Receta' : 'Insumo'
+                          const badgeBg = res.isSub ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
+                          const cant = safeParseFloat(item.cantidad)
+                          const subtotal = costo * cant
 
                           return (
-                            <tr key={`${item.tipo}_${item.id}`} className="hover:bg-slate-50/50 transition-colors">
+                            <tr key={`${item.tipo || 'item'}_${item.id || idx}`} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-8 py-4 font-bold text-slate-700">{name}</td>
                               <td className="px-8 py-4">
                                 <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase ${badgeBg}`}>
@@ -916,7 +1053,7 @@ export default function ProductosSection() {
                               <td className="px-8 py-4 text-center">
                                 {viewOnly ? (
                                   <span className="font-bold text-slate-800">
-                                    {item.cantidad} <span className="text-[10px] text-slate-400 uppercase font-normal">{unit}</span>
+                                    {cant} <span className="text-[10px] text-slate-400 uppercase font-normal">{unit}</span>
                                   </span>
                                 ) : (
                                   <div className="flex items-center justify-center gap-1">
@@ -924,7 +1061,7 @@ export default function ProductosSection() {
                                       type="number"
                                       step="any"
                                       value={item.cantidad}
-                                      onChange={e => handleQtyChange(item.id, item.tipo, e.target.value)}
+                                      onChange={e => handleQtyChange(idx, e.target.value)}
                                       className="w-20 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg text-center outline-none focus:border-blue-400 font-bold"
                                       min="0"
                                       required
@@ -943,7 +1080,7 @@ export default function ProductosSection() {
                                 <td className="px-8 py-4 text-right">
                                   <button
                                     type="button"
-                                    onClick={() => handleRemoveItem(item.id, item.tipo)}
+                                    onClick={() => handleRemoveItem(idx)}
                                     className="text-slate-400 hover:text-red-500 transition-colors font-bold cursor-pointer"
                                   >
                                     ✕
@@ -1089,16 +1226,8 @@ export default function ProductosSection() {
                 filteredProductos.map(p => {
                   const currentDynamicCost = (p.items && p.items.length > 0)
                     ? p.items.reduce((sum, item) => {
-                        if (item.tipo === 'ins') {
-                          const ins = insumos.find(i => i.id === item.id)
-                          const unitCost = ins ? getInsumoUnitCost(ins) : 0
-                          return sum + unitCost * (item.cantidad || 0)
-                        } else if (item.tipo === 'sub') {
-                          const sub = subRecetas.find(s => s.id === item.id)
-                          const unitCost = sub ? parseFloat(sub.costoUnitario || 0) : 0
-                          return sum + unitCost * (item.cantidad || 0)
-                        }
-                        return sum
+                        const res = resolveRecipeItem(item)
+                        return sum + (res.costo * safeParseFloat(item.cantidad))
                       }, 0)
                     : (p.costoReceta || 0)
 
@@ -1521,11 +1650,11 @@ function ExtraRow({ extra, idx, viewOnly, insumos, subRecetas, onChange, onDelet
               step="any"
               min="0"
               disabled={viewOnly || !extra.insumoId}
-              value={extra.cantidad || ''}
+              value={extra.cantidad ?? ''}
               onChange={e => {
                 onChange({
                   ...extra,
-                  cantidad: parseFloat(e.target.value) || 0
+                  cantidad: e.target.value
                 })
               }}
               placeholder="0.000"
@@ -1543,12 +1672,12 @@ function ExtraRow({ extra, idx, viewOnly, insumos, subRecetas, onChange, onDelet
           <label className="text-[10px] text-slate-400 font-bold block mb-0.5">Precio (+$):</label>
           <input
             type="number"
-            value={extra.precio || ''}
+            value={extra.precio ?? ''}
             disabled={viewOnly || !extra.insumoId}
             onChange={e => {
               onChange({
                 ...extra,
-                precio: parseFloat(e.target.value) || 0
+                precio: e.target.value
               })
             }}
             placeholder="$0"

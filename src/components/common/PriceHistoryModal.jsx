@@ -32,13 +32,52 @@ export default function PriceHistoryModal({
   title = 'Historial y Variación de Precios',
   subtitle = '',
   historyData = [],
+  presentaciones = [],
   unit = 'pz',
   currentPrice = 0,
   avgPrice = 0
 }) {
   if (!open) return null
 
-  const sortedHistory = [...historyData].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''))
+  const normalizedHistory = (historyData || []).map(h => {
+    let p = parseFloat(h.precio) || 0
+    let q = parseFloat(h.cantidad) || 1
+    let origQ = h.cantidadOriginal || q
+    let origU = h.unidadOriginal || (h.unidad && h.unidad !== unit ? h.unidad : 'pz')
+
+    let matchedPres = null
+    if (Array.isArray(presentaciones) && presentaciones.length > 0) {
+      matchedPres = presentaciones.find(pres => {
+        const presName = (pres.nombre || pres.nombrePresentacion || '').toLowerCase().trim()
+        const hPresName = (h.presentacion || '').toLowerCase().trim()
+        return (presName && hPresName && (presName === hPresName || hPresName.includes(presName) || presName.includes(hPresName)))
+      }) || presentaciones[0]
+    }
+
+    const rend = parseFloat(matchedPres?.rend || matchedPres?.rendimiento || 1) || 1
+    const presName = matchedPres?.nombre || h.presentacion || title || 'Presentación Estándar'
+
+    if (rend > 0 && rend !== 1) {
+      const refPrice = currentPrice > 0 ? currentPrice : avgPrice
+      if (refPrice > 0 && Math.abs(p - (refPrice * rend)) < 0.2 * (refPrice * rend)) {
+        p = parseFloat((p / rend).toFixed(2))
+        q = parseFloat((origQ * rend).toFixed(3))
+      } else if (q === origQ && origU !== unit) {
+        q = parseFloat((origQ * rend).toFixed(3))
+      }
+    }
+
+    return {
+      ...h,
+      precio: p,
+      cantidad: q,
+      cantidadOriginal: origQ,
+      unidadOriginal: origU,
+      presentacion: presName
+    }
+  })
+
+  const sortedHistory = [...normalizedHistory].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''))
 
   const labels = sortedHistory.map(h => formatDateES(h.fecha || new Date().toISOString().split('T')[0]))
   const prices = sortedHistory.map(h => parseFloat(h.precio) || 0)
@@ -170,13 +209,14 @@ export default function PriceHistoryModal({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[500px]">
+                <table className="w-full text-left text-xs min-w-[600px]">
                   <thead className="bg-white text-[10px] font-bold text-slate-400 uppercase border-b border-slate-100">
                     <tr>
                       <th className="px-4 py-2.5">Fecha</th>
+                      <th className="px-4 py-2.5">Presentación Comprada</th>
                       <th className="px-4 py-2.5">Proveedor / Referencia</th>
-                      <th className="px-4 py-2.5 text-right">Cantidad</th>
-                      <th className="px-4 py-2.5 text-right">Precio U.</th>
+                      <th className="px-4 py-2.5 text-right">Cant. Base</th>
+                      <th className="px-4 py-2.5 text-right">Costo Eq. /{unit}</th>
                       <th className="px-4 py-2.5 text-right">Importe</th>
                     </tr>
                   </thead>
@@ -184,10 +224,20 @@ export default function PriceHistoryModal({
                     {sortedHistory.map((h, i) => (
                       <tr key={i} className="hover:bg-slate-50">
                         <td className="px-4 py-2.5 font-bold text-slate-700">{formatDateES(h.fecha)}</td>
+                        <td className="px-4 py-2.5 font-bold text-amber-700">
+                          {(!h.presentacion || h.presentacion === 'Presentación Estándar') ? (title || 'Presentación Estándar') : h.presentacion}
+                          {(h.cantidadOriginal || h.unidadOriginal) && (
+                            <span className="text-[10px] text-slate-400 font-semibold block">
+                              Formato: {h.cantidadOriginal || h.cantidad} {h.unidadOriginal || unit}
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-2.5 font-semibold text-slate-600">
                           {h.proveedor || 'Sin Proveedor'} {h.folio ? `(${h.folio})` : ''}
                         </td>
-                        <td className="px-4 py-2.5 text-right font-semibold text-slate-600">{h.cantidad} {unit}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold text-slate-600">
+                          {h.cantidad} <span className="text-[10px] font-normal uppercase text-slate-400">{unit}</span>
+                        </td>
                         <td className="px-4 py-2.5 text-right font-bold text-slate-800">${formatCurrency(h.precio)}</td>
                         <td className="px-4 py-2.5 text-right font-black text-emerald-600">
                           ${formatCurrency((h.precio || 0) * (h.cantidad || 1))}

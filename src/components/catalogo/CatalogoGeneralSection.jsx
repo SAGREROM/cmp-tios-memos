@@ -1,10 +1,49 @@
-import { useState } from 'react'
-import { Soup, Utensils, Wrench, BookOpen, LayoutGrid } from 'lucide-react'
+import React, { useState, Component } from 'react'
+import { Soup, Utensils, Wrench, BookOpen, LayoutGrid, RefreshCw, AlertTriangle } from 'lucide-react'
 
 import SubRecetasSection from '../subrecetas/SubRecetasSection'
 import ProductosSection from '../productos/ProductosSection'
 import ServiciosSection from '../servicios/ServiciosSection'
 import AreasSection from '../areas/AreasSection'
+
+class SectionErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false, error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error }
+  }
+
+  componentDidCatch(error, errorInfo) {
+    console.error("Catálogo Section Error Caught:", error, errorInfo)
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-8 bg-amber-50/90 border border-amber-200 rounded-3xl text-center my-6 shadow-sm">
+          <div className="inline-flex p-3 bg-amber-100 rounded-2xl mb-3 text-amber-700">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h3 className="text-base font-black text-slate-800 mb-1">Se detectó una inconsistencia al visualizar esta sección</h3>
+          <p className="text-xs text-slate-600 max-w-lg mx-auto mb-4 font-mono bg-white p-3 rounded-xl border border-slate-200 leading-relaxed text-left overflow-x-auto">
+            {this.state.error?.message || String(this.state.error)}
+          </p>
+          <button
+            onClick={() => this.setState({ hasError: false, error: null })}
+            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs transition-all shadow-md inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Reintentar Visualización
+          </button>
+        </div>
+      )
+    }
+
+    return this.props.children
+  }
+}
 
 const TABS = [
   { id: 'productos', label: 'Catálogo Productos', icon: Utensils, desc: 'Platillos y bebidas finales para venta.' },
@@ -39,7 +78,7 @@ export default function CatalogoGeneralSection() {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                 active ? 'bg-slate-900 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
               }`}
             >
@@ -50,10 +89,12 @@ export default function CatalogoGeneralSection() {
       </div>
 
       {/* ── Content ── */}
-      {tab === 'subrecetas' && <SubRecetasSection />}
-      {tab === 'productos' && <ProductosSection />}
-      {tab === 'servicios' && <ServiciosSection />}
-      {tab === 'areas' && <AreasSection />}
+      <SectionErrorBoundary key={tab}>
+        {tab === 'subrecetas' && <SubRecetasSection />}
+        {tab === 'productos' && <ProductosSection />}
+        {tab === 'servicios' && <ServiciosSection />}
+        {tab === 'areas' && <AreasSection />}
+      </SectionErrorBoundary>
     </div>
   )
 }

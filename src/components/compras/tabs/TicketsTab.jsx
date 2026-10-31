@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../../../context/AppContext'
-import { formatCurrency, formatDateES, CATEGORIAS_GASTO } from '../../../utils/formatters'
+import { formatCurrency, formatDateES, CATEGORIAS_GASTO, safeParseFloat } from '../../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../../utils/printUtils'
 import DateFilter, { filterByDate } from '../../common/DateFilter'
 import DeleteModal from '../../common/DeleteModal'
@@ -26,7 +26,8 @@ export default function TicketsTab() {
     showMessage, 
     fetchCompras,
     fetchGastos,
-    syncInsumoPriceHistory
+    syncInsumoPriceHistory,
+    cleanDuplicateComprasAndHistory
   } = useApp()
 
   const isAdmin = usuarioLogueado?.rango === 'administrador'
@@ -34,7 +35,10 @@ export default function TicketsTab() {
   useEffect(() => { 
     fetchCompras() 
     fetchGastos()
-  }, [fetchCompras, fetchGastos])
+    if (cleanDuplicateComprasAndHistory) {
+      cleanDuplicateComprasAndHistory(true)
+    }
+  }, [fetchCompras, fetchGastos, cleanDuplicateComprasAndHistory])
 
   if (!isAdmin) {
     return (
@@ -76,9 +80,30 @@ export default function TicketsTab() {
   const [confirmQuickRegModal, setConfirmQuickRegModal] = useState({ open: false, items: [] })
   const [viewModal, setViewModal] = useState({ open: false, doc: null })
   
-  // AI Flow State
+  // AI Flow & Submission State
   const [isAiLoading, setIsAiLoading] = useState(false)
   const [aiProgressText, setAiProgressText] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Keyboard navigation & Click outside state for autocompletes
+  const [provHighlightIdx, setProvHighlightIdx] = useState(0)
+  const [rowHighlightIdx, setRowHighlightIdx] = useState(0)
+
+  const provContainerRef = useRef(null)
+  const itemsContainerRef = useRef(null)
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (provContainerRef.current && !provContainerRef.current.contains(event.target)) {
+        setShowProvDropdown(false)
+      }
+      if (itemsContainerRef.current && !itemsContainerRef.current.contains(event.target)) {
+        setActiveRowIdx(null)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   const parsedMonto = parseFloat(monto) || 0
   const parsedIva = parseFloat(iva) || 0
@@ -164,11 +189,25 @@ export default function TicketsTab() {
     ])
   }
 
+  const handleDecimalChange = (e, setValue) => {
+    let val = (e.target.value ?? '').replace(',', '.')
+    if (val === '' || /^\d*\.?\d*$/.test(val)) {
+      if (val === '.') val = '0.'
+      setValue(val)
+    }
+  }
+
   function handleItemChange(idx, field, value) {
     const newItems = [...extractedItems]
-    newItems[idx][field] = value
+    let finalVal = value
+    if (field === 'qty' || field === 'precioUnitario') {
+      if (typeof value === 'string') {
+        finalVal = value.replace(',', '.')
+        if (finalVal === '.') finalVal = '0.'
+      }
+    }
+    newItems[idx][field] = finalVal
     if (field === 'name') {
-      // User changed name text manually: clear explicit dropdown selection
       delete newItems[idx].insumoId
       delete newItems[idx].presentacionId
     }
@@ -353,10 +392,13 @@ export default function TicketsTab() {
 
   async function handleSubmit(e, bypassConfirm = false, customItems = null) {
     if (e && e.preventDefault) e.preventDefault()
+    if (isSubmitting) return
     if (!concepto.trim()) { showMessage('Ingrese un concepto o folio del documento.'); return }
     if (parsedMonto <= 0) { showMessage('El monto subtotal debe ser mayor a cero.'); return }
 
-    const itemsToProcess = customItems || extractedItems
+    setIsSubmitting(true)
+    try {
+      const itemsToProcess = customItems || extractedItems
     
     if (tipoRegistro === 'compra') {
       if (!provSearch.trim()) { showMessage('Seleccione o escriba un proveedor.'); return }
@@ -492,23 +534,55 @@ export default function TicketsTab() {
               (h.proveedor || '').toLowerCase().trim() === provLower
             ))
           }
-          cleanHistory.push({ fecha, precio: itemPrice, cantidad: itemQty, proveedor: provSearch, folio: concepto, unidad: itemUnit })
+          let presList = presentaciones.filter(p => p.insumoId === ins.id)
+          let matchedPres = item.presentacionId 
+            ? presList.find(p => String(p.id) === String(item.presentacionId))
+            : (presList.find(p => (p.nombre || '').toLowerCase().trim() === (item.name || '').toLowerCase().trim()) || presList[0])
+
+          let rend = matchedPres ? (parseFloat(matchedPres.rend || matchedPres.rendimiento || 1) || 1) : 1
+          let unitItemPrice = itemPrice
+          let unitItemQty = itemQty
+          if (rend > 0 && rend !== 1) {
+            const presUnitCost = matchedPres ? ((parseFloat(matchedPres.costo || 0)) / rend) : 0
+            if (presUnitCost > 0 && Math.abs(itemPrice - presUnitCost) < 0.1) {
+              unitItemPrice = itemPrice
+              unitItemQty = itemQty * rend
+            } else {
+              unitItemPrice = itemPrice / rend
+              unitItemQty = itemQty * rend
+            }
+          }
+
+          cleanHistory.push({
+            fecha,
+            precio: parseFloat(unitItemPrice.toFixed(2)),
+            cantidad: unitItemQty,
+            cantidadOriginal: itemQty,
+            unidadOriginal: 'presentaciones',
+            presentacion: matchedPres?.nombre || item.name,
+            proveedor: provSearch,
+            folio: concepto,
+            unidad: itemUnit
+          })
 
           const totalSpent = cleanHistory.reduce((sum, h) => sum + ((parseFloat(h.precio) || 0) * (parseFloat(h.cantidad) || 1)), 0)
           const totalQty = cleanHistory.reduce((sum, h) => sum + (parseFloat(h.cantidad) || 1), 0)
-          const costoProm = totalQty > 0 ? (totalSpent / totalQty) : itemPrice
+          const costoProm = totalQty > 0 ? (totalSpent / totalQty) : unitItemPrice
 
           await setDoc(doc(db, 'insumos', ins.id), {
             ...ins,
-            costo: itemPrice,
-            costoUltimo: itemPrice,
+            costoBase: parseFloat(unitItemPrice.toFixed(2)),
+            costo: parseFloat(unitItemPrice.toFixed(2)),
+            costoUltimo: parseFloat(unitItemPrice.toFixed(2)),
             costoPromedio: parseFloat(costoProm.toFixed(2)),
             proveedoresList: existingProvs,
             prov: provSearch,
-            historialPrecios: cleanHistory
+            historialPrecios: cleanHistory,
+            completado: ins.grupo && ins.grupo !== 'Por Clasificar' ? true : ins.completado,
+            esRegistroRapido: false
           })
 
-          let presList = presentaciones.filter(p => p.insumoId === ins.id)
+          presList = presentaciones.filter(p => p.insumoId === ins.id)
           let pres = null
 
           // 1st: Match by explicit presentacionId attached when selected from dropdown
@@ -543,8 +617,8 @@ export default function TicketsTab() {
               costo: itemPrice,
               grupo: ins.grupo || 'Por Clasificar',
               unidad: itemUnit,
-              esRegistroRapido: true,
-              completado: false,
+              esRegistroRapido: false,
+              completado: true,
               origen: 'autocreated_supplier'
             }
             await setDoc(doc(db, 'presentaciones', presId), pres)
@@ -553,7 +627,9 @@ export default function TicketsTab() {
             await setDoc(doc(db, 'presentaciones', pres.id), {
               ...pres,
               costo: itemPrice,
-              unidad: itemUnit || pres.unidad
+              unidad: itemUnit || pres.unidad,
+              completado: true,
+              esRegistroRapido: false
             })
           }
           const contentFactor = parseFloat(pres.rend ?? pres.rendimiento ?? 1) || 1
@@ -624,10 +700,16 @@ export default function TicketsTab() {
     }
     
     handleCancel()
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
-  function handleDeleteConfirm() {
-    deleteItem(deleteModal.type, deleteModal.id)
+  async function handleDeleteConfirm() {
+    await deleteItem(deleteModal.type, deleteModal.id)
+    if (syncInsumoPriceHistory) {
+      await syncInsumoPriceHistory()
+    }
     setDeleteModal({ open: false, id: null, type: 'compra' })
     if (editingId === deleteModal.id) handleCancel()
   }
@@ -1015,7 +1097,15 @@ export default function TicketsTab() {
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-8">
+            <form 
+              onSubmit={handleSubmit} 
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+                  e.preventDefault()
+                }
+              }}
+              className="space-y-8"
+            >
               
               {/* Selector de Tipo de Registro */}
               <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1109,23 +1199,78 @@ export default function TicketsTab() {
                   <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-300" required />
                 </div>
                 
-                <div className="relative md:col-span-2">
+                <div ref={provContainerRef} className="relative md:col-span-2">
                   {tipoRegistro === 'compra' ? (
                     <>
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Proveedor (Detectado)</label>
-                      <input type="text" value={provSearch}
-                        onChange={e => { setProvSearch(e.target.value); setShowProvDropdown(true) }}
-                        onFocus={() => setShowProvDropdown(true)}
-                        onBlur={() => setTimeout(() => setShowProvDropdown(false), 200)}
+                      <input 
+                        type="text" 
+                        value={provSearch}
+                        onChange={e => { 
+                          setProvSearch(e.target.value)
+                          setShowProvDropdown(true)
+                          setProvHighlightIdx(0)
+                        }}
+                        onFocus={() => {
+                          setShowProvDropdown(true)
+                          setProvHighlightIdx(0)
+                        }}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            if (showProvDropdown) {
+                              if (filteredProvDropdown.length > 0 && provHighlightIdx >= 0 && provHighlightIdx < filteredProvDropdown.length) {
+                                handleProvSelect(filteredProvDropdown[provHighlightIdx].nombre)
+                              } else if (provSearch.trim()) {
+                                handleProvSelect(provSearch)
+                              }
+                            }
+                          } else if (e.key === 'ArrowDown') {
+                            e.preventDefault()
+                            if (!showProvDropdown) {
+                              setShowProvDropdown(true)
+                              setProvHighlightIdx(0)
+                            } else {
+                              setProvHighlightIdx(prev => (prev < filteredProvDropdown.length - 1 ? prev + 1 : 0))
+                            }
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault()
+                            if (showProvDropdown) {
+                              setProvHighlightIdx(prev => (prev > 0 ? prev - 1 : Math.max(0, filteredProvDropdown.length - 1)))
+                            }
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault()
+                            setShowProvDropdown(false)
+                          }
+                        }}
                         placeholder="Nombre del proveedor..."
-                        className="w-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold px-4 py-3 rounded-xl focus:ring-2 focus:ring-emerald-400 outline-none" required />
+                        className="w-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold px-4 py-3 rounded-xl focus:ring-2 focus:ring-emerald-400 outline-none" 
+                        required 
+                      />
                       {showProvDropdown && (
-                        <div className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
+                        <div className="absolute z-30 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
                           {filteredProvDropdown.length === 0 ? (
-                            <div onMouseDown={() => handleProvSelect(provSearch)} className="px-4 py-3 text-xs text-slate-500 hover:bg-slate-50 cursor-pointer italic">Usar nuevo: "{provSearch}"</div>
-                          ) : filteredProvDropdown.map(p => (
-                            <div key={p.id} onMouseDown={() => handleProvSelect(p.nombre)} className="px-4 py-2.5 text-xs hover:bg-emerald-50 cursor-pointer font-semibold text-slate-700">{p.nombre}</div>
-                          ))}
+                            <div 
+                              onMouseDown={() => handleProvSelect(provSearch)} 
+                              className="px-4 py-3 text-xs text-slate-500 hover:bg-slate-50 cursor-pointer italic font-medium"
+                            >
+                              Usar nuevo: "<strong>{provSearch}</strong>"
+                            </div>
+                          ) : (
+                            filteredProvDropdown.map((p, pIdx) => (
+                              <div 
+                                key={p.id} 
+                                onMouseDown={() => handleProvSelect(p.nombre)} 
+                                className={`px-4 py-2.5 text-xs cursor-pointer font-bold transition-colors flex items-center justify-between ${
+                                  pIdx === provHighlightIdx
+                                    ? 'bg-emerald-100 text-emerald-900 border-l-4 border-emerald-600'
+                                    : 'hover:bg-emerald-50 text-slate-700'
+                                }`}
+                              >
+                                <span>{p.nombre}</span>
+                              </div>
+                            ))
+                          )}
                         </div>
                       )}
                     </>
@@ -1161,11 +1306,35 @@ export default function TicketsTab() {
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Subtotal ($)</label>
-                  <input type="number" step="any" value={monto} onChange={e => setMonto(e.target.value)} placeholder="0.00" className="w-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-400" required />
+                  <input 
+                    type="number" 
+                    step="any" 
+                    value={monto} 
+                    onKeyDown={e => handleDotKeyDown(e, setMonto)}
+                    onChange={e => {
+                      let val = e.target.value
+                      if (val === '.' || val.startsWith('.')) val = '0' + val
+                      setMonto(val)
+                    }} 
+                    placeholder="0.00" 
+                    className="w-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-400" 
+                    required 
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-400 uppercase block mb-1">IVA (%)</label>
-                  <input type="number" step="any" value={iva} onChange={e => setIva(e.target.value)} className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-300" />
+                  <input 
+                    type="number" 
+                    step="any" 
+                    value={iva} 
+                    onKeyDown={e => handleDotKeyDown(e, setIva)}
+                    onChange={e => {
+                      let val = e.target.value
+                      if (val === '.' || val.startsWith('.')) val = '0' + val
+                      setIva(val)
+                    }} 
+                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-emerald-300" 
+                  />
                 </div>
               </div>
 
@@ -1249,7 +1418,7 @@ export default function TicketsTab() {
                       </button>
                     </div>
                   ) : (
-                    <div className="overflow-x-visible">
+                    <div ref={itemsContainerRef} className="overflow-x-visible">
                       <table className="w-full text-left text-sm min-w-[650px]">
                         <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase border-b border-slate-100">
                           <tr>
@@ -1263,18 +1432,54 @@ export default function TicketsTab() {
                         <tbody className="divide-y divide-slate-100">
                           {extractedItems.map((item, idx) => {
                             const filteredPresentacionesRow = getPresentacionesSearchOptions(item.name, provSearch)
+                            const displayOptions = filteredPresentacionesRow.slice(0, 20)
                             return (
                               <tr key={idx} className="bg-white hover:bg-slate-50/80 group">
                                 <td className="px-3 py-2.5 relative">
                                   <input 
                                     type="text" 
                                     value={item.name} 
-                                    onFocus={() => setActiveRowIdx(idx)}
+                                    onFocus={() => {
+                                      setActiveRowIdx(idx)
+                                      setRowHighlightIdx(0)
+                                    }}
                                     onChange={e => {
                                       handleItemChange(idx, 'name', e.target.value)
                                       setActiveRowIdx(idx)
+                                      setRowHighlightIdx(0)
                                     }}
-                                    onBlur={() => setTimeout(() => setActiveRowIdx(null), 250)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault()
+                                        if (activeRowIdx === idx && displayOptions.length > 0 && rowHighlightIdx >= 0 && rowHighlightIdx < displayOptions.length) {
+                                          const opt = displayOptions[rowHighlightIdx]
+                                          handleItemChange(idx, 'name', opt.nombre)
+                                          if (opt.unidad) handleItemChange(idx, 'unit', opt.unidad)
+                                          if (opt.costo) handleItemChange(idx, 'precioUnitario', parseFloat(opt.costo) || 0)
+                                          if (opt.insumoId) handleItemChange(idx, 'insumoId', opt.insumoId)
+                                          if (opt.type === 'presentacion') handleItemChange(idx, 'presentacionId', opt.id)
+                                          setActiveRowIdx(null)
+                                        } else {
+                                          setActiveRowIdx(null)
+                                        }
+                                      } else if (e.key === 'ArrowDown') {
+                                        e.preventDefault()
+                                        if (activeRowIdx !== idx) {
+                                          setActiveRowIdx(idx)
+                                          setRowHighlightIdx(0)
+                                        } else {
+                                          setRowHighlightIdx(prev => (prev < displayOptions.length - 1 ? prev + 1 : 0))
+                                        }
+                                      } else if (e.key === 'ArrowUp') {
+                                        e.preventDefault()
+                                        if (activeRowIdx === idx) {
+                                          setRowHighlightIdx(prev => (prev > 0 ? prev - 1 : Math.max(0, displayOptions.length - 1)))
+                                        }
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault()
+                                        setActiveRowIdx(null)
+                                      }
+                                    }}
                                     placeholder="Nombre o búsqueda de presentación..." 
                                     className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 px-3.5 py-2.5 rounded-xl outline-none font-bold text-slate-800 text-xs transition-colors" 
                                   />
@@ -1289,7 +1494,7 @@ export default function TicketsTab() {
                                           Usar registro rápido: "<strong>{item.name || 'Sin nombre'}</strong>"
                                         </div>
                                       ) : (
-                                        filteredPresentacionesRow.slice(0, 20).map(opt => (
+                                        displayOptions.map((opt, optIdx) => (
                                           <div
                                             key={opt.id}
                                             onMouseDown={e => {
@@ -1301,24 +1506,28 @@ export default function TicketsTab() {
                                               if (opt.type === 'presentacion') handleItemChange(idx, 'presentacionId', opt.id)
                                               setActiveRowIdx(null)
                                             }}
-                                            className="px-4 py-2.5 text-xs hover:bg-emerald-50 cursor-pointer flex items-center justify-between transition-colors"
+                                            className={`px-4 py-3 text-xs cursor-pointer font-semibold transition-colors flex justify-between items-center ${
+                                              optIdx === rowHighlightIdx
+                                                ? 'bg-emerald-100 text-emerald-950 font-black border-l-4 border-emerald-600'
+                                                : 'hover:bg-slate-50 text-slate-700'
+                                            }`}
                                           >
-                                            <div className="space-y-0.5">
-                                              <div className="flex items-center gap-1.5">
-                                                <span className="font-extrabold text-slate-800 text-xs">{opt.nombre}</span>
-                                                {opt.isMatchProv && (
-                                                  <span className="bg-emerald-100 text-emerald-800 text-[9px] font-black px-1.5 py-0.5 rounded">
+                                            <div>
+                                              <div className="font-extrabold flex items-center gap-2">
+                                                <span>{opt.nombre}</span>
+                                                {opt.isProvHabitual && (
+                                                  <span className="px-1.5 py-0.5 rounded text-[8px] font-black bg-emerald-600 text-white uppercase">
                                                     Proveedor Habitual
                                                   </span>
                                                 )}
                                               </div>
-                                              <span className="text-[10px] text-slate-400 font-semibold block">
-                                                Insumo: <strong className="text-slate-600">{opt.insumoNombre}</strong> &nbsp;•&nbsp; Proveedor: <strong className="text-slate-600">{opt.prov || 'General'}</strong>
-                                              </span>
+                                              <div className="text-[10px] text-slate-500 font-bold mt-0.5">
+                                                Insumo: {opt.insumoNombre || opt.nombre} • Proveedor: {opt.prov || 'General'}
+                                              </div>
                                             </div>
-                                            <span className="text-xs font-black text-emerald-700 shrink-0">
-                                              ${formatCurrency(opt.costo || 0)} / {opt.unidad}
-                                            </span>
+                                            <div className="text-right">
+                                              <span className="font-black text-emerald-700 text-xs">${formatCurrency(opt.costo || 0)} / {opt.unidad || 'kg'}</span>
+                                            </div>
                                           </div>
                                         ))
                                       )}
@@ -1327,7 +1536,14 @@ export default function TicketsTab() {
                                 </td>
                                 <td className="px-3 py-2.5 align-top">
                                   <div className="flex gap-1.5 pt-0.5">
-                                    <input type="number" step="any" value={item.qty} onChange={e => handleItemChange(idx, 'qty', parseFloat(e.target.value) || 0)} className="w-20 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" />
+                                    <input 
+                                      type="number" 
+                                      step="any" 
+                                      value={item.qty} 
+                                      onKeyDown={e => handleDotKeyDown(e, val => handleItemChange(idx, 'qty', val))}
+                                      onChange={e => handleItemChange(idx, 'qty', e.target.value)} 
+                                      className="w-20 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" 
+                                    />
                                     <input
                                       type="text"
                                       list="unidades-global-list"
@@ -1341,10 +1557,17 @@ export default function TicketsTab() {
                                 <td className="px-3 py-2.5 align-top">
                                   <div className="flex items-center justify-end pt-0.5">
                                     <span className="text-slate-400 mr-1 font-bold text-xs">$</span>
-                                    <input type="number" step="any" value={item.precioUnitario} onChange={e => handleItemChange(idx, 'precioUnitario', parseFloat(e.target.value) || 0)} className="w-24 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" />
+                                    <input 
+                                      type="number" 
+                                      step="any" 
+                                      value={item.precioUnitario} 
+                                      onKeyDown={e => handleDotKeyDown(e, val => handleItemChange(idx, 'precioUnitario', val))}
+                                      onChange={e => handleItemChange(idx, 'precioUnitario', e.target.value)} 
+                                      className="w-24 bg-slate-50 border border-slate-200 focus:border-emerald-300 focus:bg-white px-2 py-2 rounded-xl outline-none text-slate-700 transition-colors text-right font-bold text-xs" 
+                                    />
                                   </div>
                                 </td>
-                                <td className="px-3 py-2.5 text-right font-black text-emerald-600 text-sm pt-4">${formatCurrency(item.qty * item.precioUnitario)}</td>
+                                <td className="px-3 py-2.5 text-right font-black text-emerald-600 text-sm pt-4">${formatCurrency(safeParseFloat(item.qty) * safeParseFloat(item.precioUnitario))}</td>
                                 <td className="px-3 py-2.5 text-center align-middle">
                                   <button type="button" onClick={() => removeItem(idx)} className="text-slate-300 hover:text-red-500 transition-colors p-1 cursor-pointer" title="Eliminar artículo"><Trash2 className="w-4 h-4 mx-auto" /></button>
                                 </td>
@@ -1410,8 +1633,20 @@ export default function TicketsTab() {
 
                 <div className="flex gap-2 w-full md:w-1/3">
                   <button type="button" onClick={handleCancel} className="flex-1 bg-slate-100 text-slate-700 font-bold py-4 rounded-xl hover:bg-slate-200 cursor-pointer text-sm">CANCELAR</button>
-                  <button type="submit" className="flex-1 bg-emerald-600 text-white font-bold py-4 rounded-xl hover:bg-emerald-700 shadow-lg cursor-pointer flex justify-center items-center gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5" /> PROCESAR
+                  <button 
+                    type="submit" 
+                    disabled={isSubmitting}
+                    className="flex-1 bg-emerald-600 text-white font-bold py-4 rounded-xl hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-lg cursor-pointer flex justify-center items-center gap-2 text-sm"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin" /> PROCESANDO...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-5 h-5" /> PROCESAR
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { GRUPOS, UNIDADES, formatCurrency, formatDateES, TIPOS_EVENTO, ALERGENOS } from '../../utils/formatters'
+import { GRUPOS, UNIDADES, formatCurrency, formatDateES, TIPOS_EVENTO, ALERGENOS, safeParseFloat } from '../../utils/formatters'
 import { printCotizacion, printListaCompras, printCotizacionCliente, printPrepListCocina } from '../../utils/printUtils'
 import { calcEventoNeeded, calcEventoTotals, calcEventoPrepList } from '../../utils/calculations'
 import DeleteModal from '../common/DeleteModal'
-import { Printer, FileSpreadsheet, Trash2, Pencil, ShoppingCart, DollarSign, Copy, Boxes, Users, TrendingUp, Sparkles, CheckCircle2, Layers, AlertTriangle, TrendingDown, LayoutGrid, List, FileText, Check, Clock, Upload, Paperclip, Eye, CreditCard, Wallet, ArrowRight, X, ChefHat, UtensilsCrossed, AlertOctagon } from 'lucide-react'
+import { Printer, FileSpreadsheet, Trash2, Pencil, ShoppingCart, DollarSign, Copy, Boxes, Users, TrendingUp, Sparkles, CheckCircle2, Layers, AlertTriangle, TrendingDown, LayoutGrid, List, FileText, Check, Clock, Upload, Paperclip, Eye, CreditCard, Wallet, ArrowRight, X, ChefHat, UtensilsCrossed, AlertOctagon, AlignLeft } from 'lucide-react'
 
 export default function EventosSection() {
   const {
@@ -36,6 +36,7 @@ export default function EventosSection() {
   const [nombre, setNombre] = useState('')
   const [folio, setFolio] = useState('')
   const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0])
+  const [hora, setHora] = useState('')
   const [tipo, setTipo] = useState('')
   const [pax, setPax] = useState('')
   const [cliente, setCliente] = useState('')
@@ -82,6 +83,54 @@ export default function EventosSection() {
   const [showPrepListModal, setShowPrepListModal] = useState(false)
   const [prepListEvento, setPrepListEvento] = useState(null)
   const [checkedPrepItems, setCheckedPrepItems] = useState({})
+
+  // Print Quote Modal State
+  const [printModal, setPrintModal] = useState({
+    open: false,
+    evento: null,
+    docType: 'cliente', // 'cliente' | 'interna'
+    showDescriptions: true
+  })
+
+  const [showDescriptionsPref, setShowDescriptionsPref] = useState(() => {
+    try {
+      const saved = localStorage.getItem('costmaster_print_quote_show_desc')
+      return saved !== null ? saved === 'true' : true
+    } catch {
+      return true
+    }
+  })
+
+  function handleOpenPrintModal(ev, defaultDocType = 'cliente') {
+    if (!ev) return
+    setPrintModal({
+      open: true,
+      evento: ev,
+      docType: defaultDocType,
+      showDescriptions: showDescriptionsPref
+    })
+  }
+
+  function handleExecutePrint() {
+    if (!printModal.evento) return
+    const ev = printModal.evento
+    const opts = { showDescriptions: printModal.showDescriptions }
+
+    try {
+      localStorage.setItem('costmaster_print_quote_show_desc', String(printModal.showDescriptions))
+    } catch (e) {
+      console.warn('Could not save print preference:', e)
+    }
+    setShowDescriptionsPref(printModal.showDescriptions)
+
+    if (printModal.docType === 'interna') {
+      printCotizacion(ev, productos, servicios, perfilNegocio, opts)
+    } else {
+      const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
+      printCotizacionCliente(ev, perfilNegocio, t, productos, servicios, opts)
+    }
+    setPrintModal(prev => ({ ...prev, open: false }))
+  }
 
   function handleOpenPrepList(ev) {
     setPrepListEvento(ev)
@@ -169,6 +218,7 @@ export default function EventosSection() {
     setNombre(`${ev.nombre || 'Cotización'} (Copia)`)
     setFolio(`COT-${folioNum}`)
     setFecha(new Date().toISOString().split('T')[0])
+    setHora(ev.hora || '')
     setTipo(ev.tipo || '')
     setPax(ev.pax ? ev.pax.toString() : '')
     setCliente(ev.cliente || '')
@@ -258,6 +308,7 @@ export default function EventosSection() {
     setNombre('')
     setFolio(`COT-${folioNum}`)
     setFecha(new Date().toISOString().split('T')[0])
+    setHora('')
     setTipo('')
     setPax('')
     setCliente('')
@@ -283,6 +334,7 @@ export default function EventosSection() {
     setNombre(ev.nombre || '')
     setFolio(ev.folio || '')
     setFecha(ev.fecha || '')
+    setHora(ev.hora || '')
     setTipo(ev.tipo || '')
     setPax(ev.pax || '')
     setCliente(ev.cliente || '')
@@ -338,9 +390,24 @@ export default function EventosSection() {
         return copy
       })
     } else {
+      let initialDesc = ''
+      if (selectedItemType === 'serv') {
+        const s = servicios.find(x => x.id === selectedItemId)
+        if (s) initialDesc = s.desc || s.descripcion || ''
+      } else {
+        const p = productos.find(x => x.id === selectedItemId)
+        if (p) initialDesc = p.descripcion || p.desc || ''
+      }
       setItems(prev => [
         ...prev,
-        { prodId: selectedItemId, qty, itemType: selectedItemType, descuento: 0, id: 'evit_' + Date.now() }
+        {
+          prodId: selectedItemId,
+          qty,
+          itemType: selectedItemType,
+          descuento: 0,
+          descripcion: initialDesc,
+          id: 'evit_' + Date.now()
+        }
       ])
     }
 
@@ -354,16 +421,20 @@ export default function EventosSection() {
   }
 
   function handleItemQtyChange(itemId, val) {
-    const qty = parseFloat(val) || 0
     setItems(prev => prev.map(item =>
-      item.id === itemId ? { ...item, qty } : item
+      item.id === itemId ? { ...item, qty: val } : item
     ))
   }
 
   function handleItemDiscountChange(itemId, val) {
-    const descuento = Math.min(100, Math.max(0, parseFloat(val) || 0))
     setItems(prev => prev.map(item =>
-      item.id === itemId ? { ...item, descuento } : item
+      item.id === itemId ? { ...item, descuento: val } : item
+    ))
+  }
+
+  function handleItemDescChange(itemId, val) {
+    setItems(prev => prev.map(item =>
+      item.id === itemId ? { ...item, descripcion: val } : item
     ))
   }
 
@@ -383,10 +454,18 @@ export default function EventosSection() {
       return
     }
 
+    const cleanItems = items.map(i => ({
+      ...i,
+      qty: safeParseFloat(i.qty),
+      descuento: Math.min(100, Math.max(0, safeParseFloat(i.descuento))),
+      descripcion: (i.descripcion !== undefined ? i.descripcion : '').trim()
+    }))
+
     const data = {
       nombre,
       folio,
       fecha,
+      hora,
       tipo,
       pax: parseInt(pax) || '',
       cliente,
@@ -396,11 +475,11 @@ export default function EventosSection() {
       direccion,
       estadoPago,
       metodoPago,
-      montoPagado: estadoPago === 'Anticipo' ? (parseFloat(montoPagado) || 0) : (estadoPago === 'Pagado 100%' ? totals.totalGeneral : 0),
-      servicio: servicioPct,
-      impuesto: impuestoPct,
-      descuento: descuentoPct,
-      items,
+      montoPagado: estadoPago === 'Anticipo' ? (safeParseFloat(montoPagado)) : (estadoPago === 'Pagado 100%' ? totals.totalGeneral : 0),
+      servicio: safeParseFloat(servicioPct),
+      impuesto: safeParseFloat(impuestoPct),
+      descuento: safeParseFloat(descuentoPct),
+      items: cleanItems,
       ventasGeneradas
     }
 
@@ -448,6 +527,7 @@ export default function EventosSection() {
       nombre,
       folio,
       fecha,
+      hora,
       tipo,
       pax: parseInt(pax) || '',
       cliente,
@@ -502,8 +582,11 @@ export default function EventosSection() {
     }
   }
 
+  // Active (non-deleted) eventos helper
+  const activeEventos = (eventos || []).filter(ev => !ev.eliminado && !ev.eliminada && ev.estado !== 'eliminado')
+
   // Calculations for consolidated events list
-  const consolidatedEvents = eventos.filter(ev => selectedEventIds.includes(ev.id))
+  const consolidatedEvents = activeEventos.filter(ev => selectedEventIds.includes(ev.id))
   
   const consolidatedIngredients = consolidatedEvents.reduce((acc, ev) => {
     const needed = calcEventoNeeded(ev.items, productos, subRecetas, insumos, servicios)
@@ -527,7 +610,7 @@ export default function EventosSection() {
     let totalProfitSum = 0
     let totalAnticiposCobrados = 0
 
-    eventos.forEach(ev => {
+    activeEventos.forEach(ev => {
       const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
       const evTotal = t.totalGeneral || 0
       totalCotizado += evTotal
@@ -568,10 +651,10 @@ export default function EventosSection() {
       totalAnticiposCobrados,
       totalSaldoPendiente
     }
-  }, [eventos, productos, servicios, subRecetas, insumos])
+  }, [activeEventos, productos, servicios, subRecetas, insumos])
 
   // Filters with Pipeline Workflow Tab
-  const filteredEventos = eventos.filter(ev => {
+  const filteredEventos = activeEventos.filter(ev => {
     const matchesSearch = (ev.nombre || '').toLowerCase().includes(search.toLowerCase()) ||
       (ev.cliente || '').toLowerCase().includes(search.toLowerCase()) ||
       (ev.folio || '').toLowerCase().includes(search.toLowerCase())
@@ -591,7 +674,7 @@ export default function EventosSection() {
   const hoy = new Date()
   hoy.setHours(0, 0, 0, 0)
   
-  const pendingCount = eventos.filter(ev => {
+  const pendingCount = activeEventos.filter(ev => {
     const evDate = ev.fecha ? new Date(ev.fecha) : new Date()
     evDate.setHours(0, 0, 0, 0)
     return evDate >= hoy && ev.estadoPago !== 'Pagado 100%'
@@ -746,18 +829,18 @@ export default function EventosSection() {
               <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
                 <div className="flex items-center justify-between px-2">
                   <span className="font-extrabold text-xs uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-amber-600" /> Cotizaciones ({eventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).length})
+                    <Clock className="w-4 h-4 text-amber-600" /> Cotizaciones ({activeEventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).length})
                   </span>
                   <span className="text-[10px] bg-amber-200/60 text-amber-900 font-extrabold px-2 py-0.5 rounded-full">Borrador</span>
                 </div>
                 
                 <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
-                  {eventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).length === 0 ? (
+                  {activeEventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).length === 0 ? (
                     <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
                       Sin cotizaciones pendientes
                     </div>
                   ) : (
-                    eventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).map(ev => {
+                    activeEventos.filter(e => e.estadoPago === 'Pendiente' || !e.estadoPago).map(ev => {
                       const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
                       return (
                         <div key={ev.id} className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all space-y-3 group">
@@ -780,7 +863,7 @@ export default function EventosSection() {
                           <div className="grid grid-cols-3 gap-1.5 pt-1">
                             <button
                               type="button"
-                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              onClick={() => handleOpenPrintModal(ev, 'cliente')}
                               className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
                               title="Imprimir Propuesta Comercial"
                             >
@@ -822,18 +905,18 @@ export default function EventosSection() {
               <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
                 <div className="flex items-center justify-between px-2">
                   <span className="font-extrabold text-xs uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Confirmados ({eventos.filter(e => e.estadoPago === 'Anticipo').length})
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Confirmados ({activeEventos.filter(e => e.estadoPago === 'Anticipo').length})
                   </span>
                   <span className="text-[10px] bg-emerald-200/60 text-emerald-900 font-extrabold px-2 py-0.5 rounded-full">Anticipo Recibido</span>
                 </div>
 
                 <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
-                  {eventos.filter(e => e.estadoPago === 'Anticipo').length === 0 ? (
+                  {activeEventos.filter(e => e.estadoPago === 'Anticipo').length === 0 ? (
                     <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
                       Sin eventos confirmados
                     </div>
                   ) : (
-                    eventos.filter(e => e.estadoPago === 'Anticipo').map(ev => {
+                    activeEventos.filter(e => e.estadoPago === 'Anticipo').map(ev => {
                       const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
                       const montoAnt = ev.montoAnticipo || ev.montoPagado || 0
                       const pctAnt = ev.porcentajeAnticipo || (t.totalGeneral > 0 ? (montoAnt / t.totalGeneral) * 100 : 0)
@@ -847,7 +930,7 @@ export default function EventosSection() {
                               <p className="text-xs text-slate-500 font-medium mt-0.5">👤 {ev.cliente || 'Cliente General'}</p>
                             </div>
                             <span className="px-2 py-1 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded-lg shrink-0">
-                              📅 {ev.fecha ? formatDateES(ev.fecha) : 'Próximo'}
+                              📅 {ev.fecha ? formatDateES(ev.fecha) : 'Próximo'}{ev.hora ? ` 🕒 ${ev.hora} hrs` : ''}
                             </span>
                           </div>
 
@@ -875,7 +958,7 @@ export default function EventosSection() {
                           <div className="grid grid-cols-3 gap-1.5 pt-1">
                             <button
                               type="button"
-                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              onClick={() => handleOpenPrintModal(ev, 'cliente')}
                               className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-[11px] font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
                               title="Imprimir Propuesta Comercial"
                             >
@@ -917,18 +1000,18 @@ export default function EventosSection() {
               <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
                 <div className="flex items-center justify-between px-2">
                   <span className="font-extrabold text-xs uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                    <DollarSign className="w-4 h-4 text-indigo-600" /> Liquidados ({eventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).length})
+                    <DollarSign className="w-4 h-4 text-indigo-600" /> Liquidados ({activeEventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).length})
                   </span>
                   <span className="text-[10px] bg-indigo-200/60 text-indigo-900 font-extrabold px-2 py-0.5 rounded-full">Listo p/ Evento</span>
                 </div>
 
                 <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
-                  {eventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).length === 0 ? (
+                  {activeEventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).length === 0 ? (
                     <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
                       Sin eventos liquidados
                     </div>
                   ) : (
-                    eventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).map(ev => {
+                    activeEventos.filter(e => e.estadoPago === 'Pagado 100%' && !e.ventasGeneradas).map(ev => {
                       const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
                       return (
                         <div key={ev.id} className="bg-white p-4 rounded-2xl border border-indigo-200/80 shadow-2xs hover:shadow-md transition-all space-y-3 group">
@@ -951,7 +1034,7 @@ export default function EventosSection() {
                           <div className="grid grid-cols-3 gap-1.5 pt-1">
                             <button
                               type="button"
-                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              onClick={() => handleOpenPrintModal(ev, 'cliente')}
                               className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
                               title="Imprimir Propuesta Comercial"
                             >
@@ -985,18 +1068,18 @@ export default function EventosSection() {
               <div className="bg-slate-100/90 rounded-3xl p-4 border border-slate-200/80 flex flex-col space-y-3">
                 <div className="flex items-center justify-between px-2">
                   <span className="font-extrabold text-xs uppercase tracking-wider text-purple-700 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-purple-600" /> Inyectados a Caja ({eventos.filter(e => e.ventasGeneradas).length})
+                    <Sparkles className="w-4 h-4 text-purple-600" /> Inyectados a Caja ({activeEventos.filter(e => e.ventasGeneradas).length})
                   </span>
                   <span className="text-[10px] bg-purple-200/60 text-purple-900 font-extrabold px-2 py-0.5 rounded-full">Finalizados</span>
                 </div>
 
                 <div className="space-y-3 flex-1 overflow-y-auto max-h-[70vh] pr-1">
-                  {eventos.filter(e => e.ventasGeneradas).length === 0 ? (
+                  {activeEventos.filter(e => e.ventasGeneradas).length === 0 ? (
                     <div className="p-6 text-center text-slate-400 text-xs italic bg-white/50 rounded-2xl border border-dashed border-slate-200">
                       Sin eventos finalizados
                     </div>
                   ) : (
-                    eventos.filter(e => e.ventasGeneradas).map(ev => {
+                    activeEventos.filter(e => e.ventasGeneradas).map(ev => {
                       const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
                       return (
                         <div key={ev.id} className="bg-white p-4 rounded-2xl border border-purple-200/80 shadow-2xs hover:shadow-md transition-all space-y-3 group opacity-90">
@@ -1019,7 +1102,7 @@ export default function EventosSection() {
                           <div className="grid grid-cols-3 gap-1.5 pt-1">
                             <button
                               type="button"
-                              onClick={() => printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)}
+                              onClick={() => handleOpenPrintModal(ev, 'cliente')}
                               className="py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 cursor-pointer border border-indigo-200/60"
                               title="Imprimir Propuesta Comercial"
                             >
@@ -1061,7 +1144,7 @@ export default function EventosSection() {
                       pipelineTab === 'all' ? 'bg-purple-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Todas ({eventos.length})
+                    Todas ({activeEventos.length})
                   </button>
                   <button
                     type="button"
@@ -1213,7 +1296,7 @@ export default function EventosSection() {
                               </div>
                             </td>
                             <td className="px-6 py-4 text-slate-500 font-bold">
-                              {ev.fecha ? formatDateES(ev.fecha) : '-'}
+                              {ev.fecha ? formatDateES(ev.fecha) : '-'}{ev.hora ? ` (${ev.hora} hrs)` : ''}
                             </td>
                             <td className="px-6 py-4 text-slate-600 font-medium">
                               {ev.cliente || '-'}
@@ -1227,10 +1310,7 @@ export default function EventosSection() {
                             <td className="px-6 py-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
-                                  onClick={() => {
-                                    const t = calcEventoTotals(ev.items || [], productos, servicios, ev.descuento || 0, ev.impuesto || 0, ev.servicio || 0)
-                                    printCotizacionCliente(ev, perfilNegocio, t, productos, servicios)
-                                  }}
+                                  onClick={() => handleOpenPrintModal(ev, 'cliente')}
                                   className="bg-blue-50 text-blue-700 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer inline-flex items-center gap-1"
                                   title="Imprimir Propuesta Comercial para Cliente"
                                 >
@@ -1282,18 +1362,18 @@ export default function EventosSection() {
                 {viewOnly && (
                   <>
                      <button
-                      onClick={() => printCotizacion(editingId ? eventos.find(e => e.id === editingId) : null, productos, servicios, perfilNegocio)}
+                      onClick={() => {
+                        const currentEv = editingId ? eventos.find(e => e.id === editingId) : null
+                        if (currentEv) handleOpenPrintModal(currentEv, 'interna')
+                      }}
                       className="text-xs bg-slate-900 text-white px-4 py-2 rounded-xl font-bold hover:bg-slate-800 transition-colors shadow flex items-center gap-1 cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" /> HOJA INTERNA
                     </button>
                     <button
                       onClick={() => {
-                        const currentEv = eventos.find(e => e.id === editingId)
-                        if (currentEv) {
-                          const t = calcEventoTotals(currentEv.items || [], productos, servicios, currentEv.descuento || 0, currentEv.impuesto || 0, currentEv.servicio || 0)
-                          printCotizacionCliente(currentEv, perfilNegocio, t, productos, servicios)
-                        }
+                        const currentEv = editingId ? eventos.find(e => e.id === editingId) : null
+                        if (currentEv) handleOpenPrintModal(currentEv, 'cliente')
                       }}
                       className="text-xs bg-indigo-600 text-white px-4 py-2 rounded-xl font-extrabold hover:bg-indigo-700 transition-colors shadow flex items-center gap-1.5 cursor-pointer"
                       title="Imprimir Propuesta Comercial para Cliente"
@@ -1391,7 +1471,7 @@ export default function EventosSection() {
                       })()}
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
                     <div>
                       <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Nombre Evento</label>
                       <input
@@ -1413,6 +1493,16 @@ export default function EventosSection() {
                         disabled={viewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
                         required
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Hora Evento</label>
+                      <input
+                        type="time"
+                        value={hora}
+                        onChange={e => setHora(e.target.value)}
+                        disabled={viewOnly}
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
                       />
                     </div>
                     <div>
@@ -1695,34 +1785,55 @@ export default function EventosSection() {
                             let name = 'Eliminado'
                             let price = 0
                             let isServ = false
+                            let sObj = null
+                            let pObj = null
 
                             if (item.itemType === 'serv') {
-                              const s = servicios.find(x => x.id === item.prodId)
-                              if (s) {
-                                name = s.nombre
-                                price = s.precio
+                              sObj = servicios.find(x => x.id === item.prodId)
+                              if (sObj) {
+                                name = sObj.nombre
+                                price = sObj.precio
                                 isServ = true
                               }
                             } else {
-                              const p = productos.find(x => x.id === item.prodId)
-                              if (p) {
-                                name = p.nombre
-                                price = p.precio
+                              pObj = productos.find(x => x.id === item.prodId)
+                              if (pObj) {
+                                name = pObj.nombre
+                                price = pObj.precio
                               }
                             }
 
                             const itemDesc = item.descuento || 0
                             const subtotalOriginal = price * item.qty
                             const subtotal = subtotalOriginal * (1 - itemDesc / 100)
+                            const defaultDesc = isServ ? (sObj?.desc || sObj?.descripcion || '') : (pObj?.descripcion || pObj?.desc || '')
+                            const currentDesc = item.descripcion !== undefined ? item.descripcion : defaultDesc
 
                             return (
                               <tr key={item.id} className="hover:bg-slate-50/50 transition-colors">
-                                <td className="px-8 py-4">
-                                  <span className="font-bold text-slate-700">{name}</span>
-                                  {isServ && (
-                                    <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-teal-100 text-teal-700 ml-2">
-                                      Servicio
-                                    </span>
+                                <td className="px-8 py-4 max-w-sm">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-slate-700">{name}</span>
+                                    {isServ && (
+                                      <span className="px-2 py-0.5 rounded text-[9px] font-bold uppercase bg-teal-100 text-teal-700">
+                                        Servicio
+                                      </span>
+                                    )}
+                                  </div>
+                                  {viewOnly ? (
+                                    currentDesc ? (
+                                      <p className="text-[11px] text-slate-500 font-normal mt-0.5 leading-tight line-clamp-2 italic">
+                                        {currentDesc}
+                                      </p>
+                                    ) : null
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      value={currentDesc}
+                                      onChange={e => handleItemDescChange(item.id, e.target.value)}
+                                      placeholder="Descripción / detalle del concepto (opcional, para cotización)..."
+                                      className="w-full mt-0.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200/90 rounded-lg px-2 py-0.5 outline-none focus:border-purple-400 focus:bg-white placeholder:text-slate-400 font-normal transition-all"
+                                    />
                                   )}
                                 </td>
                                 <td className="px-8 py-4 text-center">
@@ -1782,15 +1893,47 @@ export default function EventosSection() {
                         )}
                       </tbody>
                       <tfoot className="bg-slate-50">
-                        <tr>
-                          <td colSpan="4" className="px-8 py-4 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
-                            Acomulado Inicial:
-                          </td>
-                          <td className="px-8 py-4 text-right font-bold text-lg text-slate-700">
-                            ${formatCurrency(totals.subtotal)}
-                          </td>
-                          {!viewOnly && <td></td>}
-                        </tr>
+                        {totals.descuentoItemsMonto > 0 ? (
+                          <>
+                            <tr>
+                              <td colSpan="4" className="px-8 py-3 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
+                                Subtotal Precio Lista:
+                              </td>
+                              <td className="px-8 py-3 text-right font-bold text-base text-slate-400 line-through">
+                                ${formatCurrency(totals.subtotalBruto)}
+                              </td>
+                              {!viewOnly && <td></td>}
+                            </tr>
+                            <tr>
+                              <td colSpan="4" className="px-8 py-3 text-right font-bold text-red-500 uppercase tracking-widest text-xs">
+                                Descuento Aplicado en Ítems:
+                              </td>
+                              <td className="px-8 py-3 text-right font-bold text-base text-red-500">
+                                -${formatCurrency(totals.descuentoItemsMonto)}
+                              </td>
+                              {!viewOnly && <td></td>}
+                            </tr>
+                            <tr>
+                              <td colSpan="4" className="px-8 py-3 text-right font-bold text-slate-700 uppercase tracking-widest text-xs">
+                                Subtotal Neto Ítems:
+                              </td>
+                              <td className="px-8 py-3 text-right font-bold text-lg text-slate-800">
+                                ${formatCurrency(totals.subtotal)}
+                              </td>
+                              {!viewOnly && <td></td>}
+                            </tr>
+                          </>
+                        ) : (
+                          <tr>
+                            <td colSpan="4" className="px-8 py-4 text-right font-bold text-slate-500 uppercase tracking-widest text-xs">
+                              Acumulado Inicial:
+                            </td>
+                            <td className="px-8 py-4 text-right font-bold text-lg text-slate-700">
+                              ${formatCurrency(totals.subtotal)}
+                            </td>
+                            {!viewOnly && <td></td>}
+                          </tr>
+                        )}
                         <tr>
                           <td colSpan="4" className="px-8 py-4 text-right">
                             <div className="flex items-center justify-end gap-2">
@@ -1803,7 +1946,7 @@ export default function EventosSection() {
                                   min="0"
                                   max="100"
                                   value={descuentoPct}
-                                  onChange={e => setDescuentoPct(parseFloat(e.target.value) || 0)}
+                                  onChange={e => setDescuentoPct(e.target.value)}
                                   disabled={viewOnly}
                                   placeholder="0"
                                   className="w-16 px-2 py-1 text-xs text-right border border-slate-300 rounded outline-none focus:border-purple-500 text-red-500 font-bold"
@@ -1828,7 +1971,7 @@ export default function EventosSection() {
                                   type="number"
                                   min="0"
                                   value={impuestoPct}
-                                  onChange={e => setImpuestoPct(parseFloat(e.target.value) || 0)}
+                                  onChange={e => setImpuestoPct(e.target.value)}
                                   disabled={viewOnly}
                                   placeholder="16"
                                   className="w-16 px-2 py-1 text-xs text-right border border-slate-300 rounded outline-none focus:border-purple-500 text-slate-700 font-bold"
@@ -1861,7 +2004,7 @@ export default function EventosSection() {
                                   type="number"
                                   min="0"
                                   value={servicioPct}
-                                  onChange={e => setServicioPct(parseFloat(e.target.value) || 0)}
+                                  onChange={e => setServicioPct(e.target.value)}
                                   disabled={viewOnly}
                                   placeholder="0"
                                   className="w-16 px-2 py-1 text-xs text-right border border-slate-300 rounded outline-none focus:border-purple-500 text-slate-700 font-bold"
@@ -2629,6 +2772,164 @@ export default function EventosSection() {
           </div>
         )
       })()}
+
+      {/* Modal Opciones de Impresión de Cotización */}
+      {printModal.open && printModal.evento && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200 no-print">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100 space-y-6 animate-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-start border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-indigo-50 text-indigo-600 rounded-2xl">
+                  <Printer className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-slate-800 text-lg">Imprimir Cotización</h3>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {printModal.evento.folio || 'Sin Folio'} • {printModal.evento.cliente || 'Cliente General'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintModal(prev => ({ ...prev, open: false }))}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-5">
+              {/* Opción 1: Incluir Descripción de Conceptos */}
+              <div>
+                <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                  1. Detalle de Conceptos / Descripción
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintModal(prev => ({ ...prev, showDescriptions: true }))
+                      setShowDescriptionsPref(true)
+                      try { localStorage.setItem('costmaster_print_quote_show_desc', 'true') } catch {}
+                    }}
+                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                      printModal.showDescriptions
+                        ? 'border-indigo-600 bg-indigo-50/70 text-indigo-950 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <AlignLeft className="w-4 h-4 text-indigo-600" /> Con Descripción
+                      </span>
+                      {printModal.showDescriptions && <span className="w-2.5 h-2.5 bg-indigo-600 rounded-full"></span>}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-tight">
+                      Muestra el nombre del platillo o servicio junto con su descripción o notas.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintModal(prev => ({ ...prev, showDescriptions: false }))
+                      setShowDescriptionsPref(false)
+                      try { localStorage.setItem('costmaster_print_quote_show_desc', 'false') } catch {}
+                    }}
+                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                      !printModal.showDescriptions
+                        ? 'border-slate-800 bg-slate-100 text-slate-900 shadow-xs'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <List className="w-4 h-4 text-slate-700" /> Sin Descripción
+                      </span>
+                      {!printModal.showDescriptions && <span className="w-2.5 h-2.5 bg-slate-800 rounded-full"></span>}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-tight">
+                      Diseño compacto: solo muestra los nombres y subtotales de cada concepto.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {/* Opción 2: Formato de Documento */}
+              <div>
+                <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                  2. Tipo de Formato de Impresión
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPrintModal(prev => ({ ...prev, docType: 'cliente' }))}
+                    className={`p-3 rounded-2xl border-2 transition-all text-left cursor-pointer flex items-center justify-between ${
+                      printModal.docType === 'cliente'
+                        ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <div>
+                        <span className="font-black text-xs block">Propuesta Cliente</span>
+                        <span className="text-[10px] text-slate-400">PDF formal con firmas</span>
+                      </div>
+                    </div>
+                    {printModal.docType === 'cliente' && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPrintModal(prev => ({ ...prev, docType: 'interna' }))}
+                    className={`p-3 rounded-2xl border-2 transition-all text-left cursor-pointer flex items-center justify-between ${
+                      printModal.docType === 'interna'
+                        ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Printer className="w-4 h-4 text-slate-600 shrink-0" />
+                      <div>
+                        <span className="font-black text-xs block">Hoja Interna</span>
+                        <span className="text-[10px] text-slate-400">Control operativo</span>
+                      </div>
+                    </div>
+                    {printModal.docType === 'interna' && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Resumen Informativo */}
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80 flex items-center justify-between text-xs">
+                <span className="text-slate-500 font-medium">Conceptos incluidos en cotización:</span>
+                <span className="font-extrabold text-slate-800 bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">
+                  {printModal.evento.items?.length || 0} ítems
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setPrintModal(prev => ({ ...prev, open: false }))}
+                className="px-5 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleExecutePrint}
+                className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-md shadow-indigo-100 transition-all cursor-pointer flex items-center gap-2 uppercase tracking-wider"
+              >
+                <Printer className="w-4 h-4" /> Generar e Imprimir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <DeleteModal
         open={deleteModal.open}

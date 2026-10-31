@@ -32,7 +32,7 @@ const TABS = [
 const FOOD_COST_META_DEFAULT = 30
 const FOOD_COST_CRITICO = 35
 
-export default function FinanzasSection() {
+export default function FinanzasSection({ dateFilter: propDateFilter, onDateFilterChange }) {
   const {
     ventasLog, productos, compras, gastos, mermas, descuentosAplicados, descuentos,
     perfilNegocio, insumos, presentaciones, configFinanzas, setConfigFinanzas, showMessage, nominas,
@@ -51,7 +51,9 @@ export default function FinanzasSection() {
   }, [fetchVentasLog, fetchCompras, fetchGastos, fetchMermas, fetchDescuentosAplicados, fetchNominas])
 
   const [tab, setTab] = useState('foodcost')
-  const [dateFilter, setDateFilter] = useState(null)
+  const [localDateFilter, setLocalDateFilter] = useState(null)
+  const dateFilter = propDateFilter !== undefined ? propDateFilter : localDateFilter
+  const setDateFilter = onDateFilterChange || setLocalDateFilter
 
   // Config form
   const [metaFoodCost, setMetaFoodCost] = useState('')

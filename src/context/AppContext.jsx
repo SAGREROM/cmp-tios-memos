@@ -147,8 +147,8 @@ export function AppProvider({ children }) {
     const unsubs = [
       onSnapshot(collection(db, 'insumos'), (snap) => setInsumos(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() }))))),
       onSnapshot(collection(db, 'presentaciones'), (snap) => setPresentaciones(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() }))))),
-      onSnapshot(collection(db, 'subRecetas'), (snap) => setSubRecetas(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() }))))),
-      onSnapshot(collection(db, 'productos'), (snap) => setProductos(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() }))))),
+      onSnapshot(collection(db, 'subRecetas'), (snap) => setSubRecetas(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado')))),
+      onSnapshot(collection(db, 'productos'), (snap) => setProductos(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado')))),
       onSnapshot(collection(db, 'proveedores'), (snap) => setProveedores(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() }))))),
       onSnapshot(collection(db, 'clientes'), (snap) => setClientes(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() }))))),
       onSnapshot(collection(db, 'areas'), (snap) => {
@@ -165,17 +165,19 @@ export function AppProvider({ children }) {
       onSnapshot(collection(db, 'grupos'), (snap) => setCustomGrupos(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'grupos_eliminados'), (snap) => setDeletedGrupos(snap.docs.map(d => (d.data().nombre || d.id).toLowerCase().trim()))),
       onSnapshot(collection(db, 'servicios'), (snap) => setServicios(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
-      // Real-time listeners for WMS / Requisiciones
+      // Real-time listeners for WMS / Requisiciones & Compras / Gastos
       onSnapshot(collection(db, 'requisiciones'), (snap) => setRequisiciones(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'ordenesCompra'), (snap) => setOrdenesCompra(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'lotes'), (snap) => setLotes(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'recepciones'), (snap) => setRecepciones(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'producciones'), (snap) => setProducciones(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'cortesCaja'), (snap) => setCortesCaja(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'comandas'), (snap) => setComandas(snap.docs.map(d => ({ id: d.id, ...d.data() })))),
+      onSnapshot(collection(db, 'comandas'), (snap) => setComandas(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'compras'), (snap) => setCompras(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'gastos'), (snap) => setGastos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       // Single-doc listeners (1 read each, negligible)
       onSnapshot(doc(db, 'config', 'mermas'), (docSnap) => setConfigMermas(docSnap.exists() ? docSnap.data() : {})),
       onSnapshot(doc(db, 'config', 'finanzas'), (docSnap) => setConfigFinanzas(docSnap.exists() ? docSnap.data() : {})),
@@ -188,7 +190,7 @@ export function AppProvider({ children }) {
   // Invalidate cache for a collection (called after add/update/delete)
   const invalidateCache = useCallback((collName) => {
     Object.keys(fetchCache).forEach(key => {
-      if (key.startsWith(collName + '|')) delete fetchCache[key];
+      delete fetchCache[key];
     });
   }, []);
 
@@ -273,14 +275,153 @@ export function AppProvider({ children }) {
         setInsumos(prev => prev.filter(i => !emptyInsumoIds.includes(i.id)))
       }
 
+      // 2.5 Delete any orphaned or empty presentaciones whose base insumo was deleted or has empty name
+      const presSnap = await getDocs(collection(db, 'presentaciones'))
+      const validInsumosList = insumosSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(ins => ins.nombre && ins.nombre.trim() && !emptyInsumoIds.includes(ins.id))
+      const validInsumoIds = new Set(validInsumosList.map(i => i.id))
+      const emptyPresIds = []
+
+      for (const d of presSnap.docs) {
+        const pres = { id: d.id, ...d.data() }
+        const pName = (pres.nombre || pres.nombrePresentacion || '').trim()
+        if (!pName) {
+          emptyPresIds.push(pres.id)
+          await deleteDoc(doc(db, 'presentaciones', pres.id)).catch(err => console.error(err))
+          continue
+        }
+
+        // Try to match base insumo if insumoId is missing or invalid
+        let matchingIns = validInsumosList.find(i => i.id === pres.insumoId)
+        if (!matchingIns) {
+          const pNameLower = pName.toLowerCase()
+          matchingIns = validInsumosList.find(i => {
+            const iName = (i.nombre || '').trim().toLowerCase()
+            return iName && (iName === pNameLower || pNameLower.includes(iName) || iName.includes(pNameLower))
+          })
+          if (matchingIns) {
+            pres.insumoId = matchingIns.id
+            await setDoc(doc(db, 'presentaciones', pres.id), { ...pres, insumoId: matchingIns.id }).catch(err => console.error(err))
+          }
+        }
+
+        if (!pres.insumoId || !validInsumoIds.has(pres.insumoId)) {
+          emptyPresIds.push(pres.id)
+          await deleteDoc(doc(db, 'presentaciones', pres.id)).catch(err => console.error(err))
+        }
+      }
+
+      if (emptyPresIds.length > 0) {
+        setPresentaciones(prev => prev.filter(p => !emptyPresIds.includes(p.id)))
+        invalidateCache('presentaciones')
+      }
+
+      // 2.8 Restore missing presentaciones for active insumos that currently have 0 presentaciones
+      const freshPresSnap = await getDocs(collection(db, 'presentaciones'))
+      const currentPresList = freshPresSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+      const insumosWithPres = new Set(currentPresList.map(p => p.insumoId).filter(Boolean))
+      
+      let restoredPresCount = 0
+
+      for (const d of insumosSnap.docs) {
+        const ins = { id: d.id, ...d.data() }
+        if (!ins.nombre || !ins.nombre.trim() || emptyInsumoIds.includes(ins.id)) continue
+
+        if (!insumosWithPres.has(ins.id)) {
+          // Insumo has NO presentation! Reconstruct from past purchases or master fields
+          const matchingCompras = allCompras.filter(c => Array.isArray(c.items) && c.items.some(item => 
+            item.insumoId === ins.id || (item.name && item.name.trim().toLowerCase() === ins.nombre.trim().toLowerCase())
+          ))
+
+          const createdKeys = new Set()
+
+          if (matchingCompras.length > 0) {
+            for (const c of matchingCompras) {
+              const items = (c.items || []).filter(item => item.insumoId === ins.id || (item.name && item.name.trim().toLowerCase() === ins.nombre.trim().toLowerCase()))
+              for (const item of items) {
+                const pName = (item.name || ins.nombre).trim()
+                const pProv = (item.prov || c.prov || ins.proveedor || 'Proveedor General').trim()
+                const comboKey = `${ins.id}_${pName.toLowerCase()}_${pProv.toLowerCase()}`
+                if (!createdKeys.has(comboKey)) {
+                  createdKeys.add(comboKey)
+                  const newPresId = 'pres_' + Date.now() + '_' + Math.floor(Math.random() * 10000)
+                  const restoredPresDoc = {
+                    id: newPresId,
+                    insumoId: ins.id,
+                    nombre: pName,
+                    prov: pProv,
+                    proveedorId: pProv,
+                    rendimiento: 1,
+                    costo: parseFloat(item.costoUnitario || item.precio || ins.costoPromedio || ins.costo) || 0,
+                    grupo: ins.grupo || 'Por Clasificar',
+                    unidad: item.unit || item.unidad || ins.unidad || 'kg',
+                    esRegistroRapido: false,
+                    completado: true,
+                    origen: 'restored_missing'
+                  }
+                  await setDoc(doc(db, 'presentaciones', newPresId), restoredPresDoc).catch(err => console.error(err))
+                  restoredPresCount++
+                }
+              }
+            }
+          }
+
+          if (createdKeys.size === 0) {
+            // Reconstruct default presentation from insumo master fields
+            const newPresId = 'pres_' + Date.now() + '_' + Math.floor(Math.random() * 10000)
+            const restoredPresDoc = {
+              id: newPresId,
+              insumoId: ins.id,
+              nombre: ins.nombre.trim(),
+              prov: ins.proveedor || 'Proveedor General',
+              proveedorId: ins.proveedor || 'Proveedor General',
+              rendimiento: 1,
+              costo: parseFloat(ins.costoPromedio || ins.costo) || 0,
+              grupo: ins.grupo || 'Por Clasificar',
+              unidad: ins.unidad || 'kg',
+              esRegistroRapido: false,
+              completado: true,
+              origen: 'restored_missing'
+            }
+            await setDoc(doc(db, 'presentaciones', newPresId), restoredPresDoc).catch(err => console.error(err))
+            restoredPresCount++
+          }
+        }
+      }
+
+      // 2.9 Synchronize Groups between Insumos and Presentaciones
+      const syncPresSnap = await getDocs(collection(db, 'presentaciones'))
+      const syncInsumosSnap = await getDocs(collection(db, 'insumos'))
+
+      const syncInsumosMap = new Map(syncInsumosSnap.docs.map(d => [d.id, { id: d.id, ...d.data() }]))
+
+      for (const d of syncPresSnap.docs) {
+        const pres = { id: d.id, ...d.data() }
+        const linkedIns = syncInsumosMap.get(pres.insumoId)
+
+        const presGroup = pres.grupo || pres.categoria
+        const insGroup = linkedIns ? (linkedIns.grupo || linkedIns.categoria) : null
+
+        if (insGroup && insGroup !== 'Por Clasificar' && presGroup !== insGroup) {
+          await setDoc(doc(db, 'presentaciones', pres.id), { ...pres, grupo: insGroup }).catch(err => console.error(err))
+        } else if (presGroup && presGroup !== 'Por Clasificar' && linkedIns && (!insGroup || insGroup === 'Por Clasificar')) {
+          const updatedIns = { ...linkedIns, grupo: presGroup, categoria: presGroup }
+          syncInsumosMap.set(linkedIns.id, updatedIns)
+          await setDoc(doc(db, 'insumos', linkedIns.id), updatedIns).catch(err => console.error(err))
+        }
+      }
+
+      if (restoredPresCount > 0) {
+        invalidateCache('presentaciones')
+      }
+
       // 3. Sync all insumo price histories with recorded purchases matching their presentations
       await syncInsumoPriceHistory(null, null, allCompras)
 
       if (!silent) {
-        if (deletedComprasCount > 0 || cleanedInsumosCount > 0 || emptyInsumoIds.length > 0) {
-          showMessage(`🧹 Limpieza realizada: ${deletedComprasCount} compras duplicadas, ${emptyInsumoIds.length} insumos vacíos eliminados y ${cleanedInsumosCount} historiales corregidos.`, 'success')
+        if (deletedComprasCount > 0 || cleanedInsumosCount > 0 || emptyInsumoIds.length > 0 || restoredPresCount > 0) {
+          showMessage(`🧹 Limpieza realizada: ${restoredPresCount} presentaciones recuperadas, ${deletedComprasCount} compras duplicadas, ${emptyInsumoIds.length} insumos vacíos eliminados.`, 'success')
         } else {
-          showMessage('No se encontraron compras ni historiales duplicados.', 'info')
+          showMessage('No se encontraron compras ni historiales duplicados y todas las presentaciones están intactas.', 'info')
         }
       }
     } catch (err) {
@@ -394,8 +535,13 @@ export function AppProvider({ children }) {
             if (!matchingPres && itemNameLower) {
               matchingPres = presList.find(p => (p.nombre || '').toLowerCase().trim() === itemNameLower)
             }
+            if (!matchingPres && itemNameLower) {
+              matchingPres = presList.find(p => {
+                const pName = (p.nombre || '').toLowerCase().trim()
+                return pName && (pName.includes(itemNameLower) || itemNameLower.includes(pName))
+              })
+            }
 
-            // Direct insumoId match is valid ONLY IF matchingPres exists OR item.name matches core words of ins.nombre
             let isDirectInsumoMatch = false
             if (itemInsumoId && String(itemInsumoId) === String(ins.id)) {
               if (matchingPres || !itemNameLower || checkWordsMatch(itemNameLower)) {
@@ -414,31 +560,27 @@ export function AppProvider({ children }) {
               let baseQtyTotal = rawQty
 
               if (matchingPres && rend > 1) {
-                const presPkgCost = parseFloat(matchingPres.costo ?? matchingPres.precioCompra ?? matchingPres.costoCompra ?? 0)
-                const presUnitCost = presPkgCost > 0 ? (presPkgCost / rend) : 0
-
-                if (presUnitCost > 0 && Math.abs(rawPrice - presUnitCost) < 0.1) {
-                  // rawPrice is ALREADY the unit price ($2.20 per piece)
-                  basePriceUnit = rawPrice
-                  baseQtyTotal = rawQty
-                } else if (rawPrice > presUnitCost * 1.5 || rawPrice > 5) {
-                  // rawPrice is the package cost ($66.00 per cartera)
-                  basePriceUnit = rawPrice / rend
-                  baseQtyTotal = rawQty * rend
-                }
+                basePriceUnit = rawPrice / rend
+                baseQtyTotal = rawQty < rend ? rawQty * rend : rawQty
               }
 
               const folioVal = compra.concepto || compra.folio || compra.id || ''
               const provVal = compra.prov || compra.proveedor || ''
               const fechaVal = compra.fecha || ''
+              const presDisplayName = matchingPres 
+                ? (matchingPres.nombre || matchingPres.nombrePresentacion || ins.nombre)
+                : (item.name || ins.nombre)
 
               freshHistory.push({
                 fecha: fechaVal,
                 precio: parseFloat(basePriceUnit.toFixed(2)),
                 cantidad: baseQtyTotal,
+                cantidadOriginal: rawQty,
+                unidadOriginal: item.unit || item.unidad || (matchingPres ? matchingPres.unidad : ins.unidad) || 'pza',
+                presentacion: presDisplayName,
                 proveedor: provVal,
                 folio: folioVal,
-                unidad: ins.unidad || ins.unidadBase || 'pz'
+                unidad: ins.unidad || ins.unidadBase || 'kg'
               })
             }
           })
@@ -536,7 +678,7 @@ export function AppProvider({ children }) {
           costoPromedio: parseFloat(costoProm.toFixed(2)),
           costo: parseFloat(finalCostoNeto.toFixed(2)),
           total: parseFloat(finalTotal.toFixed(2)),
-          historialPrecios: combinedHistory
+          historialPrecios: deduplicatedHistory
         }
 
         await setDoc(doc(db, 'insumos', ins.id), updatedIns).catch(err => console.error(err))
@@ -583,7 +725,7 @@ export function AppProvider({ children }) {
       : query(collection(db, collName));
 
     const snap = await getDocs(q);
-    const data = snap.docs.map(d => d.data());
+    const data = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado');
     fetchCache[key] = { data, ts: Date.now() };
     setter(data);
     return data;
@@ -652,6 +794,125 @@ export function AppProvider({ children }) {
     return recalcularCascada(insumos, subRecetas, productos);
   }, [insumos, subRecetas, productos]);
 
+  // ── Auto-heal recipe items (Productos & SubRecetas) whose ID changed or is missing ──
+  useEffect(() => {
+    if (!insumos.length && !subRecetas.length) return;
+
+    productos.forEach(prod => {
+      if (!Array.isArray(prod.items) || prod.items.length === 0) return;
+      let prodChanged = false;
+      const healedItems = prod.items.map(item => {
+        const itemId = item.id || item.subRecetaId || item.insumoId;
+        const targetName = (item.nombre || item.name || itemId || '').trim().toLowerCase();
+
+        // Try direct subReceta match
+        let matchedSub = subRecetas.find(s => String(s.id).trim() === String(itemId).trim() || String(s.id).trim() === String(item.subRecetaId).trim());
+        if (!matchedSub && targetName) {
+          matchedSub = subRecetas.find(s => (s.nombre || '').trim().toLowerCase() === targetName);
+        }
+
+        if (matchedSub) {
+          if (item.id !== matchedSub.id || item.subRecetaId !== matchedSub.id || item.tipo !== 'sub' || item.nombre !== matchedSub.nombre) {
+            prodChanged = true;
+            const newItem = {
+              ...item,
+              id: matchedSub.id,
+              subRecetaId: matchedSub.id,
+              nombre: matchedSub.nombre,
+              tipo: 'sub'
+            };
+            delete newItem.insumoId;
+            return newItem;
+          }
+          return item;
+        }
+
+        // Try direct insumo match
+        let matchedIns = insumos.find(i => String(i.id).trim() === String(itemId).trim() || String(i.id).trim() === String(item.insumoId).trim());
+        if (!matchedIns && targetName) {
+          matchedIns = insumos.find(i => (i.nombre || '').trim().toLowerCase() === targetName);
+        }
+
+        if (matchedIns) {
+          if (item.id !== matchedIns.id || item.insumoId !== matchedIns.id || item.tipo !== 'ins' || item.nombre !== matchedIns.nombre) {
+            prodChanged = true;
+            const newItem = {
+              ...item,
+              id: matchedIns.id,
+              insumoId: matchedIns.id,
+              nombre: matchedIns.nombre,
+              tipo: 'ins'
+            };
+            delete newItem.subRecetaId;
+            return newItem;
+          }
+          return item;
+        }
+
+        return item;
+      });
+
+      if (prodChanged) {
+        setDoc(doc(db, 'productos', prod.id), { ...prod, items: healedItems }).catch(err => console.error('Error auto-healing product recipe:', err));
+      }
+    });
+
+    subRecetas.forEach(sub => {
+      if (!Array.isArray(sub.items) || sub.items.length === 0) return;
+      let subChanged = false;
+      const healedItems = sub.items.map(item => {
+        const itemId = item.id || item.insumoId || item.subRecetaId;
+        const targetName = (item.nombre || item.name || itemId || '').trim().toLowerCase();
+
+        let matchedSub = subRecetas.find(s => String(s.id).trim() === String(itemId).trim() || String(s.id).trim() === String(item.subRecetaId).trim());
+        if (!matchedSub && targetName) {
+          matchedSub = subRecetas.find(s => (s.nombre || '').trim().toLowerCase() === targetName);
+        }
+        if (matchedSub) {
+          if (item.id !== matchedSub.id || item.subRecetaId !== matchedSub.id || item.tipo !== 'sub' || item.nombre !== matchedSub.nombre) {
+            subChanged = true;
+            const newItem = {
+              ...item,
+              id: matchedSub.id,
+              subRecetaId: matchedSub.id,
+              nombre: matchedSub.nombre,
+              tipo: 'sub'
+            };
+            delete newItem.insumoId;
+            return newItem;
+          }
+          return item;
+        }
+
+        let matchedIns = insumos.find(i => String(i.id).trim() === String(itemId).trim() || String(i.id).trim() === String(item.insumoId).trim());
+        if (!matchedIns && targetName) {
+          matchedIns = insumos.find(i => (i.nombre || '').trim().toLowerCase() === targetName);
+        }
+        if (matchedIns) {
+          if (item.id !== matchedIns.id || item.insumoId !== matchedIns.id || item.tipo !== 'ins' || item.nombre !== matchedIns.nombre) {
+            subChanged = true;
+            const newItem = {
+              ...item,
+              id: matchedIns.id,
+              insumoId: matchedIns.id,
+              nombre: matchedIns.nombre,
+              tipo: 'ins'
+            };
+            delete newItem.subRecetaId;
+            return newItem;
+          }
+          return item;
+        }
+
+        return item;
+      });
+
+      if (subChanged) {
+        setDoc(doc(db, 'subRecetas', sub.id), { ...sub, items: healedItems }).catch(err => console.error('Error auto-healing subrecipe:', err));
+      }
+    });
+  }, [insumos, subRecetas, productos]);
+
   // CRUD helpers writing directly to Firestore
   const addInsumo = useCallback(async (data) => {
     const id = 'ins_' + Date.now();
@@ -662,31 +923,50 @@ export function AppProvider({ children }) {
   }, [showMessage]);
 
   const updateInsumo = useCallback(async (id, data) => {
-    const updatedData = { ...data, id, completado: true };
-    setDoc(doc(db, 'insumos', id), updatedData).catch(err => console.error("Error updating insumo:", err));
+    const existingIns = (insumosRef.current || []).find(i => i.id === id) || {};
+    const finalGroup = data.grupo || data.categoria || existingIns.grupo || existingIns.categoria || 'Abarrotes';
+    const updatedData = { 
+      ...existingIns, 
+      ...data, 
+      id, 
+      grupo: finalGroup, 
+      categoria: finalGroup, 
+      completado: true, 
+      esRegistroRapido: false 
+    };
+    await setDoc(doc(db, 'insumos', id), updatedData).catch(err => console.error("Error updating insumo:", err));
 
-    if (data.grupo) {
-      const linkedPres = (presentacionesRef.current || []).filter(p => p.insumoId === id);
-      linkedPres.forEach(p => {
-        setDoc(doc(db, 'presentaciones', p.id), { ...p, grupo: data.grupo, completado: true })
-          .catch(err => console.error("Error updating presentacion grupo:", err));
-      });
-    }
+    const targetName = (existingIns.nombre || data.nombre || '').trim().toLowerCase();
+    const linkedPres = (presentacionesRef.current || []).filter(p => 
+      p.insumoId === id || 
+      (targetName && (p.nombre || '').trim().toLowerCase() === targetName) ||
+      (targetName && (p.nombre || '').trim().toLowerCase().includes(targetName)) ||
+      (targetName && targetName.includes((p.nombre || '').trim().toLowerCase()))
+    );
+
+    linkedPres.forEach(p => {
+      setDoc(doc(db, 'presentaciones', p.id), { 
+        ...p, 
+        insumoId: id, 
+        grupo: finalGroup, 
+        categoria: finalGroup, 
+        completado: true, 
+        esRegistroRapido: false 
+      }).catch(err => console.error("Error updating presentacion grupo:", err));
+    });
 
     showMessage('Insumo actualizado exitosamente.');
   }, [showMessage]);
 
   const addPresentacion = useCallback(async (data) => {
     const id = 'pres_' + Date.now();
-    const newItem = { ...data, id };
+    const newItem = { ...data, id, completado: true, esRegistroRapido: false };
     const updatedPres = [...presentacionesRef.current, newItem];
     let updatedInsumos = recalcularCostosInsumo(data.insumoId, insumosRef.current, updatedPres);
     let updatedInsumoItem = updatedInsumos.find(i => i.id === data.insumoId);
 
     if (data.grupo && data.grupo !== 'Por Clasificar' && updatedInsumoItem) {
-      if (!updatedInsumoItem.grupo || updatedInsumoItem.grupo === 'Por Clasificar' || !updatedInsumoItem.categoria || updatedInsumoItem.categoria === 'Por Clasificar') {
-        updatedInsumoItem = { ...updatedInsumoItem, grupo: data.grupo, categoria: data.grupo };
-      }
+      updatedInsumoItem = { ...updatedInsumoItem, grupo: data.grupo, categoria: data.grupo, completado: true, esRegistroRapido: false };
     }
 
     setDoc(doc(db, 'presentaciones', id), newItem).catch(err => console.error(err));
@@ -699,21 +979,63 @@ export function AppProvider({ children }) {
   }, [showMessage, syncInsumoPriceHistory]);
 
   const updatePresentacion = useCallback(async (id, data) => {
-    const updatedPres = presentacionesRef.current.map(p => p.id === id ? { ...data, id } : p);
-    let updatedInsumos = recalcularCostosInsumo(data.insumoId, insumosRef.current, updatedPres);
-    let updatedInsumoItem = updatedInsumos.find(i => i.id === data.insumoId);
+    const existingPres = (presentacionesRef.current || []).find(p => p.id === id) || {};
+    const finalGroup = data.grupo || data.categoria || existingPres.grupo || existingPres.categoria || 'Abarrotes';
+    const fullPres = { 
+      ...existingPres, 
+      ...data, 
+      id, 
+      grupo: finalGroup, 
+      categoria: finalGroup, 
+      completado: true, 
+      esRegistroRapido: false 
+    };
 
-    if (data.grupo && data.grupo !== 'Por Clasificar' && updatedInsumoItem) {
-      if (!updatedInsumoItem.grupo || updatedInsumoItem.grupo === 'Por Clasificar' || !updatedInsumoItem.categoria || updatedInsumoItem.categoria === 'Por Clasificar') {
-        updatedInsumoItem = { ...updatedInsumoItem, grupo: data.grupo, categoria: data.grupo };
+    let targetInsumo = (insumosRef.current || []).find(i => i.id === fullPres.insumoId);
+    if (!targetInsumo && fullPres.nombre) {
+      const pName = fullPres.nombre.trim().toLowerCase();
+      targetInsumo = (insumosRef.current || []).find(i => {
+        const iName = (i.nombre || '').trim().toLowerCase();
+        return iName && (iName === pName || pName.includes(iName) || iName.includes(pName));
+      });
+      if (targetInsumo) {
+        fullPres.insumoId = targetInsumo.id;
       }
     }
 
-    setDoc(doc(db, 'presentaciones', id), { ...data, id }).catch(err => console.error(err));
-    if (updatedInsumoItem) {
-      setDoc(doc(db, 'insumos', data.insumoId), updatedInsumoItem).catch(err => console.error(err));
+    if (targetInsumo) {
+      targetInsumo = { 
+        ...targetInsumo, 
+        grupo: finalGroup, 
+        categoria: finalGroup, 
+        completado: true, 
+        esRegistroRapido: false 
+      };
+      await setDoc(doc(db, 'insumos', targetInsumo.id), targetInsumo).catch(err => console.error(err));
     }
-    await syncInsumoPriceHistory(data.insumoId, updatedPres);
+
+    const updatedPres = (presentacionesRef.current || []).map(p => p.id === id ? fullPres : p);
+    const targetInsumoId = fullPres.insumoId;
+    let updatedInsumos = targetInsumoId ? recalcularCostosInsumo(targetInsumoId, insumosRef.current, updatedPres) : insumosRef.current;
+    let updatedInsumoItem = targetInsumoId ? updatedInsumos.find(i => i.id === targetInsumoId) : null;
+
+    if (updatedInsumoItem) {
+      updatedInsumoItem = { 
+        ...updatedInsumoItem, 
+        grupo: finalGroup, 
+        categoria: finalGroup, 
+        completado: true, 
+        esRegistroRapido: false 
+      };
+    }
+
+    await setDoc(doc(db, 'presentaciones', id), fullPres).catch(err => console.error(err));
+    if (updatedInsumoItem && targetInsumoId) {
+      await setDoc(doc(db, 'insumos', targetInsumoId), updatedInsumoItem).catch(err => console.error(err));
+    }
+    if (targetInsumoId) {
+      await syncInsumoPriceHistory(targetInsumoId, updatedPres);
+    }
     showMessage('Presentación actualizada.');
   }, [showMessage, syncInsumoPriceHistory]);
 
@@ -1365,17 +1687,32 @@ export function AppProvider({ children }) {
     };
 
     const onDemandSetters = {
-      compra: setCompras, gasto: setGastos, venta: setVentasLog,
-      inventario: setInventarios, formatoInventario: setFormatosInventario,
-      merma: setMermas, descuentoAplicado: setDescuentosAplicados,
-      comanda: setComandas, turno: setTurnos, nomina: setNominas,
-      ordenCompra: setOrdenesCompra, lote: setLotes,
-      recepcion: setRecepciones, requisicion: setRequisiciones,
-      produccion: setProducciones,
+      compra: setCompras, compras: setCompras,
+      gasto: setGastos, gastos: setGastos,
+      venta: setVentasLog, ventasLog: setVentasLog,
+      inventario: setInventarios, inventarios: setInventarios,
+      formatoInventario: setFormatosInventario, formatosInventario: setFormatosInventario,
+      merma: setMermas, mermas: setMermas,
+      descuentoAplicado: setDescuentosAplicados, descuentosAplicados: setDescuentosAplicados,
+      comanda: setComandas, comandas: setComandas,
+      turno: setTurnos, turnos: setTurnos,
+      nomina: setNominas, nominas: setNominas,
+      ordenCompra: setOrdenesCompra, ordenesCompra: setOrdenesCompra,
+      lote: setLotes, lotes: setLotes,
+      recepcion: setRecepciones, recepciones: setRecepciones,
+      requisicion: setRequisiciones, requisiciones: setRequisiciones,
+      produccion: setProducciones, producciones: setProducciones,
     };
 
     const collName = collectionMap[type];
     if (!collName) return;
+
+    const softDeletedData = {
+      eliminado: true,
+      eliminada: true,
+      estado: 'eliminado',
+      fechaEliminacion: new Date().toISOString()
+    };
 
     if (type === 'presentacion') {
       const pres = presentacionesRef.current.find(p => p.id === id);
@@ -1384,23 +1721,76 @@ export function AppProvider({ children }) {
         const updatedInsumos = recalcularCostosInsumo(pres.insumoId, insumosRef.current, updatedPres);
         const updatedInsumoItem = updatedInsumos.find(i => i.id === pres.insumoId);
 
-        deleteDoc(doc(db, 'presentaciones', id)).catch(err => console.error(err));
+        await setDoc(doc(db, 'presentaciones', id), softDeletedData, { merge: true }).catch(err => console.error(err));
         if (updatedInsumoItem) {
           setDoc(doc(db, 'insumos', pres.insumoId), updatedInsumoItem).catch(err => console.error(err));
         }
       }
     } else {
-      deleteDoc(doc(db, collName, id)).catch(err => console.error(err));
+      await setDoc(doc(db, collName, id), softDeletedData, { merge: true }).catch(err => console.error(err));
+    }
+
+    // Cross-deletion for payroll records (If deleting a compra/gasto related to nómina, soft-delete matching nominas, and vice versa)
+    if (type === 'compra' || type === 'compras' || type === 'gasto' || type === 'gastos') {
+      const targetItem = (type.includes('compra') ? compras : gastos).find(i => i.id === id)
+      const conceptStr = (targetItem?.concepto || targetItem?.subcategoria || targetItem?.notas || '').toLowerCase()
+      if (conceptStr.includes('nómina') || conceptStr.includes('nomina')) {
+        // Soft delete all active nominas matching date or period
+        try {
+          const nomSnap = await getDocs(collection(db, 'nominas'))
+          for (const d of nomSnap.docs) {
+            const nData = d.data()
+            if (!nData.eliminado && !nData.eliminada && nData.estado !== 'eliminado') {
+              if (!targetItem?.fecha || nData.fecha === targetItem.fecha || (targetItem.concepto && targetItem.concepto.includes(nData.periodo))) {
+                await setDoc(doc(db, 'nominas', d.id), softDeletedData, { merge: true }).catch(err => console.error(err))
+              }
+            }
+          }
+          setNominas(prev => prev.filter(n => !n.eliminado && !n.eliminada && n.estado !== 'eliminado'))
+        } catch (err) {
+          console.error('Error cross-deleting nominas:', err)
+        }
+      }
+    } else if (type === 'nomina' || type === 'nominas') {
+      try {
+        const nomItem = nominas.find(n => n.id === id)
+        // Soft delete all active nominas in case there are batch entries
+        setNominas(prev => prev.filter(n => n.id !== id && !n.eliminado && !n.eliminada && n.estado !== 'eliminado'))
+        
+        // Also soft-delete any compra or gasto with "Nómina" concept
+        const gastosSnap = await getDocs(collection(db, 'gastos'))
+        for (const d of gastosSnap.docs) {
+          const gData = d.data()
+          const cStr = (gData.concepto || gData.subcategoria || '').toLowerCase()
+          if ((cStr.includes('nómina') || cStr.includes('nomina')) && !gData.eliminado) {
+            await setDoc(doc(db, 'gastos', d.id), softDeletedData, { merge: true }).catch(err => console.error(err))
+          }
+        }
+        setGastos(prev => prev.filter(g => {
+          const cStr = (g.concepto || g.subcategoria || '').toLowerCase()
+          return !(cStr.includes('nómina') || cStr.includes('nomina'))
+        }))
+      } catch (err) {
+        console.error('Error cross-deleting compras/gastos for nominas:', err)
+      }
     }
 
     // Invalidate cache & update local state for on-demand collections
+    invalidateCache();
     if (onDemandSetters[type]) {
-      invalidateCache(collName);
       onDemandSetters[type](prev => prev.filter(item => item.id !== id));
     }
 
-    if (!silent) showMessage('Elemento eliminado.');
-  }, [showMessage, invalidateCache]);
+    if (type === 'compra' || type === 'compras') {
+      try {
+        await syncInsumoPriceHistory();
+      } catch (err) {
+        console.error('Error resyncing price history after purchase deletion:', err);
+      }
+    }
+
+    if (!silent) showMessage('Elemento eliminado (conservado en respaldo).');
+  }, [showMessage, invalidateCache, syncInsumoPriceHistory, compras, gastos, nominas]);
 
   const setPerfilNegocioWrapper = useCallback(async (data) => {
     setDoc(doc(db, 'perfil', 'negocio'), data).catch(err => console.error(err));

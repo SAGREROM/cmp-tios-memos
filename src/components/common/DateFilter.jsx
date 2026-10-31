@@ -1,28 +1,52 @@
 import { useState } from 'react'
 
-export default function DateFilter({ onChange, colorClass = 'focus:ring-blue-400' }) {
-  const [filterType, setFilterType] = useState('all')
-  const [filterDay, setFilterDay] = useState('')
-  const [filterMonth, setFilterMonth] = useState('')
-  const [filterYear, setFilterYear] = useState('')
-  const [rangeStart, setRangeStart] = useState('')
-  const [rangeEnd, setRangeEnd] = useState('')
+export default function DateFilter({ value: externalValue, onChange, colorClass = 'focus:ring-blue-400' }) {
+  const [internalFilterType, setInternalFilterType] = useState('all')
+  const [internalFilterDay, setInternalFilterDay] = useState('')
+  const [internalFilterMonth, setInternalFilterMonth] = useState('')
+  const [internalFilterYear, setInternalFilterYear] = useState('')
+  const [internalRangeStart, setInternalRangeStart] = useState('')
+  const [internalRangeEnd, setInternalRangeEnd] = useState('')
+
+  const isControlled = externalValue !== undefined
+  const filterType = isControlled ? (externalValue?.type || 'all') : internalFilterType
+  const filterDay = isControlled ? (externalValue?.type === 'day' ? (externalValue.value || '') : '') : internalFilterDay
+  const filterMonth = isControlled ? (externalValue?.type === 'month' ? (externalValue.value || '') : '') : internalFilterMonth
+  const filterYear = isControlled ? (externalValue?.type === 'year' ? (externalValue.value || '') : '') : internalFilterYear
+  const rangeStart = isControlled ? (externalValue?.type === 'range' ? (externalValue.start || '') : '') : internalRangeStart
+  const rangeEnd = isControlled ? (externalValue?.type === 'range' ? (externalValue.end || '') : '') : internalRangeEnd
 
   function handleTypeChange(type) {
-    setFilterType(type)
-    if (type === 'all') onChange(null)
+    if (!isControlled) setInternalFilterType(type)
+    if (type === 'all') {
+      if (onChange) onChange(null)
+    } else {
+      const val = type === 'day' ? filterDay : type === 'month' ? filterMonth : type === 'year' ? filterYear : undefined
+      if (onChange) onChange({ type, value: val, start: rangeStart, end: rangeEnd })
+    }
   }
 
   function handleChange(type, val, val2) {
-    if (type === 'day') { setFilterDay(val); onChange({ type: 'day', value: val }) }
-    if (type === 'month') { setFilterMonth(val); onChange({ type: 'month', value: val }) }
-    if (type === 'year') { setFilterYear(val); onChange({ type: 'year', value: val }) }
+    if (type === 'day') {
+      if (!isControlled) setInternalFilterDay(val)
+      if (onChange) onChange({ type: 'day', value: val })
+    }
+    if (type === 'month') {
+      if (!isControlled) setInternalFilterMonth(val)
+      if (onChange) onChange({ type: 'month', value: val })
+    }
+    if (type === 'year') {
+      if (!isControlled) setInternalFilterYear(val)
+      if (onChange) onChange({ type: 'year', value: val })
+    }
     if (type === 'range') {
       const start = val !== undefined ? val : rangeStart
       const end = val2 !== undefined ? val2 : rangeEnd
-      setRangeStart(start)
-      setRangeEnd(end)
-      onChange({ type: 'range', start, end })
+      if (!isControlled) {
+        setInternalRangeStart(start)
+        setInternalRangeEnd(end)
+      }
+      if (onChange) onChange({ type: 'range', start, end })
     }
   }
 
@@ -89,15 +113,32 @@ export default function DateFilter({ onChange, colorClass = 'focus:ring-blue-400
   )
 }
 
-export function filterByDate(items, dateField, filter) {
-  if (!filter) return items
-  return items.filter(item => {
-    const fecha = item[dateField]
+export function filterByDate(items, arg2, arg3) {
+  if (!Array.isArray(items)) return []
+  const activeItems = items.filter(item => Boolean(item && !item.eliminado && !item.eliminada && item.estado !== 'eliminado'))
+
+  let dateField = 'fecha'
+  let filter = null
+
+  if (typeof arg2 === 'string') {
+    dateField = arg2
+    filter = arg3
+  } else if (typeof arg3 === 'string') {
+    dateField = arg3
+    filter = arg2
+  } else if (arg2 && typeof arg2 === 'object') {
+    filter = arg2
+  }
+
+  if (!filter) return activeItems
+
+  return activeItems.filter(item => {
+    const fecha = item[dateField] || item.fecha || item.date || item.createdAt
     if (!fecha) return false
     if (filter.type === 'day' && filter.value) return fecha === filter.value
     if (filter.type === 'month' && filter.value) return fecha.startsWith(filter.value)
     if (filter.type === 'year' && filter.value) return fecha.startsWith(filter.value)
-    if (filter.type === 'range' && filter.start && filter.end) return fecha >= filter.start && fecha <= filter.end
+    if (filter.type === 'range' && filter.start && filter.end) return fecha >= filter.start && typeof fecha === 'string' && fecha <= filter.end
     return true
   })
 }

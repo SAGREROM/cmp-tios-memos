@@ -226,7 +226,7 @@ export default function ServiciosSection() {
                 {/* PERSONALIZACIÓN */}
                 <div className="border-t border-slate-100 pt-4 space-y-3">
                   <label className="flex items-center justify-between cursor-pointer">
-                    <span className="text-xs font-bold text-slate-500 uppercase">¿Servicio Compuesto?</span>
+                    <span className="text-xs font-bold text-slate-500 uppercase">¿Servicio con Extras / Opciones Adicionales?</span>
                     <input
                       type="checkbox"
                       checked={compuesto}
@@ -241,7 +241,7 @@ export default function ServiciosSection() {
                       {/* EXTRAS */}
                       <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
                         <div className="flex items-center justify-between border-b border-slate-200 pb-1">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase">Extras</span>
+                          <span className="text-[10px] font-bold text-slate-500 uppercase">Extras / Adicionales del Servicio</span>
                           {!viewOnly && (
                             <button
                               type="button"
@@ -253,7 +253,7 @@ export default function ServiciosSection() {
                           )}
                         </div>
                         {extras.length === 0 ? (
-                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin extras.</p>
+                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin extras definidos.</p>
                         ) : extras.map((extra, idx) => (
                           <div key={idx} className="flex gap-1 items-center">
                             <input
@@ -265,17 +265,17 @@ export default function ServiciosSection() {
                                   next[idx] = { ...next[idx], nombre: e.target.value }
                                   setExtras(next)
                                 }}
-                              placeholder="Extra"
+                              placeholder="Ej. Hora Extra / Vajilla adicional"
                               className="w-2/3 bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs"
                               required
                             />
                             <input
                               type="number"
-                              value={extra.precio || ''}
+                              value={extra.precio ?? ''}
                               disabled={viewOnly}
                               onChange={e => {
                                   const next = [...extras]
-                                  next[idx] = { ...next[idx], precio: parseFloat(e.target.value) || 0 }
+                                  next[idx] = { ...next[idx], precio: e.target.value }
                                   setExtras(next)
                                 }}
                               placeholder="$0"
@@ -287,94 +287,6 @@ export default function ServiciosSection() {
                               <button
                                 type="button"
                                 onClick={() => setExtras(prev => prev.filter((_, i) => i !== idx))}
-                                className="text-red-500 hover:text-red-700 text-xs font-bold px-1 cursor-pointer"
-                              >
-                                &times;
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* CAMBIOS */}
-                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-1">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase">Cambios</span>
-                          {!viewOnly && (
-                            <button
-                              type="button"
-                              onClick={() => setCambios(prev => [...prev, ''])}
-                              className="text-[9px] bg-teal-600 text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
-                            >
-                              +
-                            </button>
-                          )}
-                        </div>
-                        {cambios.length === 0 ? (
-                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin cambios.</p>
-                        ) : cambios.map((cambio, idx) => (
-                          <div key={idx} className="flex gap-1 items-center">
-                            <input
-                              type="text"
-                              value={cambio}
-                              disabled={viewOnly}
-                              onChange={e => {
-                                  const next = [...cambios]
-                                  next[idx] = e.target.value
-                                  setCambios(next)
-                                }}
-                              placeholder="Ej. Cambio de..."
-                              className="w-full bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs"
-                              required
-                            />
-                            {!viewOnly && (
-                              <button
-                                type="button"
-                                onClick={() => setCambios(prev => prev.filter((_, i) => i !== idx))}
-                                className="text-red-500 hover:text-red-700 text-xs font-bold px-1 cursor-pointer"
-                              >
-                                &times;
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* PREFERENCIAS */}
-                      <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-2">
-                        <div className="flex items-center justify-between border-b border-slate-200 pb-1">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase">Preferencias</span>
-                          {!viewOnly && (
-                            <button
-                              type="button"
-                              onClick={() => setPreferencias(prev => [...prev, ''])}
-                              className="text-[9px] bg-teal-600 text-white font-bold px-1.5 py-0.5 rounded cursor-pointer"
-                            >
-                              +
-                            </button>
-                          )}
-                        </div>
-                        {preferencias.length === 0 ? (
-                          <p className="text-[10px] text-slate-400 italic text-center py-2">Sin preferencias.</p>
-                        ) : preferencias.map((pref, idx) => (
-                          <div key={idx} className="flex gap-1 items-center">
-                            <input
-                              type="text"
-                              value={pref}
-                              disabled={viewOnly}
-                              onChange={e => {
-                                  const next = [...preferencias]
-                                  next[idx] = e.target.value
-                                  setPreferencias(next)
-                                }}
-                              placeholder="Ej. Caliente/Frio..."
-                              className="w-full bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-xs"
-                              required
-                            />
-                            {!viewOnly && (
-                              <button
-                                type="button"
-                                onClick={() => setPreferencias(prev => prev.filter((_, i) => i !== idx))}
                                 className="text-red-500 hover:text-red-700 text-xs font-bold px-1 cursor-pointer"
                               >
                                 &times;

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { Printer } from 'lucide-react'
+import DateFilter from '../common/DateFilter'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -28,7 +29,7 @@ ChartJS.register(
   Legend
 )
 
-export default function Dashboard() {
+export default function Dashboard({ dateFilter: propDateFilter, onDateFilterChange }) {
   const {
     insumos = [],
     productos = [],
@@ -47,61 +48,63 @@ export default function Dashboard() {
     fetchNominas,
   } = useApp()
 
-  // Date filters states
+  // Date filters states (Fallback if component rendered standalone)
   const now = new Date()
   const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  const [filterType, setFilterType] = useState('month')
-  const [filterMonth, setFilterMonth] = useState(currentMonthStr)
-  const [filterYear, setFilterYear] = useState(now.getFullYear().toString())
-  const [filterStart, setFilterStart] = useState(() => {
+  const [localFilterType, setLocalFilterType] = useState('month')
+  const [localFilterMonth, setLocalFilterMonth] = useState(currentMonthStr)
+  const [localFilterYear, setLocalFilterYear] = useState(now.getFullYear().toString())
+  const [localFilterStart, setLocalFilterStart] = useState(() => {
     const d = new Date(now.getFullYear(), now.getMonth(), 1)
     return d.toISOString().split('T')[0]
   })
-  const [filterEnd, setFilterEnd] = useState(() => {
+  const [localFilterEnd, setLocalFilterEnd] = useState(() => {
     const d = new Date(now.getFullYear(), now.getMonth() + 1, 0)
     return d.toISOString().split('T')[0]
   })
 
-  // Fetch on-demand data when date range changes
-  useEffect(() => {
-    let sd = '2000-01-01', ed = '2100-12-31'
-    if (filterType === 'month' && filterMonth) {
-      const [y, m] = filterMonth.split('-')
-      sd = `${y}-${m}-01`
-      ed = new Date(parseInt(y), parseInt(m), 0).toISOString().split('T')[0]
-    } else if (filterType === 'year' && filterYear && filterYear.length === 4) {
-      sd = `${filterYear}-01-01`
-      ed = `${filterYear}-12-31`
-    } else if (filterType === 'range') {
-      sd = filterStart || '2000-01-01'
-      ed = filterEnd || '2100-12-31'
-    }
-    fetchVentasLog(sd, ed)
-    fetchCompras(sd, ed)
-    fetchGastos(sd, ed)
-    fetchNominas(sd, ed)
-  }, [filterType, filterMonth, filterYear, filterStart, filterEnd, fetchVentasLog, fetchCompras, fetchGastos, fetchNominas])
+  // Compute effective filter object
+  const effectiveFilter = propDateFilter !== undefined 
+    ? propDateFilter 
+    : (localFilterType === 'month' ? { type: 'month', value: localFilterMonth }
+      : localFilterType === 'year' ? { type: 'year', value: localFilterYear }
+      : localFilterType === 'range' ? { type: 'range', start: localFilterStart, end: localFilterEnd }
+      : null)
 
-  // Determine date ranges based on selection
+  // Determine date range boundaries based on effective filter
   let startDate = '2000-01-01'
   let endDate = '2100-12-31'
   let periodLabel = 'Todo el historial'
 
-  if (filterType === 'month' && filterMonth) {
-    const [y, m] = filterMonth.split('-')
-    startDate = `${y}-${m}-01`
-    endDate = new Date(parseInt(y), parseInt(m), 0).toISOString().split('T')[0]
-    const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-    periodLabel = `${months[parseInt(m) - 1]} ${y}`
-  } else if (filterType === 'year' && filterYear && filterYear.length === 4) {
-    startDate = `${filterYear}-01-01`
-    endDate = `${filterYear}-12-31`
-    periodLabel = `Año ${filterYear}`
-  } else if (filterType === 'range') {
-    startDate = filterStart || '2000-01-01'
-    endDate = filterEnd || '2100-12-31'
-    periodLabel = `Rango ${startDate} a ${endDate}`
+  if (effectiveFilter) {
+    if (effectiveFilter.type === 'month' && effectiveFilter.value) {
+      const [y, m] = effectiveFilter.value.split('-')
+      startDate = `${y}-${m}-01`
+      endDate = new Date(parseInt(y), parseInt(m), 0).toISOString().split('T')[0]
+      const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+      periodLabel = `${months[parseInt(m) - 1]} ${y}`
+    } else if (effectiveFilter.type === 'year' && effectiveFilter.value) {
+      startDate = `${effectiveFilter.value}-01-01`
+      endDate = `${effectiveFilter.value}-12-31`
+      periodLabel = `Año ${effectiveFilter.value}`
+    } else if (effectiveFilter.type === 'day' && effectiveFilter.value) {
+      startDate = effectiveFilter.value
+      endDate = effectiveFilter.value
+      periodLabel = `Día ${effectiveFilter.value}`
+    } else if (effectiveFilter.type === 'range' && effectiveFilter.start && effectiveFilter.end) {
+      startDate = effectiveFilter.start
+      endDate = effectiveFilter.end
+      periodLabel = `Rango ${startDate} a ${endDate}`
+    }
   }
+
+  // Fetch on-demand data when computed date range boundaries change
+  useEffect(() => {
+    fetchVentasLog(startDate, endDate)
+    fetchCompras(startDate, endDate)
+    fetchGastos(startDate, endDate)
+    fetchNominas(startDate, endDate)
+  }, [startDate, endDate, fetchVentasLog, fetchCompras, fetchGastos, fetchNominas])
 
   // --- KPI CALCULATIONS ---
   let totalIngresos = 0
@@ -109,9 +112,11 @@ export default function Dashboard() {
   let totalIvaCollected = 0
   let totalTarjetaVentas = 0
 
+  const isDeleted = (item) => Boolean(item && (item.eliminado === true || item.eliminada === true || item.estado === 'eliminado'))
+
   // 1. Sales from log
   ventasLog.forEach(v => {
-    if (v.fecha >= startDate && v.fecha <= endDate) {
+    if (!isDeleted(v) && v.fecha >= startDate && v.fecha <= endDate) {
       const vTotal = parseFloat(v.total) || 0
       const vQty = parseFloat(v.cantidad) || 0
       const vCostoUnit = parseFloat(v.costoUnitario) || 0
@@ -135,7 +140,7 @@ export default function Dashboard() {
 
   // 2. Unfused paid events
   eventos.forEach(ev => {
-    if (ev.estadoPago === 'Pagado 100%' && !ev.ventasGeneradas && ev.fecha >= startDate && ev.fecha <= endDate) {
+    if (!isDeleted(ev) && ev.estadoPago === 'Pagado 100%' && !ev.ventasGeneradas && ev.fecha >= startDate && ev.fecha <= endDate) {
       let subtotalEv = 0
       let costoEv = 0
       ;(ev.items || []).forEach(item => {
@@ -171,7 +176,7 @@ export default function Dashboard() {
   // 3. Operating expenses in period
   let totalGastosOp = 0
   gastos.forEach(g => {
-    if (g.fecha >= startDate && g.fecha <= endDate) {
+    if (!isDeleted(g) && g.fecha >= startDate && g.fecha <= endDate) {
       totalGastosOp += g.monto || 0
     }
   })
@@ -179,7 +184,7 @@ export default function Dashboard() {
   // 4. Purchases in period
   let totalCompras = 0
   compras.forEach(c => {
-    if (c.fecha >= startDate && c.fecha <= endDate) {
+    if (!isDeleted(c) && c.fecha >= startDate && c.fecha <= endDate) {
       totalCompras += c.total || 0
     }
   })
@@ -187,7 +192,7 @@ export default function Dashboard() {
   // 5. Carga Patronal from nominas in period
   let totalPatronal = 0
   nominas.forEach(n => {
-    if (n.fecha >= startDate && n.fecha <= endDate) {
+    if (!isDeleted(n) && n.fecha >= startDate && n.fecha <= endDate) {
       totalPatronal += n.costoPatronalTotal || 0
     }
   })
@@ -652,52 +657,8 @@ export default function Dashboard() {
           >
             <Printer className="w-3.5 h-3.5" /> IMPRIMIR REPORTE
           </button>
-          <div className="bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200 text-xs font-bold text-slate-700 flex flex-wrap items-center gap-2">
-            <select
-              value={filterType}
-              onChange={e => setFilterType(e.target.value)}
-              className="bg-transparent text-blue-600 outline-none focus:ring-0 border-none cursor-pointer p-0 font-bold"
-            >
-              <option value="month">Por Mes</option>
-              <option value="year">Por Año</option>
-              <option value="range">Por Rango</option>
-            </select>
-            {filterType === 'month' && (
-              <input
-                type="month"
-                value={filterMonth}
-                onChange={e => setFilterMonth(e.target.value)}
-                className="text-slate-700 bg-transparent outline-none cursor-pointer border-none p-0 focus:ring-0"
-              />
-            )}
-            {filterType === 'year' && (
-              <input
-                type="number"
-                placeholder="YYYY"
-                value={filterYear}
-                onChange={e => setFilterYear(e.target.value)}
-                className="text-slate-700 bg-transparent outline-none border-b border-slate-300 w-16 p-0 focus:ring-0 text-center"
-              />
-            )}
-            {filterType === 'range' && (
-              <div className="flex items-center gap-2">
-                <span>De:</span>
-                <input
-                  type="date"
-                  value={filterStart}
-                  onChange={e => setFilterStart(e.target.value)}
-                  className="text-slate-700 bg-transparent outline-none cursor-pointer border-none p-0 focus:ring-0"
-                />
-                <span className="text-slate-300">|</span>
-                <span>A:</span>
-                <input
-                  type="date"
-                  value={filterEnd}
-                  onChange={e => setFilterEnd(e.target.value)}
-                  className="text-slate-700 bg-transparent outline-none cursor-pointer border-none p-0 focus:ring-0"
-                />
-              </div>
-            )}
+          <div className="bg-white px-3 py-1.5 rounded-xl shadow-sm border border-slate-200">
+            <DateFilter value={effectiveFilter} onChange={onDateFilterChange} />
           </div>
         </div>
       </div>

@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { useApp, getDisplayFolio } from '../../../context/AppContext'
-import { formatCurrency } from '../../../utils/formatters'
+import { formatCurrency, safeParseFloat } from '../../../utils/formatters'
 import { printRequisicionDoc } from '../../../utils/printUtils'
 import {
   ClipboardList, Trash2, Printer, Save, AlertCircle, ChefHat,
   Search, Folder, Layers, Calendar, ChevronDown, ChevronRight,
-  CheckSquare, Square, FolderPlus, XCircle, Check, Plus, PlusCircle, X, Package
+  CheckSquare, Square, FolderPlus, XCircle, Check, Plus, PlusCircle, X, Package, FileSpreadsheet
 } from 'lucide-react'
 
 export default function RequisicionesTab({ initialSelectedId = null }) {
@@ -23,6 +23,7 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
   const [editGrupo, setEditGrupo] = useState('')
   const [editArea, setEditArea] = useState('Cocina')
   const [hasChanges, setHasChanges] = useState(false)
+  const [sheetsModal, setSheetsModal] = useState({ open: false, title: '', tsv: '' })
 
   // Presentation search state for adding items to requisition
   const [addPresSearch, setAddPresSearch] = useState('')
@@ -476,6 +477,106 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
     printRequisicionDoc(selectedReq, editingItems, totalCalculado, perfilNegocio, usuarioLogueado, requisiciones)
   }
 
+  const handleExportExcel = () => {
+    if (!selectedReq) return
+
+    const folioDisplay = getDisplayFolio(selectedReq.id, requisiciones)
+    const sortedItems = sortItemsByProveedor(editingItems || [])
+
+    let csvContent = '\uFEFF' // UTF-8 BOM for Microsoft Excel
+
+    // Header metadata
+    csvContent += `"REQUISICIÓN DE COMPRA - COSTMASTER PRO"\n`
+    csvContent += `"Folio:","${folioDisplay}"\n`
+    csvContent += `"Título:","${(editTitulo || selectedReq.titulo || '').replace(/"/g, '""')}"\n`
+    csvContent += `"Fecha:","${selectedReq.fecha || ''}"\n`
+    csvContent += `"Área:","${(editArea || selectedReq.area || '').replace(/"/g, '""')}"\n`
+    csvContent += `"Grupo:","${(editGrupo || selectedReq.grupo || '').replace(/"/g, '""')}"\n`
+    csvContent += `"Solicitante:","${(selectedReq.solicitante || '').replace(/"/g, '""')}"\n`
+    csvContent += `"Estado:","${(selectedReq.estado || '').replace(/"/g, '""')}"\n\n`
+
+    // Table header
+    csvContent += `"Proveedor","Insumo / Artículo","Cantidad","Unidad","Precio Unitario","Total Importe"\n`
+
+    // Rows
+    sortedItems.forEach(it => {
+      const prov = (it.proveedor || 'Sin Proveedor').replace(/"/g, '""')
+      const name = (it.name || '').replace(/"/g, '""')
+      const qty = it.qty || 0
+      const unit = (it.unit || '').replace(/"/g, '""')
+      const price = it.precio || 0
+      const total = price * qty
+
+      csvContent += `"${prov}","${name}",${qty},"${unit}",${price.toFixed(2)},${total.toFixed(2)}\n`
+    })
+
+    // Totals
+    csvContent += `\n`
+    csvContent += `,,,, "TOTAL ESTIMADO:",${totalCalculado.toFixed(2)}\n`
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.setAttribute('href', url)
+    link.setAttribute('download', `Requisicion_${folioDisplay}_${selectedReq.fecha || 'export'}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    showMessage(`📊 Excel de Requisición ${folioDisplay} descargado correctamente.`, 'success')
+  }
+
+  const handleOpenGoogleSheets = () => {
+    if (!selectedReq) return
+
+    const folioDisplay = getDisplayFolio(selectedReq.id, requisiciones)
+    const sortedItems = sortItemsByProveedor(editingItems || [])
+
+    let tsvContent = ""
+
+    // Header metadata
+    tsvContent += `REQUISICIÓN DE COMPRA - COSTMASTER PRO\n`
+    tsvContent += `Folio:\t${folioDisplay}\n`
+    tsvContent += `Título:\t${editTitulo || selectedReq.titulo || ''}\n`
+    tsvContent += `Fecha:\t${selectedReq.fecha || ''}\n`
+    tsvContent += `Área:\t${editArea || selectedReq.area || ''}\n`
+    tsvContent += `Grupo:\t${editGrupo || selectedReq.grupo || ''}\n`
+    tsvContent += `Solicitante:\t${selectedReq.solicitante || ''}\n`
+    tsvContent += `Estado:\t${selectedReq.estado || ''}\n\n`
+
+    // Table header
+    tsvContent += `Proveedor\tInsumo / Artículo\tCantidad\tUnidad\tPrecio Unitario\tTotal Importe\n`
+
+    // Rows
+    sortedItems.forEach(it => {
+      const prov = it.proveedor || 'Sin Proveedor'
+      const name = it.name || ''
+      const qty = it.qty || 0
+      const unit = it.unit || ''
+      const price = it.precio || 0
+      const total = price * qty
+
+      tsvContent += `${prov}\t${name}\t${qty}\t${unit}\t${price.toFixed(2)}\t${total.toFixed(2)}\n`
+    })
+
+    // Totals
+    tsvContent += `\n`
+    tsvContent += `\t\t\t\tTOTAL ESTIMADO:\t${totalCalculado.toFixed(2)}\n`
+
+    // Auto download CSV as well for file import option
+    handleExportExcel()
+
+    // Try to copy to clipboard & open sheets.new
+    navigator.clipboard.writeText(tsvContent).catch(() => {})
+    window.open('https://sheets.new', '_blank')
+
+    // Open modal with copy button & guide
+    setSheetsModal({
+      open: true,
+      title: `Requisición ${folioDisplay}`,
+      tsv: tsvContent
+    })
+  }
+
   const handleBulkPrint = () => {
     if (selectedCheckIds.length === 0) return
 
@@ -546,15 +647,88 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
     printContainer.style.display = 'block'
     setTimeout(() => {
       window.print()
-      printContainer.style.display = 'none'
+      printContainer.innerHTML = ''
     }, 300)
   }
 
+  const handleBulkExcel = () => {
+    if (selectedCheckIds.length === 0) return
+
+    const selectedObjs = reqList.filter(r => selectedCheckIds.includes(r.id))
+    let csvContent = '\uFEFF' // UTF-8 BOM
+
+    csvContent += `"REPORTE CONSOLIDADO DE REQUISICIONES - COSTMASTER PRO"\n\n`
+    csvContent += `"Folio","Fecha","Título","Área","Grupo","Solicitante","Estado","Proveedor","Insumo / Artículo","Cantidad","Unidad","Precio Unitario","Total Importe"\n`
+
+    selectedObjs.forEach(req => {
+      const folioDisplay = getDisplayFolio(req.id, requisiciones)
+      const sortedItems = sortItemsByProveedor(req.items || [])
+
+      sortedItems.forEach(it => {
+        const prov = (it.proveedor || 'Sin Proveedor').replace(/"/g, '""')
+        const name = (it.name || '').replace(/"/g, '""')
+        const qty = it.qty || 0
+        const unit = (it.unit || '').replace(/"/g, '""')
+        const price = it.precio || 0
+        const total = price * qty
+
+        csvContent += `"${folioDisplay}","${req.fecha || ''}","${(req.titulo || req.nombre || '').replace(/"/g, '""')}","${(req.area || '').replace(/"/g, '""')}","${(req.grupo || '').replace(/"/g, '""')}","${(req.solicitante || '').replace(/"/g, '""')}","${(req.estado || '').replace(/"/g, '""')}","${prov}","${name}",${qty},"${unit}",${price.toFixed(2)},${total.toFixed(2)}\n`
+      })
+    })
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.setAttribute('href', url)
+    link.setAttribute('download', `Requisiciones_Consolidado_${new Date().toISOString().split('T')[0]}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    showMessage(`📊 Excel consolidado de ${selectedCheckIds.length} requisición(es) descargado.`, 'success')
+  }
+
+  const handleBulkGoogleSheets = () => {
+    if (selectedCheckIds.length === 0) return
+
+    const selectedObjs = reqList.filter(r => selectedCheckIds.includes(r.id))
+    let tsvContent = "REPORTE CONSOLIDADO DE REQUISICIONES - COSTMASTER PRO\n\n"
+    tsvContent += "Folio\tFecha\tTítulo\tÁrea\tGrupo\tSolicitante\tEstado\tProveedor\tInsumo / Artículo\tCantidad\tUnidad\tPrecio Unitario\tTotal Importe\n"
+
+    selectedObjs.forEach(req => {
+      const folioDisplay = getDisplayFolio(req.id, requisiciones)
+      const sortedItems = sortItemsByProveedor(req.items || [])
+
+      sortedItems.forEach(it => {
+        const prov = it.proveedor || 'Sin Proveedor'
+        const name = it.name || ''
+        const qty = it.qty || 0
+        const unit = it.unit || ''
+        const price = it.precio || 0
+        const total = price * qty
+
+        tsvContent += `${folioDisplay}\t${req.fecha || ''}\t${req.titulo || req.nombre || ''}\t${req.area || ''}\t${req.grupo || ''}\t${req.solicitante || ''}\t${req.estado || ''}\t${prov}\t${name}\t${qty}\t${unit}\t${price.toFixed(2)}\t${total.toFixed(2)}\n`
+      })
+    })
+
+    // Auto download CSV as well for file import option
+    handleBulkExcel()
+
+    // Try to copy to clipboard & open sheets.new
+    navigator.clipboard.writeText(tsvContent).catch(() => {})
+    window.open('https://sheets.new', '_blank')
+
+    // Open modal with copy button & guide
+    setSheetsModal({
+      open: true,
+      title: `Consolidado de ${selectedCheckIds.length} requisiciones`,
+      tsv: tsvContent
+    })
+  }
+
   const handleQtyChange = (index, value) => {
-    const nextQty = parseFloat(value) || 0
     setEditingItems(prev => {
       const next = [...prev]
-      next[index] = { ...next[index], qty: nextQty }
+      next[index] = { ...next[index], qty: value }
       return next
     })
     setHasChanges(true)
@@ -567,8 +741,12 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
 
   const handleSaveChanges = async () => {
     if (!selectedReq) return
-    const sortedItemsToSave = sortItemsByProveedor(editingItems)
-    const updatedTotal = sortedItemsToSave.reduce((sum, it) => sum + (it.precio || 0) * (it.qty || 0), 0)
+    const cleanedItems = editingItems.map(it => ({
+      ...it,
+      qty: safeParseFloat(it.qty)
+    }))
+    const sortedItemsToSave = sortItemsByProveedor(cleanedItems)
+    const updatedTotal = sortedItemsToSave.reduce((sum, it) => sum + (safeParseFloat(it.precio)) * (safeParseFloat(it.qty)), 0)
     const updated = {
       ...selectedReq,
       titulo: editTitulo.trim() || selectedReq.titulo || 'Requisición de Compra',
@@ -806,6 +984,22 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
                 </button>
                 <button
                   type="button"
+                  onClick={handleBulkExcel}
+                  className="text-[11px] font-bold text-emerald-300 hover:text-emerald-100 flex items-center gap-1 cursor-pointer bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-700"
+                  title="Exportar seleccionadas a Excel"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /> Exportar Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkGoogleSheets}
+                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-200 flex items-center gap-1 cursor-pointer bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-700"
+                  title="Abrir seleccionadas en Google Sheets"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /> Google Sheets
+                </button>
+                <button
+                  type="button"
                   onClick={handleBulkDelete}
                   className="text-[11px] font-bold text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-700"
                   title="Eliminar seleccionadas"
@@ -923,6 +1117,23 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
                     title="Imprimir Requisición"
                   >
                     <Printer className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportExcel}
+                    className="p-2 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
+                    title="Exportar a Excel"
+                  >
+                    <FileSpreadsheet className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenGoogleSheets}
+                    className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-xl text-emerald-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="Abrir en Google Sheets (Copiar y Pegar en 1 Clic)"
+                  >
+                    <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                    <span>Google Sheets</span>
                   </button>
                   <button
                     type="button"
@@ -1190,6 +1401,55 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
           </div>
         )}
       </div>
+
+      {/* Google Sheets Instruction Modal */}
+      {sheetsModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-100 space-y-4 text-center">
+            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
+              <FileSpreadsheet className="w-8 h-8" />
+            </div>
+            <div>
+              <h3 className="font-black text-slate-800 text-lg">¡Google Sheets Abierto en Nueva Pestaña!</h3>
+              <p className="text-xs text-slate-500 mt-1 font-medium">
+                Hemos preparado la información de <strong>{sheetsModal.title}</strong> y descargado tu archivo.
+              </p>
+            </div>
+
+            <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200/80 text-left space-y-2 text-xs text-slate-700">
+              <div className="font-extrabold text-emerald-900 uppercase text-[10px] tracking-wider">Dos formas sencillas de ver tu contenido:</div>
+              <div className="flex items-start gap-2">
+                <span className="font-bold text-emerald-600 shrink-0">1.</span>
+                <span><strong>Pegado directo (Recomendado):</strong> Ve a la pestaña en blanco de Google Sheets que se acaba de abrir y presiona <strong>Ctrl + V</strong> (o <strong>Cmd + V</strong>) en la primera celda.</span>
+              </div>
+              <div className="flex items-start gap-2 pt-1 border-t border-emerald-200/60">
+                <span className="font-bold text-emerald-600 shrink-0">2.</span>
+                <span><strong>Importar archivo:</strong> En Google Sheets ve a <strong>Archivo ➔ Importar ➔ Subir</strong> y selecciona el archivo <code>.csv</code> descargado en tu equipo.</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(sheetsModal.tsv)
+                  showMessage('📋 ¡Tabla copiada al portapapeles! Presiona Ctrl+V en Google Sheets.', 'success')
+                }}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-xs shadow-md shadow-emerald-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <ClipboardList className="w-4 h-4" /> Copiar al Portapapeles de Nuevo
+              </button>
+              <button
+                type="button"
+                onClick={() => setSheetsModal({ open: false, title: '', tsv: '' })}
+                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 px-4 rounded-xl text-xs cursor-pointer transition-colors"
+              >
+                Entendido, cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   )

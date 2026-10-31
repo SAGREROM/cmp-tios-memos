@@ -1,4 +1,4 @@
-import { formatCurrency, formatNumber, formatDateES } from './formatters';
+import { formatCurrency, formatNumber, formatDateES, safeParseFloat } from './formatters';
 import { getDisplayFolio } from '../context/AppContext';
 import { calcEventoPrepList } from './calculations';
 
@@ -168,10 +168,11 @@ export function exportTableToExcel(tableContainerId, filename) {
   link.remove();
 }
 
-export function printCotizacion(eventoData, productos, servicios, perfilNegocio) {
+export function printCotizacion(eventoData, productos, servicios, perfilNegocio, options = {}) {
   const ev = eventoData;
   if (!ev || !ev.items || ev.items.length === 0) return;
   const printContainer = getPrintContainer();
+  const showDescriptions = options.showDescriptions !== false;
 
   const clientName = ev.cliente && ev.cliente.trim() !== '' ? ev.cliente : 'Cliente General';
   const dateObj = ev.fecha ? new Date(ev.fecha) : new Date();
@@ -184,19 +185,30 @@ export function printCotizacion(eventoData, productos, servicios, perfilNegocio)
 
   const rows = ev.items.map(item => {
     let nombreProd = 'Eliminado', precioProd = 0, isServ = false;
+    let desc = item.descripcion || item.desc || '';
     if (item.itemType === 'serv') {
       const s = servicios.find(x => x.id === item.prodId);
-      if (s) { nombreProd = s.nombre; precioProd = s.precio || 0; isServ = true; }
+      if (s) {
+        nombreProd = s.nombre;
+        precioProd = s.precio || 0;
+        isServ = true;
+        if (!desc) desc = s.desc || s.descripcion || '';
+      }
     } else {
       const p = productos.find(x => x.id === item.prodId);
-      if (p) { nombreProd = p.nombre; precioProd = p.precio || 0; }
+      if (p) {
+        nombreProd = p.nombre;
+        precioProd = p.precio || 0;
+        if (!desc) desc = p.descripcion || p.desc || '';
+      }
     }
     const itemDesc = item.descuento || 0;
     const subtotalOriginal = precioProd * item.qty;
     const subtotal = subtotalOriginal * (1 - itemDesc / 100);
     const tagServ = isServ ? ' <span style="font-size:10px; color:#888;">[Servicio]</span>' : '';
     const tagDesc = itemDesc > 0 ? ` <span style="font-size:10px; color:#d32f2f; font-weight:bold;">(-${itemDesc}% desc)</span>` : '';
-    return `<tr><td style="padding:10px;border-bottom:1px solid #ddd;text-align:left;">${nombreProd}${tagServ}${tagDesc}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:center;">${item.qty}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:right;">$${formatCurrency(precioProd)}</td><td style="padding:10px;border-bottom:1px solid #ddd;text-align:right;font-weight:bold;">$${formatCurrency(subtotal)}</td></tr>`;
+    const descHtml = (showDescriptions && desc) ? `<div style="font-size:10.5px;color:#64748b;margin:0;padding:0;margin-top:1px;font-style:italic;line-height:1.15;white-space:pre-line;">${desc}</div>` : '';
+    return `<tr><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top;"><div style="font-weight:bold;line-height:1.15;margin:0;padding:0;">${nombreProd}${tagServ}${tagDesc}</div>${descHtml}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:center;vertical-align:top;">${item.qty}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right;vertical-align:top;">$${formatCurrency(precioProd)}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right;font-weight:bold;vertical-align:top;">$${formatCurrency(subtotal)}</td></tr>`;
   }).join('');
 
   let subtotalGeneral = ev.items.reduce((sum, item) => {
@@ -230,7 +242,7 @@ export function printCotizacion(eventoData, productos, servicios, perfilNegocio)
       </table>
       <table style="width:100%;margin-bottom:30px;font-size:13px;">
         <tr><td style="width:50%;vertical-align:top;padding-right:15px;"><div style="border:1px solid #ccc;padding:15px;"><h3 style="margin:0 0 10px 0;font-size:12px;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:5px;color:#555;">Datos del Cliente</h3><p style="font-size:14px;font-weight:bold;">${clientName}</p>${ev.email ? `<p>${ev.email}</p>` : ''}${ev.tel ? `<p>Tel: ${ev.tel}</p>` : ''}</div></td>
-        <td style="width:50%;vertical-align:top;padding-left:15px;"><div style="border:1px solid #ccc;padding:15px;"><h3 style="margin:0 0 10px 0;font-size:12px;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:5px;color:#555;">Detalles del Evento</h3>${ev.tipo ? `<p><strong>Tipo:</strong> ${ev.tipo}</p>` : ''}${ev.pax ? `<p><strong>Asistentes:</strong> ${ev.pax}</p>` : ''}${ev.direccion ? `<p><strong>Lugar:</strong> ${ev.direccion}</p>` : ''}<p><strong>Método de Pago:</strong> ${metodoPagoStr}</p></div></td></tr>
+        <td style="width:50%;vertical-align:top;padding-left:15px;"><div style="border:1px solid #ccc;padding:15px;"><h3 style="margin:0 0 10px 0;font-size:12px;text-transform:uppercase;border-bottom:1px solid #ccc;padding-bottom:5px;color:#555;">Detalles del Evento</h3>${ev.tipo ? `<p><strong>Tipo:</strong> ${ev.tipo}</p>` : ''}${ev.hora ? `<p><strong>Hora:</strong> ${ev.hora} hrs</p>` : ''}${ev.pax ? `<p><strong>Asistentes:</strong> ${ev.pax}</p>` : ''}${ev.direccion ? `<p><strong>Lugar:</strong> ${ev.direccion}</p>` : ''}<p><strong>Método de Pago:</strong> ${metodoPagoStr}</p></div></td></tr>
       </table>
       <table style="width:100%;border-collapse:collapse;margin-bottom:30px;font-size:13px;">
         <thead><tr><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:left;text-transform:uppercase;">Descripcion</th><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:center;width:10%;text-transform:uppercase;">Cant.</th><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;width:20%;text-transform:uppercase;">P. Unitario</th><th style="padding:10px;background:#f5f5f5;border-top:1px solid #000;border-bottom:1px solid #000;text-align:right;width:20%;text-transform:uppercase;">Importe</th></tr></thead>
@@ -768,25 +780,46 @@ export function printRecetarioProductos(productos = [], insumos = [], subRecetas
     let itemsSum = 0;
     const items = p.items || [];
     const ingredientRows = items.map(item => {
-      let name = 'Ingrediente eliminado';
+      let name = item.nombre || 'Ingrediente eliminado';
       let unit = '';
       let costoUnit = 0;
       let typeLabel = '';
 
-      if (item.tipo === 'ins') {
-        const ins = insumos.find(i => i.id === item.id);
+      const isSub = item.tipo === 'sub' || (!item.tipo && item.subRecetaId);
+      if (!isSub) {
+        const targetId = item.id || item.insumoId;
+        let ins = insumos.find(i => i.id === targetId);
+        if (!ins && (item.nombre || item.name)) {
+          const targetName = (item.nombre || item.name || '').trim().toLowerCase();
+          ins = insumos.find(i => (i.nombre || '').trim().toLowerCase() === targetName);
+        }
+        if (!ins && targetId && typeof targetId === 'string') {
+          const targetIdLower = targetId.trim().toLowerCase();
+          ins = insumos.find(i => (i.nombre || '').trim().toLowerCase() === targetIdLower);
+        }
         if (ins) {
           name = ins.nombre;
           unit = ins.unidad || '';
           costoUnit = parseFloat(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costoNeto || ins.costo || 0);
           typeLabel = 'Insumo';
+        } else if (item.nombre) {
+          name = item.nombre;
+          typeLabel = 'Insumo';
         }
-      } else if (item.tipo === 'sub') {
-        const sub = subRecetas.find(s => s.id === item.id);
+      } else {
+        const targetId = item.id || item.subRecetaId;
+        let sub = subRecetas.find(s => s.id === targetId);
+        if (!sub && (item.nombre || item.name)) {
+          const targetName = (item.nombre || item.name || '').trim().toLowerCase();
+          sub = subRecetas.find(s => (s.nombre || '').trim().toLowerCase() === targetName);
+        }
         if (sub) {
           name = sub.nombre;
           unit = sub.unidad || '';
           costoUnit = parseFloat(sub.costoUnitario || 0);
+          typeLabel = 'Sub-Receta';
+        } else if (item.nombre) {
+          name = item.nombre;
           typeLabel = 'Sub-Receta';
         }
       }
@@ -1164,7 +1197,7 @@ export function printRecetarioSubRecetas(subRecetas = [], insumos = [], withCost
   }, 400);
 }
 
-export function printCotizacionCliente(evento, perfilNegocio = {}, totals = {}, productos = [], servicios = []) {
+export function printCotizacionCliente(evento, perfilNegocio = {}, totals = {}, productos = [], servicios = [], options = {}) {
   try {
     if (!evento) {
       alert("No se pudo imprimir: la información de la cotización no está disponible.");
@@ -1174,8 +1207,10 @@ export function printCotizacionCliente(evento, perfilNegocio = {}, totals = {}, 
     const printContainer = getPrintContainer();
     if (!printContainer) return;
 
+    const showDescriptions = options.showDescriptions !== false;
+
     const dateStr = formatDateES ? formatDateES(new Date()) : new Date().toLocaleDateString('es-MX');
-    const eventDateStr = evento?.fecha ? (formatDateES ? formatDateES(new Date(evento.fecha)) : evento.fecha) : 'Por definir';
+    const eventDateStr = evento?.fecha ? (formatDateES ? formatDateES(evento.fecha) : evento.fecha) : 'Por definir';
 
     const logoHtml = perfilNegocio?.logo
       ? `<img src="${perfilNegocio.logo}" alt="Logo" style="max-height: 55px; max-width: 180px; object-fit: contain; margin-bottom: 6px;" />`
@@ -1184,158 +1219,203 @@ export function printCotizacionCliente(evento, perfilNegocio = {}, totals = {}, 
     const businessName = perfilNegocio?.nombreComercial || perfilNegocio?.nombre || 'CostMaster Pro Banquetes & Eventos';
     const businessTel = perfilNegocio?.telefono || perfilNegocio?.tel || '';
     const businessEmail = perfilNegocio?.email || '';
-    const bankInfo = perfilNegocio?.datosBancarios || 'Banco: Santander | CLABE: 014180000000000000 | Cuenta: 12345678';
+    const bankInfo = perfilNegocio?.datosBancarios ||
+      (perfilNegocio?.banco || perfilNegocio?.clabe || perfilNegocio?.cuentaBancaria
+        ? `Banco: ${perfilNegocio.banco || ''}${perfilNegocio.clabe ? ' | CLABE: ' + perfilNegocio.clabe : ''}${perfilNegocio.cuentaBancaria ? ' | Cuenta: ' + perfilNegocio.cuentaBancaria : ''}${perfilNegocio.titularCuenta ? ' | Titular: ' + perfilNegocio.titularCuenta : ''}`
+        : 'Por definir con el ejecutivo de ventas');
 
     const pax = parseInt(evento?.pax) || 1;
-    const subtotalNeto = totals?.subtotalNeto || 0;
-    const totalGeneral = totals?.totalGeneral || 0;
+    const subtotalBruto = totals?.subtotalBruto ?? totals?.subtotal ?? 0;
+    const descuentoItemsMonto = totals?.descuentoItemsMonto ?? 0;
+    const subtotalVal = totals?.subtotal ?? 0;
+    const descuentoMonto = totals?.descuentoMonto ?? totals?.montoDescuento ?? 0;
+    const impuestoMonto = totals?.impuestoMonto ?? totals?.montoImpuesto ?? 0;
+    const servicioMonto = totals?.servicioMonto ?? 0;
+    const totalGeneral = totals?.totalGeneral ?? 0;
     const pricePerPax = pax > 0 ? (totalGeneral / pax) : 0;
     const anticipoRequerido = totalGeneral * 0.5; // 50% deposit standard
 
     // Generate menu items list by resolving product/service names and prices
     const itemRowsHtml = (evento?.items || []).map((item, idx) => {
       let name = item.nombre;
-      let price = item.precio || 0;
+      let price = safeParseFloat(item.precio);
       let unit = item.unidad || 'serv';
+      let desc = item.descripcion || item.desc || '';
 
-      if (!name || price === 0) {
-        if (item.itemType === 'serv') {
-          const s = (servicios || []).find(x => x.id === item.prodId);
-          if (s) {
-            name = name || s.nombre;
-            price = price || s.precio || 0;
-            unit = unit || s.unidad || 'serv';
-          }
-        } else {
-          const p = (productos || []).find(x => x.id === item.prodId);
-          if (p) {
-            name = name || p.nombre;
-            price = price || p.precio || 0;
-            unit = unit || p.unidad || 'porción';
-          }
+      if (item.itemType === 'serv') {
+        const s = (servicios || []).find(x => x.id === item.prodId);
+        if (s) {
+          name = name || s.nombre;
+          price = price || safeParseFloat(s.precio);
+          unit = unit || s.unidad || 'serv';
+          if (!desc) desc = s.desc || s.descripcion || '';
+        }
+      } else {
+        const p = (productos || []).find(x => x.id === item.prodId);
+        if (p) {
+          name = name || p.nombre;
+          price = price || safeParseFloat(p.precio);
+          unit = unit || p.unidad || 'porción';
+          if (!desc) desc = p.descripcion || p.desc || '';
         }
       }
 
-      const qty = item.qty || item.cantidad || 1;
-      const itemDesc = item.descuento || 0;
-      const itemTotal = (price * qty) * (1 - itemDesc / 100);
+      const qty = safeParseFloat(item.qty || item.cantidad) || 1;
+      const itemDesc = safeParseFloat(item.descuento);
+      const itemTotalOriginal = price * qty;
+      const itemDiscountVal = itemTotalOriginal * (itemDesc / 100);
+      const itemTotal = itemTotalOriginal - itemDiscountVal;
+      const unitPriceWithDiscount = qty > 0 ? (itemTotal / qty) : price;
+      const hasItemDiscount = itemDesc > 0;
 
       return `
         <tr style="border-bottom: 1px solid #e2e8f0;">
-          <td style="padding: 10px 12px; font-weight: 700; color: #1e293b;">${idx + 1}. ${name || 'Concepto / Servicio'}</td>
-          <td style="padding: 10px 12px; text-align: center; color: #475569;">${qty} ${unit}</td>
-          <td style="padding: 10px 12px; text-align: right; color: #475569;">$${formatCurrency(price)}</td>
-          <td style="padding: 10px 12px; text-align: right; font-weight: 700; color: #0f172a;">$${formatCurrency(itemTotal)}</td>
+          <td style="padding: 6px 12px; font-weight: 700; color: #000000; vertical-align: top;">
+            <div style="font-size: 13px; font-weight: 800; color: #000000; line-height: 1.15; margin: 0; padding: 0;">
+              ${idx + 1}. ${name || 'Concepto / Servicio'}
+            </div>
+            ${(showDescriptions && desc) ? `
+              <div style="font-size: 10.5px; font-weight: 400; color: #475569; margin: 0; padding: 0; margin-top: 1px; line-height: 1.15; white-space: pre-line;">
+                ${desc}
+              </div>
+            ` : ''}
+            ${hasItemDiscount ? `<div style="font-size: 10px; color: #000000; font-weight: 700; margin-top: 1px;">(Descuento de -${itemDesc}% aplicado)</div>` : ''}
+          </td>
+          <td style="padding: 6px 12px; text-align: center; color: #000000; font-weight: 600; vertical-align: top;">${qty} ${unit}</td>
+          <td style="padding: 6px 12px; text-align: right; color: #000000; font-weight: 600; vertical-align: top;">
+            ${hasItemDiscount ? `<s style="font-size: 10px; color: #64748b; display: block;">$${formatCurrency(price)}</s>` : ''}
+            $${formatCurrency(unitPriceWithDiscount)}
+          </td>
+          <td style="padding: 6px 12px; text-align: right; font-weight: 800; color: #000000; vertical-align: top;">
+            ${hasItemDiscount ? `<s style="font-size: 10px; color: #64748b; display: block;">$${formatCurrency(itemTotalOriginal)}</s>` : ''}
+            $${formatCurrency(itemTotal)}
+          </td>
         </tr>
       `;
     }).join('');
 
     printContainer.innerHTML = `
       <style>
-        @page { size: portrait; margin: 12mm 15mm; }
-        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 0; }
-        .proposal-card { max-width: 850px; margin: 0 auto; padding: 10px; }
-        .header-flex { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #4f46e5; padding-bottom: 16px; margin-bottom: 24px; }
-        .client-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px; margin-bottom: 24px; }
+        @page { size: portrait; margin: 10mm 15mm; }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #000000; background: #fff; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .proposal-card { max-width: 850px; min-height: 240mm; margin: 0 auto; padding: 0; display: flex; flex-direction: column; justify-content: space-between; page-break-inside: avoid; }
+        .header-flex { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #000000; padding-bottom: 14px; margin-bottom: 18px; }
+        .client-box { background: #f8fafc; border: 1px solid #000000; border-radius: 14px; padding: 14px; margin-bottom: 18px; }
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
       </style>
 
       <div class="proposal-card">
-        <div class="header-flex">
-          <div>
-            ${logoHtml}
-            <h2 style="margin: 0; font-size: 20px; font-weight: 900; color: #4f46e5; uppercase; tracking-tight: -0.02em;">PROPUESTA COMERCIAL & COTIZACIÓN</h2>
-            <div style="font-size: 13px; font-weight: 800; color: #0f172a; mt-1;">${businessName}</div>
-            <div style="font-size: 11px; color: #64748b;">${businessTel ? 'Tel: ' + businessTel : ''} ${businessEmail ? ' | Email: ' + businessEmail : ''}</div>
-          </div>
-          <div style="text-align: right;">
-            <div style="display: inline-block; background: #eef2ff; color: #4f46e5; font-size: 11px; font-weight: 900; padding: 4px 12px; rounded-radius: 20px; border: 1px solid #c7d2fe; margin-bottom: 6px;">
-              FOLIO: ${evento.folio || 'COT-' + String(evento.id || 1).padStart(4, '0')}
-            </div>
-            <div style="font-size: 11px; color: #475569; font-weight: 600;">Fecha Emisión: ${dateStr}</div>
-            <div style="font-size: 11px; color: #dc2626; font-weight: 700; margin-top: 2px;">Vigencia: 15 Días Naturales</div>
-          </div>
-        </div>
-
-        <!-- Client & Event Info -->
-        <div class="client-box">
-          <div class="grid-2">
+        <div>
+          <div class="header-flex">
             <div>
-              <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em; margin-bottom: 4px;">Información del Cliente</div>
-              <div style="font-size: 15px; font-weight: 800; color: #0f172a;">${evento.cliente || 'Cliente General'}</div>
-              ${evento.tel ? `<div style="font-size: 12px; color: #475569; margin-top: 2px;">📞 ${evento.tel}</div>` : ''}
-              ${evento.email ? `<div style="font-size: 12px; color: #475569; margin-top: 2px;">✉️ ${evento.email}</div>` : ''}
+              ${logoHtml}
+              <h2 style="margin: 0; font-size: 20px; font-weight: 900; color: #000000; text-transform: uppercase; tracking-tight: -0.02em;">PROPUESTA COMERCIAL & COTIZACIÓN</h2>
+              <div style="font-size: 13px; font-weight: 900; color: #000000; margin-top: 2px;">${businessName}</div>
+              <div style="font-size: 11px; color: #000000;">${businessTel ? 'Tel: ' + businessTel : ''} ${businessEmail ? ' | Email: ' + businessEmail : ''}</div>
             </div>
-            <div>
-              <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.05em; margin-bottom: 4px;">Detalles del Evento</div>
-              <div style="font-size: 14px; font-weight: 800; color: #0f172a;">${evento.nombre || 'Servicio de Banquete'}</div>
-              <div style="font-size: 12px; color: #475569; margin-top: 2px;">📅 <strong>Fecha Evento:</strong> ${eventDateStr}</div>
-              <div style="font-size: 12px; color: #475569; margin-top: 2px;">👥 <strong>Número de Asistentes:</strong> ${pax} Personas (PAX)</div>
-              ${evento.direccion ? `<div style="font-size: 12px; color: #475569; margin-top: 2px;">📍 <strong>Lugar:</strong> ${evento.direccion}</div>` : ''}
-            </div>
-          </div>
-        </div>
-
-        <!-- Proposal Items Table -->
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px;">
-          <thead>
-            <tr style="background: #4f46e5; color: #ffffff;">
-              <th style="padding: 10px 12px; text-align: left; font-weight: 800; border-radius: 8px 0 0 8px;">Concepto / Platillo / Servicio</th>
-              <th style="padding: 10px 12px; text-align: center; font-weight: 800; width: 15%;">Cantidad</th>
-              <th style="padding: 10px 12px; text-align: right; font-weight: 800; width: 20%;">Precio Unit.</th>
-              <th style="padding: 10px 12px; text-align: right; font-weight: 800; width: 20%; border-radius: 0 8px 8px 0;">Importe Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${itemRowsHtml || '<tr><td colspan="4" style="padding: 15px; text-align: center; color: #94a3b8; font-style: italic;">Sin conceptos registrados en el presupuesto</td></tr>'}
-          </tbody>
-        </table>
-
-        <!-- Totals & Payment Breakdown -->
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 24px;">
-          <div style="flex: 1; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 16px; padding: 14px;">
-            <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #3730a3; margin-bottom: 6px;">Condiciones de Pago & Anticipo</div>
-            <div style="font-size: 11px; color: #312e81; leading-tight;">
-              • Anticipo para reserva (50%): <strong style="font-size: 13px; color: #4f46e5;">$${formatCurrency(anticipoRequerido)}</strong><br />
-              • Liquidación restante (50%): En o antes de la fecha del evento.<br />
-              • ${bankInfo}
+            <div style="text-align: right;">
+              <div style="display: inline-block; background: #f1f5f9; color: #000000; font-size: 11px; font-weight: 900; padding: 4px 12px; border-radius: 20px; border: 1px solid #000000; margin-bottom: 6px;">
+                FOLIO: ${evento.folio || 'COT-' + String(evento.id || 1).padStart(4, '0')}
+              </div>
+              <div style="font-size: 11px; color: #000000; font-weight: 700;">Fecha Emisión: ${dateStr}</div>
+              <div style="font-size: 11px; color: #000000; font-weight: 700; margin-top: 2px;">Vigencia: 15 Días Naturales</div>
             </div>
           </div>
 
-          <div style="width: 280px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 16px; padding: 14px;">
-            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-bottom: 6px;">
-              <span>Tarifa Promedio / PAX:</span>
-              <strong>$${formatCurrency(pricePerPax)} / pers</strong>
+          <!-- Client & Event Info -->
+          <div class="client-box">
+            <div class="grid-2">
+              <div>
+                <div style="font-size: 10px; font-weight: 900; text-transform: uppercase; color: #000000; letter-spacing: 0.05em; margin-bottom: 4px;">Información del Cliente</div>
+                <div style="font-size: 15px; font-weight: 900; color: #000000;">${evento.cliente || 'Cliente General'}</div>
+                ${evento.tel ? `<div style="font-size: 12px; color: #000000; margin-top: 2px;">Tel: ${evento.tel}</div>` : ''}
+                ${evento.email ? `<div style="font-size: 12px; color: #000000; margin-top: 2px;">Email: ${evento.email}</div>` : ''}
+              </div>
+              <div>
+                <div style="font-size: 10px; font-weight: 900; text-transform: uppercase; color: #000000; letter-spacing: 0.05em; margin-bottom: 4px;">Detalles del Evento</div>
+                <div style="font-size: 14px; font-weight: 900; color: #000000;">${evento.nombre || 'Servicio de Banquete'}</div>
+                <div style="font-size: 12px; color: #000000; margin-top: 2px;"><strong>Fecha Evento:</strong> ${eventDateStr}${evento.hora ? ' | <strong>Hora:</strong> ' + evento.hora + ' hrs' : ''}</div>
+                <div style="font-size: 12px; color: #000000; margin-top: 2px;"><strong>Número de Asistentes:</strong> ${pax} Personas (PAX)</div>
+                ${evento.direccion ? `<div style="font-size: 12px; color: #000000; margin-top: 2px;"><strong>Lugar:</strong> ${evento.direccion}</div>` : ''}
+              </div>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-bottom: 6px;">
-              <span>Subtotal Servicios:</span>
-              <span>$${formatCurrency(subtotalNeto)}</span>
+          </div>
+
+          <!-- Proposal Items Table -->
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px;">
+            <thead>
+              <tr style="background: #f1f5f9; color: #000000; border-top: 2px solid #000000; border-bottom: 2px solid #000000;">
+                <th style="padding: 10px 12px; text-align: left; font-weight: 900; color: #000000;">Concepto / Platillo / Servicio</th>
+                <th style="padding: 10px 12px; text-align: center; font-weight: 900; color: #000000; width: 15%;">Cantidad</th>
+                <th style="padding: 10px 12px; text-align: right; font-weight: 900; color: #000000; width: 20%;">Precio Unit.</th>
+                <th style="padding: 10px 12px; text-align: right; font-weight: 900; color: #000000; width: 20%;">Importe Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemRowsHtml || '<tr><td colspan="4" style="padding: 15px; text-align: center; color: #000000; font-style: italic;">Sin conceptos registrados en el presupuesto</td></tr>'}
+            </tbody>
+          </table>
+
+          <!-- Totals & Payment Breakdown -->
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px;">
+            <div style="flex: 1; background: #f8fafc; border: 1px solid #000000; border-radius: 14px; padding: 12px;">
+              <div style="font-size: 11px; font-weight: 900; text-transform: uppercase; color: #000000; margin-bottom: 6px;">Condiciones de Pago & Anticipo</div>
+              <div style="font-size: 11px; color: #000000; line-height: 1.4;">
+                • Anticipo para reserva (50%): <strong style="font-size: 13px; color: #000000;">$${formatCurrency(anticipoRequerido)}</strong><br />
+                • Liquidación restante (50%): En o antes de la fecha del evento.<br />
+                • ${bankInfo}
+              </div>
             </div>
-            ${evento.descuento ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #16a34a; margin-bottom: 6px;"><span>Descuento Aplicado:</span><span>-$${formatCurrency(totals.montoDescuento || 0)}</span></div>` : ''}
-            ${evento.impuesto ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-bottom: 6px;"><span>Impuestos / IVA:</span><span>+$${formatCurrency(totals.montoImpuesto || 0)}</span></div>` : ''}
-            <div style="display: flex; justify-content: space-between; font-size: 16px; font-weight: 900; color: #0f172a; border-top: 2px solid #4f46e5; padding-top: 8px; margin-top: 4px;">
-              <span>TOTAL COTIZACIÓN:</span>
-              <span style="color: #4f46e5;">$${formatCurrency(totalGeneral)}</span>
+
+            <div style="width: 280px; background: #f8fafc; border: 1px solid #000000; border-radius: 14px; padding: 12px;">
+              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;">
+                <span style="font-weight: 700;">Tarifa Promedio / PAX:</span>
+                <strong style="color: #000000;">$${formatCurrency(pricePerPax)} / pers</strong>
+              </div>
+              ${descuentoItemsMonto > 0 ? `
+                <div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;">
+                  <span style="font-weight: 700;">Subtotal de Lista:</span>
+                  <span style="font-weight: 700;">$${formatCurrency(subtotalBruto)}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;">
+                  <span style="font-weight: 700;">Descuento en Ítems:</span>
+                  <span style="font-weight: 700;">-$${formatCurrency(descuentoItemsMonto)}</span>
+                </div>
+              ` : `
+                <div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;">
+                  <span style="font-weight: 700;">Subtotal Conceptos:</span>
+                  <span style="font-weight: 700;">$${formatCurrency(subtotalVal)}</span>
+                </div>
+              `}
+              ${(safeParseFloat(evento.descuento) > 0 || descuentoMonto > 0) ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;"><span style="font-weight: 700;">Descuento General (${safeParseFloat(evento.descuento)}%):</span><span style="font-weight: 700;">-$${formatCurrency(descuentoMonto)}</span></div>` : ''}
+              ${(safeParseFloat(evento.impuesto) > 0 || impuestoMonto > 0) ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;"><span style="font-weight: 700;">Impuestos / IVA (${safeParseFloat(evento.impuesto)}%):</span><span style="font-weight: 700;">+$${formatCurrency(impuestoMonto)}</span></div>` : ''}
+              ${(safeParseFloat(evento.servicio) > 0 || servicioMonto > 0) ? `<div style="display: flex; justify-content: space-between; font-size: 12px; color: #000000; margin-bottom: 6px;"><span style="font-weight: 700;">Servicio Meseros (${safeParseFloat(evento.servicio)}%):</span><span style="font-weight: 700;">+$${formatCurrency(servicioMonto)}</span></div>` : ''}
+              <div style="display: flex; justify-content: space-between; font-size: 16px; font-weight: 900; color: #000000; border-top: 2px solid #000000; padding-top: 8px; margin-top: 4px;">
+                <span>TOTAL COTIZACIÓN:</span>
+                <span style="color: #000000;">$${formatCurrency(totalGeneral)}</span>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- Acceptance Signature Footer -->
-        <div style="margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; text-align: center;">
-          <div>
-            <div style="border-bottom: 1px solid #94a3b8; height: 45px; margin-bottom: 6px;"></div>
-            <div style="font-size: 11px; font-weight: 800; color: #334155;">Firma de Aceptación del Cliente</div>
-            <div style="font-size: 10px; color: #64748b;">${evento.cliente || 'Nombre y Firma'}</div>
+        <div style="margin-top: 35px; page-break-inside: avoid;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 50px; text-align: center;">
+            <div>
+              <div style="border-bottom: 1.5px solid #000000; height: 50px; margin-bottom: 6px;"></div>
+              <div style="font-size: 11px; font-weight: 900; color: #000000;">Firma de Aceptación del Cliente</div>
+              <div style="font-size: 10px; color: #000000;">${evento.cliente || 'Nombre y Firma'}</div>
+            </div>
+            <div>
+              <div style="border-bottom: 1.5px solid #000000; height: 50px; margin-bottom: 6px;"></div>
+              <div style="font-size: 11px; font-weight: 900; color: #000000;">Por el Prestador de Servicio</div>
+              <div style="font-size: 10px; color: #000000;">${businessName}</div>
+            </div>
           </div>
-          <div>
-            <div style="border-bottom: 1px solid #94a3b8; height: 45px; margin-bottom: 6px;"></div>
-            <div style="font-size: 11px; font-weight: 800; color: #334155;">Por el Prestador de Servicio</div>
-            <div style="font-size: 10px; color: #64748b;">${businessName}</div>
-          </div>
-        </div>
 
-        <div style="margin-top: 30px; padding-top: 10px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 10px; color: #94a3b8;">
-          Cotización generada por CostMaster Pro — Sistema de Arquitectura de Costos & Banquetes
+          <div style="margin-top: 25px; padding-top: 8px; border-top: 1px solid #cbd5e1; text-align: center; font-size: 9px; color: #475569;">
+            Cotización generada por CostMaster Pro — Sistema de Arquitectura de Costos & Banquetes
+          </div>
         </div>
       </div>
     `;

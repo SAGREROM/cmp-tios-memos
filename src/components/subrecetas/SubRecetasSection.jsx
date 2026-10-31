@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
-import { UNIDADES, formatCurrency } from '../../utils/formatters'
+import { UNIDADES, formatCurrency, safeParseFloat } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel, printRecetarioSubRecetas } from '../../utils/printUtils'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
@@ -49,35 +49,77 @@ export default function SubRecetasSection() {
 
   // Helpers
   const getItemId = (item) => item.insumoId || item.subRecetaId || item.id
-  const isItemSubReceta = (item) => item.tipo === 'subreceta' || Boolean(item.subRecetaId)
+  const isItemSubReceta = (item) => item.tipo === 'subreceta' || item.tipo === 'sub' || Boolean(item.subRecetaId)
+
+  const findSubInsumo = (item) => {
+    if (!item || !insumos) return null
+    const targetId = getItemId(item)
+    let ins = insumos.find(i => i.id === targetId)
+    if (!ins && (item.nombre || item.name)) {
+      const targetName = (item.nombre || item.name || '').trim().toLowerCase()
+      ins = insumos.find(i => (i.nombre || '').trim().toLowerCase() === targetName)
+    }
+    if (!ins && targetId && typeof targetId === 'string') {
+      const targetIdLower = targetId.trim().toLowerCase()
+      ins = insumos.find(i => (i.nombre || '').trim().toLowerCase() === targetIdLower)
+    }
+    return ins || null
+  }
+
+  const findSubSubReceta = (item) => {
+    if (!item || !subRecetas) return null
+    const targetId = getItemId(item)
+    let sub = subRecetas.find(s => s.id === targetId)
+    if (!sub && (item.nombre || item.name)) {
+      const targetName = (item.nombre || item.name || '').trim().toLowerCase()
+      sub = subRecetas.find(s => (s.nombre || '').trim().toLowerCase() === targetName)
+    }
+    if (!sub && targetId && typeof targetId === 'string') {
+      const targetIdLower = targetId.trim().toLowerCase()
+      sub = subRecetas.find(s => (s.nombre || '').trim().toLowerCase() === targetIdLower)
+    }
+    return sub || null
+  }
 
   // Calculations
-  const parsedRend = parseFloat(rendimiento) || 1
+  const parsedRend = safeParseFloat(rendimiento) || 1
+  const getSanitizedSubInsumoCosts = (ins) => {
+    if (!ins) return { costUlt: 0, costProm: 0 }
+    const baseCost = safeParseFloat(ins.costoBase)
+    const mermaF = safeParseFloat(ins.merma) >= 100 ? 0.99 : (safeParseFloat(ins.merma) / 100)
+    let costUlt = safeParseFloat(ins.costoUltimo ?? ins.costo)
+    let costProm = safeParseFloat(ins.costoPromedio ?? ins.costo ?? costUlt)
+
+    if (baseCost > 0) {
+      if (costUlt > baseCost * 2.5) costUlt = baseCost / (1 - mermaF)
+      if (costProm > baseCost * 2.5) costProm = baseCost / (1 - mermaF)
+    }
+    return { costUlt, costProm }
+  }
+
   const costoTotal = items.reduce((sum, item) => {
+    const cant = safeParseFloat(item.cantidad)
     if (isItemSubReceta(item)) {
-      const subId = getItemId(item)
-      const sub = subRecetas.find(s => s.id === subId)
+      const sub = findSubSubReceta(item)
       const costo = sub ? parseFloat(sub.costoUnitario || 0) : 0
-      return sum + costo * item.cantidad
+      return sum + costo * cant
     } else {
-      const insId = getItemId(item)
-      const ins = insumos.find(i => i.id === insId)
-      const costo = ins ? parseFloat(ins.costoUltimo ?? ins.costo ?? 0) : 0
-      return sum + costo * item.cantidad
+      const ins = findSubInsumo(item)
+      const { costUlt } = getSanitizedSubInsumoCosts(ins)
+      return sum + costUlt * cant
     }
   }, 0)
 
   const costoTotalPromedio = items.reduce((sum, item) => {
+    const cant = safeParseFloat(item.cantidad)
     if (isItemSubReceta(item)) {
-      const subId = getItemId(item)
-      const sub = subRecetas.find(s => s.id === subId)
-      const costoProm = sub ? parseFloat(sub.costoUnitarioPromedio || sub.costoUnitario || 0) : 0
-      return sum + costoProm * item.cantidad
+      const sub = findSubSubReceta(item)
+      const costo = sub ? parseFloat(sub.costoUnitarioPromedio || sub.costoUnitario || 0) : 0
+      return sum + costo * cant
     } else {
-      const insId = getItemId(item)
-      const ins = insumos.find(i => i.id === insId)
-      const costoProm = ins ? parseFloat(ins.costoPromedio ?? ins.costo ?? 0) : 0
-      return sum + costoProm * item.cantidad
+      const ins = findSubInsumo(item)
+      const { costProm } = getSanitizedSubInsumoCosts(ins)
+      return sum + costProm * cant
     }
   }, 0)
 
@@ -90,49 +132,44 @@ export default function SubRecetasSection() {
   )
 
   const filteredSubRecetasModal = subRecetas.filter(sub =>
-    sub.id !== editingId && // Exclude self to prevent circular dependency
-    (sub.nombre || '').toLowerCase().includes(searchQuery.toLowerCase())
+    sub.id !== editingId && (sub.nombre || '').toLowerCase().includes(searchQuery.toLowerCase())
   )
+
+  // Handlers
+  function resetForm() {
+    setNombre('')
+    setRendimiento('1')
+    setUnidad('kg')
+    setArea('Cocina')
+    setProcedimiento('')
+    setItems([])
+  }
 
   function handleNew() {
     setEditingId(null)
     setViewOnly(false)
-    setNombre('')
-    setRendimiento(1000)
-    setUnidad('gr')
-    setArea(areas[0]?.nombre || 'Cocina')
-    setProcedimiento('')
-    setItems([])
+    resetForm()
     setShowForm(true)
+  }
+
+  function handleEdit(sub) {
+    const targetSub = (sub && sub.id) ? sub : subRecetas.find(s => s.id === editingId)
+    if (targetSub) {
+      setEditingId(targetSub.id)
+      setNombre(targetSub.nombre || '')
+      setRendimiento(targetSub.rend || '1')
+      setUnidad(targetSub.unidad || 'kg')
+      setArea(targetSub.area || 'Cocina')
+      setProcedimiento(targetSub.procedimiento || '')
+      setItems(Array.isArray(targetSub.items) ? targetSub.items : [])
+      setShowForm(true)
+    }
+    setViewOnly(false)
   }
 
   function handleView(sub) {
-    setEditingId(sub.id)
+    handleEdit(sub)
     setViewOnly(true)
-    setNombre(sub.nombre)
-    setRendimiento(sub.rend)
-    setUnidad(sub.unidad || 'gr')
-    setArea(sub.area || 'Cocina')
-    setProcedimiento(sub.procedimiento || '')
-    setItems(sub.items || [])
-    setShowForm(true)
-  }
-
-  function handleCopy(sub) {
-    setEditingId(null)
-    setViewOnly(false)
-    setNombre(`${sub.nombre} (Copia)`)
-    setRendimiento(sub.rend)
-    setUnidad(sub.unidad || 'gr')
-    setArea(sub.area || 'Cocina')
-    setProcedimiento(sub.procedimiento || '')
-    setItems(sub.items ? JSON.parse(JSON.stringify(sub.items)) : [])
-    setShowForm(true)
-    showMessage(`Mezcla duplicada como "${sub.nombre} (Copia)". Guarde los cambios para confirmar.`)
-  }
-
-  function handleEdit() {
-    setViewOnly(false)
   }
 
   function handleCancel() {
@@ -167,24 +204,36 @@ export default function SubRecetasSection() {
     setSearchQuery('')
   }
 
+  function handleAddItem(id, tipo = 'insumo') {
+    const isSub = tipo === 'subreceta'
+    const exists = items.some(item => getItemId(item) === id && isItemSubReceta(item) === isSub)
+    if (exists) {
+      showMessage('Este elemento ya fue añadido.')
+      return
+    }
+    const newItem = isSub ? { subRecetaId: id, cantidad: 1, tipo: 'subreceta' } : { insumoId: id, cantidad: 1, tipo: 'insumo' }
+    setItems(prev => [...prev, newItem])
+  }
+
   function handleRemoveItem(targetId) {
     setItems(prev => prev.filter(item => getItemId(item) !== targetId))
   }
 
   function handleQtyChange(targetId, qtyVal) {
-    const qty = parseFloat(qtyVal) || 0
     setItems(prev => prev.map(item =>
-      getItemId(item) === targetId ? { ...item, cantidad: qty } : item
+      getItemId(item) === targetId ? { ...item, cantidad: qtyVal } : item
     ))
   }
 
   function handleSubmit(e) {
-    e.preventDefault()
-    if (!nombre.trim()) {
+    if (e && e.preventDefault) e.preventDefault()
+
+    const cleanNombre = (nombre || '').trim()
+    if (!cleanNombre) {
       showMessage('Complete el nombre de la sub-receta.')
       return
     }
-    if (items.length === 0) {
+    if (!items || items.length === 0) {
       showMessage('Debe agregar al menos un insumo a la mezcla.')
       return
     }
@@ -193,25 +242,53 @@ export default function SubRecetasSection() {
       return
     }
 
+    const cleanItems = items.map(it => {
+      const isSub = it.tipo === 'subreceta' || Boolean(it.subRecetaId)
+      const targetId = getItemId(it) || ''
+      const cleanIt = {
+        tipo: isSub ? 'subreceta' : 'insumo',
+        id: targetId,
+        cantidad: safeParseFloat(it.cantidad)
+      }
+      if (isSub) {
+        cleanIt.subRecetaId = targetId
+      } else {
+        cleanIt.insumoId = targetId
+      }
+      return cleanIt
+    })
+
+    const safeCostoTotal = safeParseFloat(costoTotal)
+    const safeCostoUnitario = safeParseFloat(costoUnitario)
+    const safeCostoTotalProm = safeParseFloat(costoTotalPromedio)
+    const safeCostoUnitarioProm = safeParseFloat(costoUnitarioPromedio)
+
     const data = {
-      nombre,
-      rend: parsedRend,
-      unidad,
-      area,
-      procedimiento,
-      items,
-      costoTotal,
-      costoUnitario
+      nombre: cleanNombre,
+      rend: parsedRend > 0 ? parsedRend : 1,
+      unidad: unidad || 'pz',
+      area: area || 'Cocina',
+      procedimiento: procedimiento || '',
+      items: cleanItems,
+      costoTotal: safeCostoTotal,
+      costoUnitario: safeCostoUnitario,
+      costoTotalPromedio: safeCostoTotalProm,
+      costoUnitarioPromedio: safeCostoUnitarioProm,
+      completado: true
     }
 
-    if (editingId) {
-      updateSubReceta(editingId, data)
-    } else {
-      addSubReceta(data)
+    try {
+      if (editingId) {
+        updateSubReceta(editingId, data)
+      } else {
+        addSubReceta(data)
+      }
+      setShowForm(false)
+      setEditingId(null)
+    } catch (err) {
+      console.error("Error al guardar sub-receta:", err)
+      showMessage("Error al guardar la mezcla. Intente nuevamente.")
     }
-
-    setShowForm(false)
-    setEditingId(null)
   }
 
   function handleDuplicate(sub) {
@@ -339,7 +416,7 @@ export default function SubRecetasSection() {
       {/* Form Panel */}
       {showForm && (
         <div className="animate-in">
-          <div className="glass-card rounded-3xl overflow-hidden border-t-4 border-amber-500 shadow-xl">
+          <form onSubmit={handleSubmit} className="glass-card rounded-3xl overflow-hidden border-t-4 border-amber-500 shadow-xl">
             <div className="p-6 sm:p-8 border-b border-slate-100 bg-amber-50/30 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
               <div className="flex-1 w-full space-y-4">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -485,10 +562,10 @@ export default function SubRecetasSection() {
                     items.map(item => {
                       const itemId = getItemId(item)
                       const isSub = isItemSubReceta(item)
-                      const ins = !isSub ? insumos.find(i => i.id === itemId) : null
-                      const sub = isSub ? subRecetas.find(s => s.id === itemId) : null
+                      const ins = !isSub ? findSubInsumo(item) : null
+                      const sub = isSub ? findSubSubReceta(item) : null
 
-                      const name = isSub ? (sub ? sub.nombre : 'Sub-Receta Eliminada') : (ins ? ins.nombre : 'Insumo Eliminado')
+                      const name = isSub ? (sub ? sub.nombre : (item.nombre || 'Sub-Receta Eliminada')) : (ins ? ins.nombre : (item.nombre || 'Insumo Eliminado'))
                       const unit = isSub ? (sub ? sub.unidad || 'gr' : '') : (ins ? ins.unidad || '' : '')
                       const costo = isSub ? (sub ? parseFloat(sub.costoUnitario || 0) : 0) : (ins ? parseFloat(ins.costoPromedio || ins.costoBase || ins.costoUltimo || ins.costoNeto || ins.costo || 0) : 0)
                       const subtotal = costo * item.cantidad
@@ -588,16 +665,15 @@ export default function SubRecetasSection() {
                 </button>
                 {!viewOnly && (
                   <button
-                    type="button"
-                    onClick={handleSubmit}
-                    className="flex-1 md:flex-none bg-slate-900 text-white px-8 py-3 rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-lg"
+                    type="submit"
+                    className="flex-1 md:flex-none bg-slate-900 text-white px-8 py-3 rounded-xl text-xs font-bold hover:bg-slate-800 transition-all shadow-lg cursor-pointer"
                   >
                     GUARDAR
                   </button>
                 )}
               </div>
             </div>
-          </div>
+          </form>
         </div>
       )}
 

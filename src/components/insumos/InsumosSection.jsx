@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext'
 import { GRUPOS, CONCEPTOS_FINANCIEROS, UNIDADES, formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -85,10 +86,39 @@ export default function InsumosSection() {
   // Price history chart modal state
   const [priceChartModal, setPriceChartModal] = useState({ open: false, insumo: null })
   const [filterPendingQuick, setFilterPendingQuick] = useState(false)
+  const [approveModal, setApproveModal] = useState({ open: false, item: null, type: 'insumo' })
+  
+  // Helper to allow smooth decimal typing (dot and comma) without HTML5 number input glitches
+  const handleDecimalChange = (e, setValue) => {
+    let val = (e.target.value ?? '').replace(',', '.')
+    if (val === '' || /^\d*\.?\d*$/.test(val)) {
+      if (val === '.') val = '0.'
+      setValue(val)
+    }
+  }
+
+  // Keyboard navigation & Click outside state for Insumo dropdown
+  const [presInsumoHighlightIdx, setPresInsumoHighlightIdx] = useState(0)
+  const presInsumoContainerRef = useRef(null)
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (presInsumoContainerRef.current && !presInsumoContainerRef.current.contains(event.target)) {
+        setShowInsumoDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const isPendingItem = (item) => {
+    if (!item) return false
+    return Boolean(item.esRegistroRapido === true && item.completado !== true)
+  }
 
   // Pending quick registration counts
-  const pendingQuickInsumos = insumos.filter(i => i.esRegistroRapido && !i.completado)
-  const pendingQuickPresentaciones = presentaciones.filter(p => p.esRegistroRapido && !p.completado)
+  const pendingQuickInsumos = insumos.filter(i => isPendingItem(i))
+  const pendingQuickPresentaciones = presentaciones.filter(p => isPendingItem(p))
   const totalPendingQuick = pendingQuickInsumos.length + pendingQuickPresentaciones.length
 
   // Cost calculations for Insumos
@@ -113,12 +143,23 @@ export default function InsumosSection() {
   const getPresNombre = (p) => p?.nombre || p?.nombrePresentacion || ''
   const getPresProv = (p) => p?.prov || p?.proveedorId || ''
   const getPresGrupo = (p) => {
-    const ins = (insumos || []).find(i => i.id === p?.insumoId)
+    let ins = (insumos || []).find(i => i.id === p?.insumoId)
+    if (!ins && (p?.nombre || p?.nombrePresentacion)) {
+      const pName = (p.nombre || p.nombrePresentacion).trim().toLowerCase()
+      ins = (insumos || []).find(i => {
+        const iName = (i.nombre || '').trim().toLowerCase()
+        return iName && (iName === pName || pName.includes(iName) || iName.includes(pName))
+      })
+    }
     const insGrp = ins?.grupo || ins?.categoria
     if (insGrp && insGrp !== 'Por Clasificar') {
       return insGrp
     }
-    return p?.grupo || p?.categoria || 'Por Clasificar'
+    const presGrp = p?.grupo || p?.categoria
+    if (presGrp && presGrp !== 'Por Clasificar') {
+      return presGrp
+    }
+    return 'Por Clasificar'
   }
   const getPresCosto = (p) => p?.costo ?? p?.precioCompra ?? 0
   const getPresRend = (p) => p?.rend ?? p?.rendimiento ?? 1
@@ -198,23 +239,26 @@ export default function InsumosSection() {
     setViewOnly(false)
   }
 
-  function handleSubmit(e) {
+  function handleSave(e) {
     e.preventDefault()
     if (!nombre.trim()) {
       showMessage('Complete el nombre del insumo.')
       return
     }
 
-    const presRel = editingId ? presentaciones.filter(p => p.insumoId === editingId) : []
     let finalCostoBase = parsedCostoBase
+    const presRel = editingId ? presentaciones.filter(p => p.insumoId === editingId) : []
     if (presRel.length > 0) {
       const unitCosts = presRel.map(p => {
-        const c = parseFloat(p.costo ?? p.precioCompra ?? p.costoCompra ?? p.total ?? 0)
-        const r = parseFloat(p.rend ?? p.rendimiento ?? 1) || 1
-        return c / r
+        const c = getPresCosto(p)
+        const r = getPresRend(p)
+        return r > 0 ? c / r : c
       }).filter(c => c > 0)
       if (unitCosts.length > 0) {
-        finalCostoBase = Math.max(...unitCosts)
+        const maxUnitCost = Math.max(...unitCosts)
+        if (parsedCostoBase <= 0 || parsedCostoBase > maxUnitCost * 2.5) {
+          finalCostoBase = maxUnitCost
+        }
       }
     }
 
@@ -224,17 +268,19 @@ export default function InsumosSection() {
     const data = {
       nombre,
       grupo,
+      categoria: grupo,
       unidad,
       costoBase: finalCostoBase,
-      costoPromedio: editingId ? (costoPromedio || finalCostoBase || finalNeto) : (finalCostoBase || finalNeto),
-      costoUltimo: finalTotal || finalNeto || finalCostoBase,
+      costoPromedio: editingId ? (costoPromedio && costoPromedio <= finalCostoBase * 2.5 ? costoPromedio : finalCostoBase) : finalCostoBase,
+      costoUltimo: finalCostoBase,
       merma: parsedMerma,
       iva: parsedIva,
       costo: finalNeto || finalCostoBase,
       total: finalTotal,
       stockMinimo: parseFloat(stockMinimo) || 0,
       stockMaximo: parseFloat(stockMaximo) || 0,
-      completado: true
+      completado: true,
+      esRegistroRapido: false
     }
 
     if (editingId) {
@@ -357,14 +403,39 @@ export default function InsumosSection() {
     }
   }
 
+  function confirmApproveInsumo(ins) {
+    setApproveModal({ open: true, item: ins, type: 'insumo' })
+  }
+
+  function confirmApprovePres(pres) {
+    setApproveModal({ open: true, item: pres, type: 'presentacion' })
+  }
+
+  function handleApproveConfirm() {
+    if (!approveModal.item) return
+    if (approveModal.type === 'insumo') {
+      updateInsumo(approveModal.item.id, { completado: true, esRegistroRapido: false })
+      showMessage(`Insumo "${approveModal.item.nombre}" verificado y conservado en catálogo.`, 'success')
+      if (editingId === approveModal.item.id) {
+        setViewOnly(true)
+      }
+    } else if (approveModal.type === 'presentacion') {
+      updatePresentacion(approveModal.item.id, { completado: true, esRegistroRapido: false })
+      showMessage(`Presentación "${getPresNombre(approveModal.item)}" verificada y conservada en catálogo.`, 'success')
+      if (editingPresId === approveModal.item.id) {
+        setPresViewOnly(true)
+      }
+    }
+    setFilterPendingQuick(false)
+    setApproveModal({ open: false, item: null, type: 'insumo' })
+  }
+
   function handleQuickCompleteInsumo(ins) {
-    updateInsumo(ins.id, { completado: true })
-    showMessage(`Insumo "${ins.nombre}" verificado y completado.`, 'success')
+    confirmApproveInsumo(ins)
   }
 
   function handleQuickCompletePres(pres) {
-    updatePresentacion(pres.id, { completado: true })
-    showMessage(`Presentación "${getPresNombre(pres)}" verificada y completada.`, 'success')
+    confirmApprovePres(pres)
   }
 
   function confirmDeletePres(pres) {
@@ -392,16 +463,20 @@ export default function InsumosSection() {
     if (!ins.nombre || !ins.nombre.trim()) return false
     const matchesSearch = (ins.nombre || '').toLowerCase().includes(search.toLowerCase())
     const matchesGrupo = !filterGrupo || ins.grupo === filterGrupo || ins.categoria === filterGrupo
-    const matchesPending = !filterPendingQuick || (ins.esRegistroRapido && !ins.completado)
+    const matchesPending = !filterPendingQuick || isPendingItem(ins)
     return matchesSearch && matchesGrupo && matchesPending
   })
 
   // Filter presentaciones list
   const filteredPresentaciones = presentaciones.filter(pres => {
     const pName = getPresNombre(pres)
+    const ins = insumos.find(i => i.id === pres.insumoId)
+
+    // Skip orphaned presentations whose base insumo was deleted or have no name!
+    if (!ins || !pName || !pName.trim()) return false
+
     const pProv = getPresProv(pres)
     const pGroup = getPresGrupo(pres)
-    const ins = insumos.find(i => i.id === pres.insumoId)
     const insName = ins ? ins.nombre : ''
 
     const matchesSearch = pName.toLowerCase().includes(presSearch.toLowerCase()) || 
@@ -412,7 +487,7 @@ export default function InsumosSection() {
 
     const matchesProv = !presFilterProv || provName === presFilterProv
     const matchesGrupo = !presFilterGrupo || pGroup === presFilterGrupo
-    const matchesPending = !filterPendingQuick || (pres.esRegistroRapido && !pres.completado)
+    const matchesPending = !filterPendingQuick || isPendingItem(pres)
 
     return matchesSearch && matchesProv && matchesGrupo && matchesPending
   })
@@ -507,17 +582,41 @@ export default function InsumosSection() {
                     <Wheat className="w-5 h-5 text-amber-500" />
                     <span>{editingId ? (viewOnly ? 'Ficha Técnica' : 'Editar Insumo') : 'Nuevo Insumo'}</span>
                   </h4>
-                  {viewOnly && (
-                    <button
-                      onClick={handleEdit}
-                      className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" /> EDITAR
-                    </button>
+                  {viewOnly && editingId && (
+                    <div className="flex items-center gap-2">
+                      {isPendingItem(insumos.find(i => i.id === editingId)) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const currentIns = insumos.find(i => i.id === editingId)
+                            if (currentIns) confirmApproveInsumo(currentIns)
+                          }}
+                          className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-black transition-all flex items-center gap-1 cursor-pointer shadow-sm"
+                          title="Aprobar Insumo"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> APROBAR
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleEdit}
+                        className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" /> EDITAR
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                <form onSubmit={handleSubmit} className="space-y-4">
+                <form 
+                  onSubmit={handleSave} 
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+                      e.preventDefault()
+                    }
+                  }}
+                  className="space-y-4"
+                >
                   <div>
                     <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Nombre</label>
                     <input
@@ -586,10 +685,10 @@ export default function InsumosSection() {
                         {isLinked ? 'Costo Base Máx (Auto)' : 'Costo Base'}
                       </label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         value={costoBase}
-                        onChange={e => setCostoBase(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setCostoBase)}
                         disabled={viewOnly || isLinked}
                         className={`w-full bg-slate-50 border border-slate-200 px-3 py-3 rounded-xl outline-none ${
                           isLinked ? 'bg-slate-100 text-slate-500 cursor-not-allowed font-bold' : ''
@@ -600,10 +699,10 @@ export default function InsumosSection() {
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Merma (%)</label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         value={merma}
-                        onChange={e => setMerma(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setMerma)}
                         disabled={viewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-3 py-3 rounded-xl outline-none"
                         placeholder="0"
@@ -612,10 +711,10 @@ export default function InsumosSection() {
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">IVA (%)</label>
                       <input
-                        type="number"
-                        step="1"
+                        type="text"
+                        inputMode="decimal"
                         value={iva}
-                        onChange={e => setIva(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setIva)}
                         disabled={viewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-3 py-3 rounded-xl outline-none"
                         placeholder="16"
@@ -659,11 +758,11 @@ export default function InsumosSection() {
                         🔻 Stock Mínimo ({unidad})
                       </label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         disabled={viewOnly}
                         value={stockMinimo}
-                        onChange={e => setStockMinimo(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setStockMinimo)}
                         placeholder="Ej. 10"
                         className="w-full bg-slate-50 border border-slate-200 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs outline-none focus:ring-2 focus:ring-rose-200"
                       />
@@ -673,11 +772,11 @@ export default function InsumosSection() {
                         🔺 Stock Máximo ({unidad})
                       </label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         disabled={viewOnly}
                         value={stockMaximo}
-                        onChange={e => setStockMaximo(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setStockMaximo)}
                         placeholder="Ej. 50"
                         className="w-full bg-slate-50 border border-slate-200 text-slate-800 font-bold px-3 py-2 rounded-lg text-xs outline-none focus:ring-2 focus:ring-amber-200"
                       />
@@ -795,67 +894,85 @@ export default function InsumosSection() {
 
           <div className={showForm ? 'lg:col-span-7' : 'lg:col-span-12'}>
             <div id="ins-table-panel" className="glass-card rounded-3xl overflow-hidden shadow">
-              <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h4 className="font-black text-sm text-slate-700 uppercase tracking-widest shrink-0">
-                    Catálogo de Insumos
-                  </h4>
-                  {!showForm && (
+              <div className="bg-slate-50 px-5 py-4 border-b border-slate-200 space-y-3">
+                {/* Top Bar: Title & Action Buttons */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h4 className="font-black text-xs sm:text-sm text-slate-700 uppercase tracking-widest shrink-0">
+                      Catálogo de Insumos
+                    </h4>
+                    {!showForm && (
+                      <button
+                        onClick={handleNew}
+                        className="bg-amber-500 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl hover:bg-amber-600 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs shrink-0"
+                      >
+                        <Plus className="w-4 h-4" /> Nuevo Insumo
+                      </button>
+                    )}
+                    {pendingQuickInsumos.length > 0 && (
+                      <button
+                        onClick={() => setFilterPendingQuick(prev => !prev)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all border cursor-pointer flex items-center gap-1.5 ${
+                          filterPendingQuick
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                            : 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
+                        }`}
+                      >
+                        <span>⚠️ Pendientes ({pendingQuickInsumos.length})</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
-                      onClick={handleNew}
-                      className="bg-amber-500 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl hover:bg-amber-600 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs shrink-0"
+                      onClick={() => cleanDuplicateComprasAndHistory(false)}
+                      className="px-3 py-1.5 bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
+                      title="Restaurar Presentaciones Faltantes y Limpiar Duplicados"
                     >
-                      <Plus className="w-4 h-4" /> Nuevo Insumo
+                      <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-spin" style={{ animationDuration: '3s' }} />
+                      <span>Restaurar Presentaciones</span>
                     </button>
-                  )}
-                  {pendingQuickInsumos.length > 0 && (
-                    <button
-                      onClick={() => setFilterPendingQuick(prev => !prev)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all border cursor-pointer flex items-center gap-1.5 ${
-                        filterPendingQuick
-                          ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                          : 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100'
-                      }`}
-                    >
-                      <span>⚠️ Pendientes ({pendingQuickInsumos.length})</span>
-                    </button>
-                  )}
+                    <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                      <button
+                        onClick={() => printDataTable('ins-table-panel', 'Insumos Base')}
+                        className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                        title="Imprimir Tabla"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => exportTableToExcel('ins-table-panel', 'Insumos')}
+                        className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
+                        title="Exportar a Excel"
+                      >
+                        <FileSpreadsheet className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1 border-r border-slate-200 pr-2">
-                    <button
-                      onClick={() => printDataTable('ins-table-panel', 'Insumos Base')}
-                      className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-                      title="Imprimir Tabla"
-                    >
-                      <Printer className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => exportTableToExcel('ins-table-panel', 'Insumos')}
-                      className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
-                      title="Exportar a Excel"
-                    >
-                      <FileSpreadsheet className="w-4 h-4" />
-                    </button>
-                  </div>
+                {/* Sub Bar: Group Filter & Search */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-slate-200/60">
                   <select
                     value={filterGrupo}
                     onChange={e => setFilterGrupo(e.target.value)}
-                    className="text-xs font-bold px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-700"
+                    className="text-xs font-bold px-3 py-1.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-700 sm:w-48"
                   >
                     <option value="">Todos los grupos</option>
                     {allGrupos.map(g => (
                       <option key={g} value={g}>{g}</option>
                     ))}
                   </select>
-                  <input
-                    type="text"
-                    placeholder="Buscar insumo..."
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    className="text-xs font-semibold px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-800 w-full sm:w-36"
-                  />
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="Buscar insumo..."
+                      value={search}
+                      onChange={e => setSearch(e.target.value)}
+                      className="w-full text-xs font-semibold pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-amber-200 bg-white text-slate-800"
+                    />
+                  </div>
                 </div>
               </div>
               <div className="db-scroll">
@@ -893,9 +1010,9 @@ export default function InsumosSection() {
                              <td className="px-6 py-4">
                                <div className="font-bold text-slate-800 flex items-center gap-2">
                                  <span>{ins.nombre || ''}</span>
-                                 {ins.esRegistroRapido && !ins.completado && (
+                                 {isPendingItem(ins) && (
                                    <span className="px-2 py-0.5 rounded text-[8px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300 tracking-wider">
-                                     ⚠️ Registro Rápido
+                                     ⚠️ Pendiente
                                    </span>
                                  )}
                                </div>
@@ -913,21 +1030,46 @@ export default function InsumosSection() {
                                 {unit}
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-blue-700 font-bold">
-                              ${formatCurrency(ins.costoPromedio && (ins.costoBase ? ins.costoPromedio <= ins.costoBase * 2 : true) ? ins.costoPromedio : (ins.costoBase || ins.costo))}
-                            </td>
-                            <td className="px-6 py-4 text-emerald-600 font-bold">
-                              ${formatCurrency(ins.costo || ins.costoBase || ins.costoUltimo)}
-                            </td>
+                             {(() => {
+                               const presRel = presentaciones.filter(p => p.insumoId === ins.id)
+                               let unitCost = parseFloat(ins.costoBase || ins.costo || 0)
+                               if (presRel.length > 0) {
+                                 const uCosts = presRel.map(p => {
+                                   const c = getPresCosto(p)
+                                   const r = getPresRend(p)
+                                   return r > 0 ? c / r : c
+                                 }).filter(c => c > 0)
+                                 if (uCosts.length > 0) {
+                                   unitCost = Math.max(...uCosts)
+                                 }
+                               }
+                               if (unitCost <= 0) unitCost = parseFloat(ins.costo || ins.costoBase || ins.costoUltimo || 0)
+                               const mermaF = (ins.merma || 0) >= 100 ? 0.99 : ((ins.merma || 0) / 100)
+                               const maxNetoVal = unitCost / (1 - mermaF)
+                               const promRefVal = ins.costoPromedio && ins.costoPromedio <= unitCost * 2.5 
+                                 ? ins.costoPromedio 
+                                 : unitCost
+
+                               return (
+                                 <>
+                                   <td className="px-6 py-4 text-blue-700 font-bold">
+                                     ${formatCurrency(promRefVal)}
+                                   </td>
+                                   <td className="px-6 py-4 text-emerald-600 font-bold">
+                                     ${formatCurrency(maxNetoVal)}
+                                   </td>
+                                 </>
+                               )
+                             })()}
                             <td className="px-6 py-4 text-right">
                               <div className="flex items-center justify-end gap-1.5 flex-wrap min-w-[200px]">
-                                {ins.esRegistroRapido && !ins.completado && (
+                                {isPendingItem(ins) && (
                                   <button
                                     onClick={() => handleQuickCompleteInsumo(ins)}
                                     className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer inline-flex items-center gap-1 shadow-sm"
                                     title="Marcar información como verificada y completada"
                                   >
-                                    <CheckCircle2 className="w-3.5 h-3.5" /> Completado
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Aprobar
                                   </button>
                                 )}
                                 <button
@@ -976,17 +1118,41 @@ export default function InsumosSection() {
                     <Package className="w-5 h-5 text-amber-500" />
                     <span>{editingPresId ? (presViewOnly ? 'Detalle Presentación' : 'Editar Presentación') : 'Nueva Presentación'}</span>
                   </h4>
-                  {presViewOnly && (
-                    <button
-                      onClick={handlePresEdit}
-                      className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" /> EDITAR
-                    </button>
+                  {presViewOnly && editingPresId && (
+                    <div className="flex items-center gap-2">
+                      {isPendingItem(presentaciones.find(p => p.id === editingPresId)) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const currentPres = presentaciones.find(p => p.id === editingPresId)
+                            if (currentPres) confirmApprovePres(currentPres)
+                          }}
+                          className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-black transition-all flex items-center gap-1 cursor-pointer shadow-sm"
+                          title="Aprobar Presentación"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> APROBAR
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handlePresEdit}
+                        className="text-xs bg-slate-900 text-white px-3 py-1.5 rounded-lg font-bold hover:bg-slate-800 transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" /> EDITAR
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                <form onSubmit={handlePresSubmit} className="space-y-4 text-xs">
+                <form 
+                  onSubmit={handlePresSubmit} 
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+                      e.preventDefault()
+                    }
+                  }}
+                  className="space-y-4 text-xs"
+                >
                   <div>
                     <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Nombre Presentación de Compra</label>
                     <input
@@ -1001,7 +1167,7 @@ export default function InsumosSection() {
                   </div>
 
                   {/* Searchable Insumo selection */}
-                  <div className="relative">
+                  <div ref={presInsumoContainerRef} className="relative">
                     <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Insumo Base Asociado</label>
                     <input
                       type="text"
@@ -1010,20 +1176,52 @@ export default function InsumosSection() {
                         setPresInsumoSearch(e.target.value)
                         setPresInsumoId('')
                         setShowInsumoDropdown(true)
+                        setPresInsumoHighlightIdx(0)
                       }}
-                      onFocus={() => setShowInsumoDropdown(true)}
-                      onBlur={() => setTimeout(() => setShowInsumoDropdown(false), 200)}
-                      disabled={presViewOnly || editingId} // If forced from Insumo view, disable selection
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none text-xs"
+                      onFocus={() => {
+                        setShowInsumoDropdown(true)
+                        setPresInsumoHighlightIdx(0)
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          if (showInsumoDropdown && filteredInsumosDropdown.length > 0 && presInsumoHighlightIdx >= 0 && presInsumoHighlightIdx < filteredInsumosDropdown.length) {
+                            const ins = filteredInsumosDropdown[presInsumoHighlightIdx]
+                            setPresInsumoId(ins.id)
+                            setPresInsumoSearch(ins.nombre || '')
+                            setPresUnidadVal(ins.unidad || 'kg')
+                            setPresGrupoVal(ins.grupo || 'Proteinas')
+                            setShowInsumoDropdown(false)
+                          }
+                        } else if (e.key === 'ArrowDown') {
+                          e.preventDefault()
+                          if (!showInsumoDropdown) {
+                            setShowInsumoDropdown(true)
+                            setPresInsumoHighlightIdx(0)
+                          } else {
+                            setPresInsumoHighlightIdx(prev => (prev < filteredInsumosDropdown.length - 1 ? prev + 1 : 0))
+                          }
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault()
+                          if (showInsumoDropdown) {
+                            setPresInsumoHighlightIdx(prev => (prev > 0 ? prev - 1 : Math.max(0, filteredInsumosDropdown.length - 1)))
+                          }
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault()
+                          setShowInsumoDropdown(false)
+                        }
+                      }}
+                      disabled={presViewOnly || editingId}
+                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none text-xs font-bold text-slate-800"
                       placeholder="Buscar insumo base..."
                       required
                     />
                     {showInsumoDropdown && !presViewOnly && !editingId && (
-                      <div className="absolute z-30 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto">
+                      <div className="absolute z-30 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-50">
                         {filteredInsumosDropdown.length === 0 ? (
                           <div className="px-4 py-3 text-xs text-slate-500 italic">No se encontraron insumos</div>
                         ) : (
-                          filteredInsumosDropdown.map(ins => (
+                          filteredInsumosDropdown.map((ins, insIdx) => (
                             <div
                               key={ins.id}
                               onMouseDown={() => {
@@ -1033,10 +1231,14 @@ export default function InsumosSection() {
                                 setPresGrupoVal(ins.grupo || 'Proteinas')
                                 setShowInsumoDropdown(false)
                               }}
-                              className="px-4 py-2 hover:bg-amber-50 cursor-pointer text-slate-700 border-b border-slate-50 font-semibold flex justify-between"
+                              className={`px-4 py-2.5 cursor-pointer font-bold transition-colors flex justify-between items-center ${
+                                insIdx === presInsumoHighlightIdx
+                                  ? 'bg-amber-100 text-amber-950 border-l-4 border-amber-600'
+                                  : 'hover:bg-amber-50 text-slate-700'
+                              }`}
                             >
                               <span>{ins.nombre}</span>
-                              <span className="text-[10px] text-slate-400 font-bold uppercase">{ins.unidad}</span>
+                              <span className="text-[10px] text-slate-500 font-bold uppercase">{ins.unidad}</span>
                             </div>
                           ))
                         )}
@@ -1099,10 +1301,10 @@ export default function InsumosSection() {
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Rendimiento</label>
                       <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl pr-3">
                         <input
-                          type="number"
-                          step="any"
+                          type="text"
+                          inputMode="decimal"
                           value={presRendimiento}
-                          onChange={e => setPresRendimiento(e.target.value)}
+                          onChange={e => handleDecimalChange(e, setPresRendimiento)}
                           disabled={presViewOnly}
                           className="w-full bg-transparent border-none px-3 py-3 outline-none font-bold"
                           placeholder="1.00"
@@ -1114,23 +1316,22 @@ export default function InsumosSection() {
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Costo Compra</label>
                       <input
-                        type="number"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         value={presCostoCompra}
-                        onChange={e => setPresCostoCompra(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setPresCostoCompra)}
                         disabled={presViewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-3 py-3 rounded-xl outline-none font-bold"
                         placeholder="0.00"
-                        required
                       />
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">IVA (%)</label>
                       <input
-                        type="number"
-                        step="1"
+                        type="text"
+                        inputMode="decimal"
                         value={presIvaVal}
-                        onChange={e => setPresIvaVal(e.target.value)}
+                        onChange={e => handleDecimalChange(e, setPresIvaVal)}
                         disabled={presViewOnly}
                         className="w-full bg-slate-50 border border-slate-200 px-3 py-3 rounded-xl outline-none"
                         placeholder="16"
@@ -1227,7 +1428,16 @@ export default function InsumosSection() {
                         <span>⚠️ Pendientes ({pendingQuickPresentaciones.length})</span>
                       </button>
                     )}
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => cleanDuplicateComprasAndHistory(false)}
+                        className="px-3 py-1.5 bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-sm"
+                        title="Restaurar Presentaciones Faltantes y Limpiar Duplicados"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-spin" style={{ animationDuration: '3s' }} />
+                        <span>Restaurar Presentaciones</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => printDataTable('pres-table-panel', 'Presentaciones de Insumos')}
@@ -1353,6 +1563,16 @@ export default function InsumosSection() {
                             </td>
                             <td className="px-4 py-3 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
+                                {isPendingItem(pres) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmApprovePres(pres)}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer inline-flex items-center gap-1 shadow-2xs"
+                                    title="Aprobar Presentación"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> APROBAR
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handlePresView(pres)}
@@ -1583,16 +1803,42 @@ export default function InsumosSection() {
       />
 
       {/* Price History Chart Modal */}
-      <PriceHistoryModal
-        open={priceChartModal.open}
-        onClose={() => setPriceChartModal({ open: false, insumo: null })}
-        title={`Historial y Variación: ${priceChartModal.insumo?.nombre || ''}`}
-        subtitle={`Evolución del precio de compra por ${priceChartModal.insumo?.unidad || 'unidad'}`}
-        historyData={priceChartModal.insumo?.historialPrecios || []}
-        unit={priceChartModal.insumo?.unidad || 'pz'}
-        currentPrice={parseFloat(priceChartModal.insumo?.costoUltimo ?? priceChartModal.insumo?.costo ?? 0)}
-        avgPrice={parseFloat(priceChartModal.insumo?.costoPromedio ?? priceChartModal.insumo?.costo ?? 0)}
-      />
+      {(() => {
+        const insForModal = priceChartModal.insumo 
+          ? (insumos.find(i => i.id === priceChartModal.insumo.id) || priceChartModal.insumo) 
+          : null
+        const presForModal = insForModal ? presentaciones.filter(p => p.insumoId === insForModal.id) : []
+        let modalUnitCost = parseFloat(insForModal?.costoBase || insForModal?.costo || 0)
+        if (presForModal.length > 0) {
+          const uCosts = presForModal.map(p => {
+            const c = getPresCosto(p)
+            const r = getPresRend(p)
+            return r > 0 ? c / r : c
+          }).filter(c => c > 0)
+          if (uCosts.length > 0) modalUnitCost = Math.max(...uCosts)
+        }
+        if (modalUnitCost <= 0) modalUnitCost = parseFloat(insForModal?.costo || 0)
+
+        const rawCurrent = parseFloat(insForModal?.costoUltimo ?? insForModal?.costo ?? 0)
+        const rawAvg = parseFloat(insForModal?.costoPromedio ?? insForModal?.costo ?? 0)
+
+        const finalCurrent = (modalUnitCost > 0 && rawCurrent > modalUnitCost * 2.5) ? modalUnitCost : (rawCurrent || modalUnitCost)
+        const finalAvg = (modalUnitCost > 0 && rawAvg > modalUnitCost * 2.5) ? modalUnitCost : (rawAvg || modalUnitCost)
+
+        return (
+          <PriceHistoryModal
+            open={priceChartModal.open}
+            onClose={() => setPriceChartModal({ open: false, insumo: null })}
+            title={`Historial y Variación: ${insForModal?.nombre || ''}`}
+            subtitle={`Evolución del precio de compra por ${insForModal?.unidad || 'unidad'}`}
+            historyData={insForModal?.historialPrecios || []}
+            presentaciones={presForModal}
+            unit={insForModal?.unidad || 'pz'}
+            currentPrice={finalCurrent}
+            avgPrice={finalAvg}
+          />
+        )
+      })()}
 
       {/* MODAL GESTIONAR / AGREGAR GRUPOS */}
       {showGrupoModal && (
@@ -1693,6 +1939,46 @@ export default function InsumosSection() {
             </div>
           </div>
         </div>
+      )}
+      {/* APPROVAL CONFIRMATION MODAL */}
+      {approveModal.open && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-slate-100 text-center space-y-4 relative">
+            <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+
+            <div>
+              <h3 className="text-xl font-black text-slate-800">
+                ¿Estás seguro de aprobar este {approveModal.type === 'insumo' ? 'insumo' : 'presentación'}?
+              </h3>
+              <p className="text-sm font-extrabold text-slate-700 mt-2 bg-slate-50 py-2.5 px-3 rounded-xl border border-slate-100">
+                "{approveModal.type === 'insumo' ? approveModal.item?.nombre : getPresNombre(approveModal.item)}"
+              </p>
+              <p className="text-xs text-slate-500 mt-3">
+                Al aprobarlo, este registro quedará verificado y consolidado oficialmente en tu catálogo.
+              </p>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setApproveModal({ open: false, item: null, type: 'insumo' })}
+                className="w-1/2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-extrabold py-3.5 rounded-xl transition-all cursor-pointer text-xs uppercase"
+              >
+                CANCELAR
+              </button>
+              <button
+                type="button"
+                onClick={handleApproveConfirm}
+                className="w-1/2 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3.5 rounded-xl transition-all shadow-lg cursor-pointer text-xs uppercase flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 className="w-4 h-4" /> APROBAR
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   )

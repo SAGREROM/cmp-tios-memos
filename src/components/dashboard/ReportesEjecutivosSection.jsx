@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -10,7 +10,7 @@ import {
   Mail, Send, Plus, Trash2, CheckCircle2, Clock, Calendar, Settings, Sparkles, Check
 } from 'lucide-react'
 
-export default function ReportesEjecutivosSection() {
+export default function ReportesEjecutivosSection({ dateFilter: propDateFilter, onDateFilterChange }) {
   const {
     ventasLog = [],
     compras = [],
@@ -26,10 +26,23 @@ export default function ReportesEjecutivosSection() {
     addRequisicion,
     perfilNegocio,
     setPerfilNegocio,
-    showMessage
+    showMessage,
+    fetchNominas,
+    fetchCompras,
+    fetchGastos,
+    fetchVentasLog
   } = useApp()
 
-  const [dateFilter, setDateFilter] = useState(null)
+  useEffect(() => {
+    if (fetchNominas) fetchNominas()
+    if (fetchCompras) fetchCompras()
+    if (fetchGastos) fetchGastos()
+    if (fetchVentasLog) fetchVentasLog()
+  }, [fetchNominas, fetchCompras, fetchGastos, fetchVentasLog])
+
+  const [localDateFilter, setLocalDateFilter] = useState(null)
+  const dateFilter = propDateFilter !== undefined ? propDateFilter : localDateFilter
+  const setDateFilter = onDateFilterChange || setLocalDateFilter
   const [selectedArea, setSelectedArea] = useState('ALL') // 'ALL' or specific area
   const [activeReportTab, setActiveReportTab] = useState('pnl') 
   // 'pnl' | 'ventas' | 'foodcost' | 'egresos' | 'nomina' | 'mermas'
@@ -140,11 +153,12 @@ export default function ReportesEjecutivosSection() {
 
   // Calculated Financial Metrics for Reports (Reflecting selectedArea)
   const metrics = useMemo(() => {
-    const vList = filteredVentasArea || []
-    const cList = filteredComprasArea || []
-    const gList = filteredGastosArea || []
-    const nList = filteredNominasArea || []
-    const mList = filteredMermasArea || []
+    const isDel = (item) => Boolean(item && (item.eliminado === true || item.eliminada === true || item.estado === 'eliminado'))
+    const vList = (filteredVentasArea || []).filter(item => !isDel(item))
+    const cList = (filteredComprasArea || []).filter(item => !isDel(item))
+    const gList = (filteredGastosArea || []).filter(item => !isDel(item))
+    const nList = (filteredNominasArea || []).filter(item => !isDel(item))
+    const mList = (filteredMermasArea || []).filter(item => !isDel(item))
 
     const totalVentasBrutas = vList.reduce((s, v) => s + (parseFloat(v?.total) || 0), 0)
     const totalDescuentos = vList.reduce((s, v) => s + (parseFloat(v?.descuento) || 0), 0)

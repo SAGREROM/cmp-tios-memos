@@ -9,7 +9,7 @@ import {
 } from '../../utils/bankCommissionUtils'
 import {
   Pencil, Camera, Download, Upload, AlertTriangle, CreditCard,
-  Star, Plus, Trash2, CheckCircle2, Calculator, X, Settings2, Copy
+  Star, Plus, Trash2, CheckCircle2, Calculator, X, Settings2, Copy, Landmark
 } from 'lucide-react'
 
 export default function PerfilSection() {
@@ -32,6 +32,10 @@ export default function PerfilSection() {
   const [email, setEmail] = useState('')
   const [logo, setLogo] = useState('')
   const [banco, setBanco] = useState('')
+  const [cuentaBancaria, setCuentaBancaria] = useState('')
+  const [clabe, setClabe] = useState('')
+  const [titularCuenta, setTitularCuenta] = useState('')
+  const [datosBancarios, setDatosBancarios] = useState('')
   const [comisionBancaria, setComisionBancaria] = useState('0')
 
   // SAT Fiscal Configuration States
@@ -109,6 +113,10 @@ export default function PerfilSection() {
     setEmail(perfilNegocio.email || '')
     setLogo(perfilNegocio.logo || '')
     setBanco(perfilNegocio.banco || '')
+    setCuentaBancaria(perfilNegocio.cuentaBancaria || '')
+    setClabe(perfilNegocio.clabe || '')
+    setTitularCuenta(perfilNegocio.titularCuenta || '')
+    setDatosBancarios(perfilNegocio.datosBancarios || '')
     setComisionBancaria((perfilNegocio.comisionBancaria || 0).toString())
 
     const cfg = perfilNegocio.configComisionesBancarias || perfilNegocio.configComisiones || {}
@@ -266,6 +274,10 @@ export default function PerfilSection() {
       terminales
     }
 
+    const constructedBankInfo = (banco || clabe || cuentaBancaria)
+      ? `Banco: ${banco || ''}${clabe ? ' | CLABE: ' + clabe : ''}${cuentaBancaria ? ' | Cuenta: ' + cuentaBancaria : ''}${titularCuenta ? ' | Titular: ' + titularCuenta : ''}`
+      : ''
+
     const data = {
       nombreComercial: nombre,
       razonSocial: razon,
@@ -275,6 +287,10 @@ export default function PerfilSection() {
       email,
       logo,
       banco,
+      cuentaBancaria,
+      clabe,
+      titularCuenta,
+      datosBancarios: datosBancarios || constructedBankInfo,
       comisionBancaria: parseFloat(comisionBancaria) || 0,
       regimenFiscal,
       cpFiscal,
@@ -408,16 +424,81 @@ export default function PerfilSection() {
                     className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 transition-colors"
                   />
                 </div>
+              </div>
+
+              {/* 💳 SECCIÓN DATOS BANCARIOS PARA TRANSFERENCIAS & COTIZACIONES */}
+              <div className="pt-6 border-t border-slate-100 space-y-4">
+                <h4 className="font-extrabold text-sm text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                  <Landmark className="w-4 h-4 text-blue-600" /> Datos Bancarios para Transferencias & Cotizaciones
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Esta información se utilizará para mostrar a tus clientes las opciones de depósito/transferencia en las propuestas comerciales y cotizaciones impresas.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1 min-h-[24px] flex items-end">Banco Principal</label>
+                    <input
+                      type="text"
+                      value={banco}
+                      onChange={e => setBanco(e.target.value)}
+                      disabled={viewOnly}
+                      placeholder="Ej. BBVA, Banorte"
+                      className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-semibold text-xs transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1 min-h-[24px] flex items-end">Número de Cuenta</label>
+                    <input
+                      type="text"
+                      value={cuentaBancaria}
+                      onChange={e => setCuentaBancaria(e.target.value)}
+                      disabled={viewOnly}
+                      placeholder="Ej. 1234567890"
+                      className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-mono text-xs transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1 min-h-[24px] flex items-end">CLABE (18 dígitos)</label>
+                    <input
+                      type="text"
+                      maxLength={18}
+                      value={clabe}
+                      onChange={e => setClabe(e.target.value)}
+                      disabled={viewOnly}
+                      placeholder="Ej. 012180001234567890"
+                      className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-mono text-xs transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1 min-h-[24px] flex items-end">Titular / Beneficiario</label>
+                    <input
+                      type="text"
+                      value={titularCuenta}
+                      onChange={e => setTitularCuenta(e.target.value)}
+                      disabled={viewOnly}
+                      placeholder="Ej. Empresa S.A. de C.V."
+                      className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-semibold text-xs transition-colors"
+                    />
+                  </div>
+                </div>
+
                 <div>
-                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Banco Principal</label>
+                  <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Leyenda Personalizada para Cotización Impresa (Opcional)</label>
                   <input
                     type="text"
-                    value={banco}
-                    onChange={e => setBanco(e.target.value)}
+                    value={datosBancarios}
+                    onChange={e => setDatosBancarios(e.target.value)}
                     disabled={viewOnly}
-                    placeholder="Ej. BBVA, Banorte"
-                    className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 font-semibold transition-colors"
+                    placeholder={
+                      (banco || clabe || cuentaBancaria)
+                        ? `Ej. Banco: ${banco || 'BBVA'}${clabe ? ' | CLABE: ' + clabe : ''}${cuentaBancaria ? ' | Cuenta: ' + cuentaBancaria : ''}${titularCuenta ? ' | Titular: ' + titularCuenta : ''}`
+                        : 'Ej. Banco: BBVA | CLABE: 012180001234567890 | Cuenta: 1234567890 | Titular: Mi Empresa'
+                    }
+                    className="w-full bg-slate-50 border border-slate-200 px-3 py-2.5 rounded-xl outline-none focus:ring-2 focus:ring-blue-200 text-slate-700 text-xs transition-colors"
                   />
+                  <p className="text-[10px] text-slate-400 mt-1 italic">
+                    Si dejas este campo en blanco, se generará automáticamente usando el Banco, Cuenta, CLABE y Titular arriba capturados.
+                  </p>
                 </div>
               </div>
 
