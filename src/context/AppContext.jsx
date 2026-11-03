@@ -174,12 +174,12 @@ export function AppProvider({ children }) {
       onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado')))),
       onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
       // Real-time listeners for WMS / Requisiciones & Compras / Gastos
-      onSnapshot(collection(db, 'requisiciones'), (snap) => setRequisiciones(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'ordenesCompra'), (snap) => setOrdenesCompra(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'lotes'), (snap) => setLotes(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'recepciones'), (snap) => setRecepciones(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'producciones'), (snap) => setProducciones(snap.docs.map(d => d.data()))),
-      onSnapshot(collection(db, 'cortesCaja'), (snap) => setCortesCaja(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'requisiciones'), (snap) => setRequisiciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'ordenesCompra'), (snap) => setOrdenesCompra(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'lotes'), (snap) => setLotes(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'recepciones'), (snap) => setRecepciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'producciones'), (snap) => setProducciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(collection(db, 'cortesCaja'), (snap) => setCortesCaja(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       onSnapshot(collection(db, 'comandas'), (snap) => setComandas(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       onSnapshot(collection(db, 'compras'), (snap) => setCompras(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       onSnapshot(collection(db, 'gastos'), (snap) => setGastos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
@@ -1713,6 +1713,12 @@ export function AppProvider({ children }) {
 
     const collName = collectionMap[type];
     if (!collName) return;
+
+    // Inmediata actualización optimista del estado local (0 ms)
+    if (onDemandSetters[type]) {
+      onDemandSetters[type](prev => prev.filter(item => item.id !== id));
+    }
+    invalidateCache();
 
     const softDeletedData = {
       eliminado: true,

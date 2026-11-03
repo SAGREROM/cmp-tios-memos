@@ -67,6 +67,10 @@ export default function ProduccionesSection() {
   const selectedSub = subRecetas.find(s => s.id === subRecetaId)
   const parsedCantidad = parseFloat(cantidad) || 0
 
+  const activeProducciones = useMemo(() => {
+    return (producciones || []).filter(p => !p.eliminado && !p.eliminada && p.estado !== 'eliminado')
+  }, [producciones])
+
   const filteredSubRecetas = useMemo(() => {
     return subRecetas.filter(sub =>
       (sub.nombre || '').toLowerCase().includes(recipeSearch.toLowerCase())
@@ -596,14 +600,14 @@ export default function ProduccionesSection() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {producciones.length === 0 ? (
+              {activeProducciones.length === 0 ? (
                 <tr>
                   <td colSpan={canViewCosts ? 5 : 4} className="px-6 py-12 text-center text-slate-400 italic">
                     No hay hojas de producción registradas en este periodo.
                   </td>
                 </tr>
               ) : (
-                producciones.map(prod => {
+                activeProducciones.map(prod => {
                   const items = prod.items || [{
                     subRecetaId: prod.subRecetaId,
                     subRecetaNombre: prod.subRecetaNombre,
