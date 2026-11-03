@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
+import { canUserViewCosts } from '../../utils/permissions'
 import DeleteModal from '../common/DeleteModal'
 import {
   Printer, FileSpreadsheet, Trash2, Plus, AlertCircle, Eye,
@@ -21,8 +22,11 @@ export default function ProduccionesSection() {
     fetchProducciones,
     insumos,
     empleados = [],
-    usuarioLogueado
+    usuarioLogueado,
+    canViewCosts: appCanViewCosts
   } = useApp()
+
+  const canViewCosts = appCanViewCosts ?? canUserViewCosts(usuarioLogueado)
 
   useEffect(() => {
     fetchProducciones()
@@ -587,14 +591,14 @@ export default function ProduccionesSection() {
                 <th className="px-5 py-3">Fecha / Preparadores</th>
                 <th className="px-5 py-3">Detalle de Producciones por Sub-receta (con Preparador)</th>
                 <th className="px-5 py-3 text-center">Estado General</th>
-                <th className="px-5 py-3 text-right">Costo Estimado</th>
+                {canViewCosts && <th className="px-5 py-3 text-right">Costo Estimado</th>}
                 <th className="px-5 py-3 text-right">Acción</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {producciones.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-12 text-center text-slate-400 italic">
+                  <td colSpan={canViewCosts ? 5 : 4} className="px-6 py-12 text-center text-slate-400 italic">
                     No hay hojas de producción registradas en este periodo.
                   </td>
                 </tr>
@@ -690,9 +694,11 @@ export default function ProduccionesSection() {
                       </td>
 
                       {/* Costo Estimado */}
-                      <td className="px-5 py-3.5 text-right font-extrabold text-slate-800 align-middle whitespace-nowrap text-xs">
-                        ${formatCurrency(totalCostoEstimado)}
-                      </td>
+                      {canViewCosts && (
+                        <td className="px-5 py-3.5 text-right font-extrabold text-slate-800 align-middle whitespace-nowrap text-xs">
+                          ${formatCurrency(totalCostoEstimado)}
+                        </td>
+                      )}
 
                       {/* Acciones */}
                       <td className="px-5 py-3.5 text-right align-middle whitespace-nowrap">
