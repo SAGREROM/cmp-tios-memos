@@ -39,9 +39,38 @@ export default function ChatbotSection() {
   const [conversationHistory, setConversationHistory] = useState([])
   const messagesEndRef = useRef(null)
 
-  const systemApiKey = import.meta.env.VITE_GEMINI_API_KEY || ''
-  const systemModel = import.meta.env.VITE_GEMINI_MODEL || 'gemini-2.5-flash'
-  const isKeySaved = !!systemApiKey
+  const fallbackClientKey = import.meta.env.VITE_GEMINI_API_KEY || ''
+  const initialConfigured = Boolean(import.meta.env.GEMINI_CONFIGURED || fallbackClientKey)
+  const initialModel = import.meta.env.GEMINI_MODEL || import.meta.env.VITE_GEMINI_MODEL || 'gemini-2.5-flash'
+
+  const [serverStatus, setServerStatus] = useState({
+    configured: initialConfigured,
+    model: initialModel,
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/gemini')
+      .then(async (res) => {
+        if (!res.ok) return null
+        const contentType = res.headers.get('content-type') || ''
+        if (!contentType.includes('application/json')) return null
+        return res.json()
+      })
+      .then((data) => {
+        if (!cancelled && data && typeof data.configured === 'boolean') {
+          setServerStatus({
+            configured: data.configured || Boolean(fallbackClientKey),
+            model: data.model || initialModel,
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [fallbackClientKey, initialModel])
+
+  const systemModel = serverStatus.model
+  const isKeySaved = serverStatus.configured
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -122,26 +151,53 @@ INSTRUCCIONES:
   }
 
   const callGeminiWithTools = async (history) => {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${systemModel}:generateContent?key=${systemApiKey.trim()}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: history,
-          systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
-          tools: [{ functionDeclarations: toolDeclarations }],
-          toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-        }),
-      }
-    )
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}))
-      throw new Error(errData?.error?.message || `Error ${response.status} de la API de Gemini`)
+    const payload = {
+      model: systemModel,
+      contents: history,
+      systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
+      tools: [{ functionDeclarations: toolDeclarations }],
+      toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
     }
 
-    return response.json()
+    const proxyResponse = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+
+    const contentType = proxyResponse.headers.get('content-type') || ''
+    if (contentType.includes('application/json')) {
+      const data = await proxyResponse.json().catch(() => ({}))
+      if (!proxyResponse.ok) {
+        throw new Error(data?.error?.message || `Error ${proxyResponse.status} de la API de Gemini`)
+      }
+      return data
+    }
+
+    if (fallbackClientKey) {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${systemModel}:generateContent?key=${fallbackClientKey.trim()}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: payload.contents,
+            systemInstruction: payload.systemInstruction,
+            tools: payload.tools,
+            toolConfig: payload.toolConfig,
+          }),
+        }
+      )
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}))
+        throw new Error(errData?.error?.message || `Error ${response.status} de la API de Gemini`)
+      }
+
+      return response.json()
+    }
+
+    throw new Error(`No se pudo conectar con el servicio de IA (código ${proxyResponse.status}).`)
   }
 
   const handleSendMessage = async (textToSend) => {
@@ -164,7 +220,7 @@ INSTRUCCIONES:
         await new Promise(r => setTimeout(r, 800))
         setMessages(prev => [...prev, {
           id: 'reply_' + Date.now(), sender: 'bot', timestamp: new Date(), actions: [],
-          text: '⚠️ **API Key no configurada**\n\nPara usar el asistente con todas sus capacidades (crear insumos, generar reportes, etc.), configura la variable `VITE_GEMINI_API_KEY` en tu archivo `.env`.\n\nPuedes obtener una clave gratuita en [Google AI Studio](https://aistudio.google.com/).',
+          text: '⚠️ **API Key no configurada**\n\nPara usar el asistente con todas sus capacidades (crear insumos, generar reportes, etc.), configura la variable `GEMINI_API_KEY` en tu archivo `.env` o en las variables de entorno de Vercel.\n\nPuedes obtener una clave gratuita en [Google AI Studio](https://aistudio.google.com/).',
         }])
         setIsLoading(false)
         return
