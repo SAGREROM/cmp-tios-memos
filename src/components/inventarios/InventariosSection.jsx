@@ -61,7 +61,8 @@ export default function InventariosSection() {
     addMerma, updateMerma, setConfigMermas, addRequisicion,
     deleteItem, showMessage,
     fetchInventarios, fetchFormatosInventario, fetchCompras, fetchVentasLog, fetchMermas, fetchLotes, fetchProducciones,
-    usuarioLogueado
+    usuarioLogueado,
+    canViewCosts
   } = useApp()
 
   const isAdmin = usuarioLogueado?.rango === 'administrador'
@@ -848,7 +849,11 @@ export default function InventariosSection() {
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Valor Teórico en Almacén</p>
-                <p className="font-black text-slate-800 text-2xl">${formatCurrency(capitalTeoricoTotal)}</p>
+                {canViewCosts ? (
+                  <p className="font-black text-slate-800 text-2xl">${formatCurrency(capitalTeoricoTotal)}</p>
+                ) : (
+                  <p className="font-black text-slate-400 text-2xl tracking-wider select-none" title="Costos restringidos">••••••</p>
+                )}
               </div>
             </div>
             <div className="glass-card rounded-2xl p-5 shadow-sm flex items-center gap-4 bg-white">
@@ -890,14 +895,18 @@ export default function InventariosSection() {
                     <th className="px-4 py-4 text-right">Stock Máximo</th>
                     <th className="px-5 py-4 text-right">Existencia Teórica</th>
                     <th className="px-4 py-4 text-center">Estado Alerta</th>
-                    <th className="px-5 py-4 text-right">Costo Unitario</th>
-                    <th className="px-6 py-4 text-right">Valor Estimado Total</th>
+                    {canViewCosts && (
+                      <>
+                        <th className="px-5 py-4 text-right">Costo Unitario</th>
+                        <th className="px-6 py-4 text-right">Valor Estimado Total</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredTeorico.length === 0 ? (
                     <tr>
-                      <td colSpan="8" className="px-6 py-12 text-center text-slate-400 italic">
+                      <td colSpan={canViewCosts ? "8" : "6"} className="px-6 py-12 text-center text-slate-400 italic">
                         No hay insumos ni sub-recetas en el catálogo.
                       </td>
                     </tr>
@@ -952,12 +961,16 @@ export default function InventariosSection() {
                           <td className="px-4 py-4 text-center font-bold">
                             {statusBadge}
                           </td>
-                          <td className="px-5 py-4 text-right font-semibold text-slate-600">
-                            ${formatCurrency(item.costoUnitario || 0)}
-                          </td>
-                          <td className="px-6 py-4 text-right font-black text-emerald-700 bg-emerald-50/30">
-                            ${formatCurrency(totalVal)}
-                          </td>
+                          {canViewCosts && (
+                            <>
+                              <td className="px-5 py-4 text-right font-semibold text-slate-600">
+                                ${formatCurrency(item.costoUnitario || 0)}
+                              </td>
+                              <td className="px-6 py-4 text-right font-black text-emerald-700 bg-emerald-50/30">
+                                ${formatCurrency(totalVal)}
+                              </td>
+                            </>
+                          )}
                         </tr>
                       )
                     })
@@ -990,9 +1003,13 @@ export default function InventariosSection() {
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Última Valuación Físico</p>
-                <p className="font-black text-emerald-600 text-2xl">
-                  ${formatCurrency(inventarios[0]?.valorTotal || capitalTeoricoTotal)}
-                </p>
+                {canViewCosts ? (
+                  <p className="font-black text-emerald-600 text-2xl">
+                    ${formatCurrency(inventarios[0]?.valorTotal || capitalTeoricoTotal)}
+                  </p>
+                ) : (
+                  <p className="font-black text-slate-400 text-2xl select-none" title="Costos restringidos">••••••</p>
+                )}
               </div>
             </div>
 
@@ -1002,9 +1019,13 @@ export default function InventariosSection() {
               </div>
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Variación Última Auditoría</p>
-                <p className={`font-black text-2xl ${(inventarios[0]?.variacionTotal || 0) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
-                  ${formatCurrency(inventarios[0]?.variacionTotal || 0)}
-                </p>
+                {canViewCosts ? (
+                  <p className={`font-black text-2xl ${(inventarios[0]?.variacionTotal || 0) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                    ${formatCurrency(inventarios[0]?.variacionTotal || 0)}
+                  </p>
+                ) : (
+                  <p className="font-black text-slate-400 text-2xl select-none" title="Costos restringidos">••••••</p>
+                )}
               </div>
             </div>
           </div>
@@ -1232,15 +1253,19 @@ export default function InventariosSection() {
                     <th className="px-6 py-4">Fecha / Auditor</th>
                     <th className="px-6 py-4">Notas / Observaciones</th>
                     <th className="px-6 py-4 text-right">Artículos Auditados</th>
-                    <th className="px-6 py-4 text-right">Valor Total Físico</th>
-                    <th className="px-6 py-4 text-right">Variación Total</th>
+                    {canViewCosts && (
+                      <>
+                        <th className="px-6 py-4 text-right">Valor Total Físico</th>
+                        <th className="px-6 py-4 text-right">Variación Total</th>
+                      </>
+                    )}
                     <th className="px-6 py-4 text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {inventarios.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="px-6 py-12 text-center text-slate-400 italic">
+                      <td colSpan={canViewCosts ? "6" : "4"} className="px-6 py-12 text-center text-slate-400 italic">
                         No hay auditorías físicas registradas. Haz clic en "Nueva Auditoría Físico" para comenzar.
                       </td>
                     </tr>
@@ -1257,12 +1282,16 @@ export default function InventariosSection() {
                         <td className="px-6 py-4 text-right font-bold text-slate-700">
                           {inv.totalArticulos || (inv.items ? inv.items.length : 0)} ítems
                         </td>
-                        <td className="px-6 py-4 text-right font-black text-indigo-700 bg-indigo-50/20">
-                          ${formatCurrency(inv.valorTotal || 0)}
-                        </td>
-                        <td className={`px-6 py-4 text-right font-black ${(inv.variacionTotal || 0) < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                          ${formatCurrency(inv.variacionTotal || 0)}
-                        </td>
+                        {canViewCosts && (
+                          <>
+                            <td className="px-6 py-4 text-right font-black text-indigo-700 bg-indigo-50/20">
+                              ${formatCurrency(inv.valorTotal || 0)}
+                            </td>
+                            <td className={`px-6 py-4 text-right font-black ${(inv.variacionTotal || 0) < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                              ${formatCurrency(inv.variacionTotal || 0)}
+                            </td>
+                          </>
+                        )}
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
                             <button

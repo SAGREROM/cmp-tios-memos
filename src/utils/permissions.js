@@ -171,3 +171,16 @@ export function hasPermission(user, key) {
   const perms = getUserPermissions(user)
   return perms.includes(key)
 }
+
+/**
+ * Determina si el usuario logueado tiene permisos para ver costos y precios de insumos, recetas y reportes.
+ */
+export function canUserViewCosts(user) {
+  if (!user) return true
+  if (user.rango === 'administrador') return true
+  if (user.verCostos === true) return true
+  if (user.verCostos === false) return false
+  const rol = (user.rol || '').toLowerCase()
+  const rango = (user.rango || '').toLowerCase()
+  return rango === 'administrador' || rol === 'administrador' || rol.includes('gerent')
+}

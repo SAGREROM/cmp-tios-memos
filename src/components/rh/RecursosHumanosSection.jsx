@@ -31,7 +31,11 @@ import {
   Calculator,
   ClipboardList,
   Check,
-  RotateCcw
+  RotateCcw,
+  Eye,
+  EyeOff,
+  KeyRound,
+  DollarSign
 } from 'lucide-react'
 
 const TABS = [
@@ -196,7 +200,8 @@ export default function RecursosHumanosSection() {
     empleados, turnos, nominas, repartosPropinas, ventasLog, areas = [],
     addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, addGasto,
     deleteItem, showMessage,
-    fetchTurnos, fetchNominas, fetchRepartosPropinas, fetchVentasLog
+    fetchTurnos, fetchNominas, fetchRepartosPropinas, fetchVentasLog,
+    usuarioLogueado
   } = useApp()
 
   useEffect(() => {
@@ -239,6 +244,7 @@ export default function RecursosHumanosSection() {
   const [empEstatus, setEmpEstatus] = useState('activo')
   const [empNotas, setEmpNotas] = useState('')
   const [empRango, setEmpRango] = useState('cajero')
+  const [empVerCostos, setEmpVerCostos] = useState(false)
   const [empPermisos, setEmpPermisos] = useState(getDefaultPermissionsByRole('cajero'))
   const [empPassword, setEmpPassword] = useState('')
   const [empSearch, setEmpSearch] = useState('')
@@ -313,8 +319,60 @@ export default function RecursosHumanosSection() {
   // ============ DELETE ============
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, type: '' })
 
+  // Admin role check for security-restricted actions
+  const isAdmin = useMemo(() => {
+    if (!usuarioLogueado) return true
+    const rango = (usuarioLogueado.rango || '').toLowerCase()
+    const rol = (usuarioLogueado.rol || '').toLowerCase()
+    return (
+      rango === 'administrador' ||
+      rol === 'administrador' ||
+      rol === 'gerente' ||
+      rol.includes('admin') ||
+      rol.includes('gerent')
+    )
+  }, [usuarioLogueado])
+
+  // Password visibility & change state
+  const [visiblePasswords, setVisiblePasswords] = useState({})
+  const togglePasswordVisibility = (id) => {
+    setVisiblePasswords(prev => ({ ...prev, [id]: !prev[id] }))
+  }
+  const [changePasswordModal, setChangePasswordModal] = useState({
+    open: false,
+    emp: null,
+    newPassword: '',
+    showPass: false
+  })
+  const [showEmpFormPass, setShowEmpFormPass] = useState(false)
+
+  const handleOpenChangePassword = (emp) => {
+    setChangePasswordModal({
+      open: true,
+      emp,
+      newPassword: '',
+      showPass: false
+    })
+  }
+
+  const handleSaveNewPassword = async (e) => {
+    if (e) e.preventDefault()
+    if (!changePasswordModal.emp) return
+    const newPass = changePasswordModal.newPassword.trim()
+    if (!newPass) {
+      showMessage('Ingresa una contraseña válida.', 'error')
+      return
+    }
+    await updateEmpleado(changePasswordModal.emp.id, { password: newPass })
+    showMessage(`Contraseña de ${changePasswordModal.emp.nombre} actualizada correctamente.`)
+    setChangePasswordModal({ open: false, emp: null, newPassword: '', showPass: false })
+  }
+
   // ============ DERIVED DATA ============
-  const empleadosActivos = useMemo(() => (empleados || []).filter(e => e.estatus === 'activo'), [empleados])
+  const empleadosValidos = useMemo(() => {
+    return (empleados || []).filter(e => !e.eliminado && !e.eliminada && e.estado !== 'eliminado' && e.estatus !== 'baja')
+  }, [empleados])
+  const empleadosActivos = useMemo(() => empleadosValidos.filter(e => e.estatus === 'activo'), [empleadosValidos])
   const nomEmp = useMemo(() => (empleados || []).find(e => e.id === nomEmpleadoId), [empleados, nomEmpleadoId])
 
   const semanaActivaInfo = useMemo(() => {
@@ -450,14 +508,14 @@ export default function RecursosHumanosSection() {
   }
 
   const empleadosFiltrados = useMemo(() => {
-    if (!empSearch.trim()) return empleados
+    if (!empSearch.trim()) return empleadosValidos
     const q = empSearch.toLowerCase()
-    return empleados.filter(e =>
+    return empleadosValidos.filter(e =>
       (e.nombre || '').toLowerCase().includes(q) ||
       (e.rol || '').toLowerCase().includes(q) ||
       (e.area || '').toLowerCase().includes(q)
     )
-  }, [empleados, empSearch])
+  }, [empleadosValidos, empSearch])
 
   const turnosFiltrados = useMemo(() => filterByDate(turnos, dateFilter, 'fecha'), [turnos, dateFilter])
   const nominasFiltradas = useMemo(() => {
@@ -541,6 +599,7 @@ export default function RecursosHumanosSection() {
     setEmpEstatus('activo'); setEmpNotas('')
     setEmpRango('cajero')
     setEmpPermisos(getDefaultPermissionsByRole('cajero'))
+    setEmpVerCostos(false)
     setEmpPassword('')
     setShowEmpForm(true)
   }
@@ -561,12 +620,16 @@ export default function RecursosHumanosSection() {
     setEmpRango(rangoVal)
     setEmpPermisos(initialPermisos)
     setEmpPassword(emp.password || '')
+    setEmpVerCostos(emp.verCostos !== undefined ? Boolean(emp.verCostos) : (rangoVal === 'administrador' || (emp.rol || '').toLowerCase().includes('admin') || (emp.rol || '').toLowerCase().includes('gerent')))
     setShowEmpForm(true)
   }
 
   function handleRangoChange(newRango) {
     setEmpRango(newRango)
     setEmpPermisos(getDefaultPermissionsByRole(newRango))
+    if (newRango === 'administrador') {
+      setEmpVerCostos(true)
+    }
   }
 
   function togglePermisoEmp(path) {
@@ -592,6 +655,7 @@ export default function RecursosHumanosSection() {
       sueldoTipo: empSueldoTipo,
       fechaIngreso: empFechaIngreso, estatus: empEstatus, notas: empNotas,
       rango: empRango, permisos: empPermisos, password: empPassword,
+      verCostos: empVerCostos,
       horarioSemanal: existingSchedule
     }
 
@@ -1497,6 +1561,18 @@ export default function RecursosHumanosSection() {
                     {emp.telefono && <p className="flex items-center gap-1"><Phone className="w-3 h-3" /> {emp.telefono}</p>}
                     {emp.email && <p className="flex items-center gap-1"><Mail className="w-3 h-3" /> {emp.email}</p>}
                     <p className="flex items-center gap-1"><CalendarDays className="w-3 h-3" /> Ingreso: {emp.fechaIngreso ? formatDateES(emp.fechaIngreso) : '-'}</p>
+                    <p className="flex items-center gap-1 font-medium text-slate-500">
+                      <DollarSign className="w-3 h-3 text-slate-400" /> Costos:
+                      {emp.verCostos !== false ? (
+                        <span className="text-emerald-700 bg-emerald-50 border border-emerald-200/60 font-bold px-1.5 py-0.5 rounded text-[10px]">
+                          Visibles
+                        </span>
+                      ) : (
+                        <span className="text-amber-700 bg-amber-50 border border-amber-200/60 font-bold px-1.5 py-0.5 rounded text-[10px]">
+                          Ocultos
+                        </span>
+                      )}
+                    </p>
                     {emp.salarioDiario > 0 && (
                       <p className="flex items-center gap-1 font-semibold text-slate-700">
                         <Banknote className="w-3 h-3 text-slate-400" /> 
@@ -1507,6 +1583,43 @@ export default function RecursosHumanosSection() {
                       </p>
                     )}
                   </div>
+                  {/* Credencial / Contraseña POS */}
+                  <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between bg-slate-50 p-2.5 rounded-xl border border-slate-200/60">
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block leading-none">Contraseña POS</span>
+                        <span className="font-mono text-xs font-bold text-slate-700 tracking-wider">
+                          {isAdmin ? (
+                            visiblePasswords[emp.id] ? (emp.password || 'Sin clave') : '••••••'
+                          ) : (
+                            '••••••'
+                          )}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isAdmin && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => togglePasswordVisibility(emp.id)}
+                          className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-white transition-colors cursor-pointer"
+                          title={visiblePasswords[emp.id] ? 'Ocultar contraseña' : 'Ver contraseña'}
+                        >
+                          {visiblePasswords[emp.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenChangePassword(emp)}
+                          className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-[11px] font-bold rounded-lg transition-colors cursor-pointer border border-indigo-100"
+                        >
+                          Cambiar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex gap-2 mt-4 pt-3 border-t border-slate-100">
                     <button onClick={() => handleEditEmp(emp)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer">
                       <Pencil className="w-3 h-3" /> Editar
@@ -2654,6 +2767,46 @@ export default function RecursosHumanosSection() {
                 </div>
               </div>
 
+              {/* Opción de Visualización de Costos */}
+              <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 shadow-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-2 bg-amber-500/15 rounded-xl text-amber-700 shrink-0 mt-0.5">
+                      <DollarSign className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                        ¿Permitir ver Costos y Precios de Insumos?
+                      </h4>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Si está activado, el usuario podrá ver los costos unitarios, recetas, márgenes y compras. Si se desactiva, los costos permanecerán protegidos y ocultos.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
+                    <input
+                      type="checkbox"
+                      checked={empVerCostos}
+                      onChange={e => setEmpVerCostos(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                  </label>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-amber-200/50 flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-slate-500">Visibilidad configurada:</span>
+                  {empVerCostos ? (
+                    <span className="text-emerald-700 bg-emerald-100/90 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Puede visualizar costos financieros
+                    </span>
+                  ) : (
+                    <span className="text-amber-800 bg-amber-100/80 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
+                      <XCircle className="w-3.5 h-3.5 text-amber-600" /> Costos y precios ocultos
+                    </span>
+                  )}
+                </div>
+              </div>
+
               {/* Granular Module Access Permissions */}
               <div className="border-t border-slate-100 pt-3">
                 <div className="flex items-center justify-between mb-2">
@@ -2743,9 +2896,32 @@ export default function RecursosHumanosSection() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Contraseña de Acceso POS *</label>
-                <input type="password" value={empPassword} onChange={e => setEmpPassword(e.target.value)}
-                  placeholder="4-6 números o letras"
-                  className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-200 outline-none" required />
+                <div className="relative">
+                  <input
+                    type={showEmpFormPass ? 'text' : 'password'}
+                    value={empPassword}
+                    onChange={e => setEmpPassword(e.target.value)}
+                    placeholder="4-6 números o letras"
+                    disabled={editingEmpId && !isAdmin}
+                    className={`w-full border border-slate-300 rounded-xl px-4 py-2.5 pr-10 text-sm focus:ring-2 focus:ring-indigo-200 outline-none ${
+                      editingEmpId && !isAdmin ? 'bg-slate-100 cursor-not-allowed text-slate-400' : ''
+                    }`}
+                    required
+                  />
+                  {(!editingEmpId || isAdmin) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowEmpFormPass(prev => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                      title={showEmpFormPass ? 'Ocultar' : 'Mostrar'}
+                    >
+                      {showEmpFormPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  )}
+                </div>
+                {editingEmpId && !isAdmin && (
+                  <p className="text-[10px] text-amber-600 mt-1">Solo un cargo administrativo puede visualizar o editar la contraseña.</p>
+                )}
               </div>
 
               <div>
@@ -3411,6 +3587,78 @@ export default function RecursosHumanosSection() {
                 <Check className="w-4 h-4" /> Confirmar y Cargar a Egresos
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cambiar Contraseña */}
+      {changePasswordModal.open && changePasswordModal.emp && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-100">
+            <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-indigo-500/20 rounded-xl border border-indigo-400/30">
+                  <KeyRound className="w-5 h-5 text-indigo-400" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base">Cambiar Contraseña</h3>
+                  <p className="text-xs text-slate-400">{changePasswordModal.emp.nombre} — {changePasswordModal.emp.rol}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChangePasswordModal({ open: false, emp: null, newPassword: '', showPass: false })}
+                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveNewPassword} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+                  Nueva Contraseña de Acceso POS *
+                </label>
+                <div className="relative">
+                  <input
+                    type={changePasswordModal.showPass ? 'text' : 'password'}
+                    value={changePasswordModal.newPassword}
+                    onChange={e => setChangePasswordModal(prev => ({ ...prev, newPassword: e.target.value }))}
+                    placeholder="Escribe la nueva contraseña"
+                    className="w-full border border-slate-300 rounded-xl px-4 py-2.5 pr-10 text-sm focus:ring-2 focus:ring-indigo-200 outline-none"
+                    autoFocus
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setChangePasswordModal(prev => ({ ...prev, showPass: !prev.showPass }))}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600 cursor-pointer"
+                    title={changePasswordModal.showPass ? 'Ocultar' : 'Mostrar'}
+                  >
+                    {changePasswordModal.showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  El colaborador usará esta clave para identificarse en el Comandero, Punto de Venta y Sistema.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setChangePasswordModal({ open: false, emp: null, newPassword: '', showPass: false })}
+                  className="px-4 py-2.5 border border-slate-200 text-slate-600 text-xs font-bold rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" /> Guardar Contraseña
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

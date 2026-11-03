@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
-import DateFilter, { filterByDate } from '../common/DateFilter'
+import { filterByDate } from '../common/DateFilter'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
 import { calculateBankFee } from '../../utils/bankCommissionUtils'
 import {
@@ -346,10 +346,7 @@ export default function FinanzasSection({ dateFilter: propDateFilter, onDateFilt
   // ============ RENDER ============
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-end gap-4">
-        <DateFilter value={dateFilter} onChange={setDateFilter} />
-      </div>
+      
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

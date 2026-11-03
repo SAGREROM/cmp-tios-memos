@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { recalcularCostosInsumo, recalcularCascada } from '../utils/calculations';
+import { canUserViewCosts } from '../utils/permissions';
 import { db } from '../firebase';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDoc } from 'firebase/firestore';
 
@@ -121,10 +122,14 @@ export function AppProvider({ children }) {
   const [cortesCaja, setCortesCaja] = useState([]);
 
   // Authentication states
+
   const [usuarioLogueado, setUsuarioLogueado] = useState(() => {
     const saved = localStorage.getItem('costmaster_usuario')
     return saved ? JSON.parse(saved) : null
   })
+
+  // User cost visibility permission
+  const canViewCosts = useMemo(() => canUserViewCosts(usuarioLogueado), [usuarioLogueado]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     return localStorage.getItem('costmaster_sidebar_collapsed') === 'true'
@@ -166,7 +171,7 @@ export function AppProvider({ children }) {
       onSnapshot(collection(db, 'grupos_eliminados'), (snap) => setDeletedGrupos(snap.docs.map(d => (d.data().nombre || d.id).toLowerCase().trim()))),
       onSnapshot(collection(db, 'servicios'), (snap) => setServicios(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(snap.docs.map(d => d.data()))),
+      onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado')))),
       onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
       // Real-time listeners for WMS / Requisiciones & Compras / Gastos
       onSnapshot(collection(db, 'requisiciones'), (snap) => setRequisiciones(snap.docs.map(d => d.data()))),
@@ -1420,7 +1425,8 @@ export function AppProvider({ children }) {
   }, [showMessage]);
 
   const updateEmpleado = useCallback(async (id, data) => {
-    setDoc(doc(db, 'empleados', id), { ...data, id }).catch(err => console.error(err));
+    setDoc(doc(db, 'empleados', id), { ...data, id }, { merge: true }).catch(err => console.error(err));
+    setEmpleados(prev => prev.map(e => e.id === id ? { ...e, ...data } : e));
     showMessage('Empleado actualizado.');
   }, [showMessage]);
 
@@ -1702,6 +1708,7 @@ export function AppProvider({ children }) {
       recepcion: setRecepciones, recepciones: setRecepciones,
       requisicion: setRequisiciones, requisiciones: setRequisiciones,
       produccion: setProducciones, producciones: setProducciones,
+      empleado: setEmpleados, empleados: setEmpleados,
     };
 
     const collName = collectionMap[type];
@@ -1714,7 +1721,13 @@ export function AppProvider({ children }) {
       fechaEliminacion: new Date().toISOString()
     };
 
-    if (type === 'presentacion') {
+    if (type === 'empleado' || type === 'empleados') {
+      setEmpleados(prev => prev.filter(e => e.id !== id));
+      await setDoc(doc(db, 'empleados', id), {
+        ...softDeletedData,
+        estatus: 'baja'
+      }, { merge: true }).catch(err => console.error(err));
+    } else if (type === 'presentacion') {
       const pres = presentacionesRef.current.find(p => p.id === id);
       if (pres) {
         const updatedPres = presentacionesRef.current.filter(p => p.id !== id);
@@ -1859,7 +1872,13 @@ export function AppProvider({ children }) {
 
 
   const login = useCallback((nombre, password) => {
-    const emp = empleados.find(e => e.nombre.toLowerCase() === nombre.trim().toLowerCase() && e.password === password)
+    const cleanNombre = (nombre || '').trim().toLowerCase()
+    const emp = empleados.find(e => 
+      !e.eliminado && !e.eliminada && e.estado !== 'eliminado' && e.estatus !== 'baja' &&
+      ((e.nombre && e.nombre.trim().toLowerCase() === cleanNombre) || 
+       (e.email && e.email.trim().toLowerCase() === cleanNombre)) && 
+      (e.password === password || (!e.password && password === '1234'))
+    )
     if (emp) {
       localStorage.setItem('costmaster_usuario', JSON.stringify(emp))
       setUsuarioLogueado(emp)
@@ -1873,26 +1892,73 @@ export function AppProvider({ children }) {
     setUsuarioLogueado(null)
   }, [])
 
-  const registrarPrimerAdmin = useCallback(async (nombre, password) => {
+  const registerUser = useCallback(async ({ nombre, email = '', password, rol = 'Administrador', area = 'Administracion', telefono = '' }) => {
+    if (!nombre || !nombre.trim()) {
+      return { success: false, message: 'El nombre es obligatorio.' }
+    }
+    if (!password || password.length < 4) {
+      return { success: false, message: 'La contraseña debe tener al menos 4 caracteres.' }
+    }
+
+    const normNombre = nombre.trim()
+    const normEmail = email ? email.trim().toLowerCase() : ''
+
+    // Verificar si ya existe un usuario con ese nombre o correo
+    const existing = empleados.find(e => 
+      !e.eliminado && !e.eliminada && (
+        (e.nombre && e.nombre.trim().toLowerCase() === normNombre.toLowerCase()) ||
+        (normEmail && e.email && e.email.trim().toLowerCase() === normEmail)
+      )
+    )
+    if (existing) {
+      return { success: false, message: 'Ya existe una cuenta con este nombre o correo.' }
+    }
+
     const id = 'emp_' + Date.now()
-    const newAdmin = {
+    const isFirst = empleados.filter(e => !e.eliminado && e.estatus !== 'baja').length === 0
+    const resolvedRol = isFirst ? 'Director General' : (rol || 'Administrador')
+    const resolvedArea = isFirst ? 'Administracion' : (area || 'Administracion')
+    const resolvedRango = isFirst || resolvedRol.toLowerCase().includes('admin') ? 'administrador' :
+                          resolvedRol.toLowerCase().includes('gerent') ? 'gerente' :
+                          resolvedRol.toLowerCase().includes('caj') ? 'cajero' :
+                          resolvedRol.toLowerCase().includes('almac') ? 'almacen' : 'mesero'
+
+    const newEmp = {
       id,
-      nombre: nombre.trim(),
-      rol: 'Director General',
-      area: 'Administracion',
+      nombre: normNombre,
+      email: normEmail,
+      telefono: telefono ? telefono.trim() : '',
+      rol: resolvedRol,
+      area: resolvedArea,
       estatus: 'activo',
-      rango: 'administrador',
+      rango: resolvedRango,
+      verCostos: resolvedRango === 'administrador' || resolvedRango === 'gerente',
       password,
       fechaIngreso: new Date().toISOString().split('T')[0],
-      salarioDiario: 0
+      salarioDiario: 0,
+      horarioSemanal: {
+        lunes: '—', martes: '—', miercoles: '—', jueves: '—', viernes: '—', sabado: '—', domingo: '—'
+      }
     }
-    setDoc(doc(db, 'empleados', id), newAdmin).catch(err => console.error(err))
-    setEmpleados(prev => [newAdmin, ...prev])
-    localStorage.setItem('costmaster_usuario', JSON.stringify(newAdmin))
-    setUsuarioLogueado(newAdmin)
-    showMessage('Administrador registrado e inicio de sesión automático.')
-    return newAdmin
-  }, [showMessage])
+
+    try {
+      await setDoc(doc(db, 'empleados', id), newEmp)
+      setEmpleados(prev => [newEmp, ...prev])
+      localStorage.setItem('costmaster_usuario', JSON.stringify(newEmp))
+      setUsuarioLogueado(newEmp)
+      showMessage(`¡Cuenta creada con éxito! Bienvenido, ${newEmp.nombre}.`, 'success')
+      return { success: true, user: newEmp }
+    } catch (err) {
+      console.error('Error registrando usuario:', err)
+      return { success: false, message: 'Error al registrar la cuenta en el servidor.' }
+    }
+  }, [empleados, showMessage])
+
+  const registrarPrimerAdmin = useCallback(async (nombre, password) => {
+    const res = await registerUser({ nombre, password, rol: 'Director General', area: 'Administracion' })
+    if (!res.success) throw new Error(res.message)
+    return res.user
+  }, [registerUser])
 
   const value = {
     // State
@@ -1900,7 +1966,7 @@ export function AppProvider({ children }) {
     perfilNegocio, compras, gastos, ventasLog, servicios, inventarios, formatosInventario, mermas, configMermas, descuentos, descuentosAplicados, configFinanzas, comandas, configPiso, empleados, turnos, nominas,
     ordenesCompra, lotes, recepciones, requisiciones, producciones, toasts, repartosPropinas, cortesCaja,
     // States
-    usuarioLogueado, sidebarCollapsed, toggleSidebar,
+    usuarioLogueado, canViewCosts, sidebarCollapsed, toggleSidebar,
     // Setters
     setInsumos, setPresentaciones, setSubRecetas, setProductos, setProveedores, setClientes, setAreas,
     setEventos, setPerfilNegocio: setPerfilNegocioWrapper, setCompras, setGastos, setVentasLog, setServicios,
@@ -1920,7 +1986,7 @@ export function AppProvider({ children }) {
     addComanda, updateComanda,
     addEmpleado, updateEmpleado, addTurno, updateTurno, addNomina, updateNomina, addRepartoPropinas, updateRepartoPropinas, addCorteCaja,
     // Auth helpers
-    login, logout, registrarPrimerAdmin,
+    login, logout, registrarPrimerAdmin, registerUser,
     // WMS / Almacén CRUD
     addOrdenCompra, updateOrdenCompra, addLote, updateLote, addRecepcion,
     addRequisicion, updateRequisicion, recibirOrdenCompra,

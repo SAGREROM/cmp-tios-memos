@@ -984,14 +984,6 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
                 </button>
                 <button
                   type="button"
-                  onClick={handleBulkExcel}
-                  className="text-[11px] font-bold text-emerald-300 hover:text-emerald-100 flex items-center gap-1 cursor-pointer bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-700"
-                  title="Exportar seleccionadas a Excel"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /> Exportar Excel
-                </button>
-                <button
-                  type="button"
                   onClick={handleBulkGoogleSheets}
                   className="text-[11px] font-bold text-emerald-400 hover:text-emerald-200 flex items-center gap-1 cursor-pointer bg-slate-800 px-2.5 py-1 rounded-xl border border-slate-700"
                   title="Abrir seleccionadas en Google Sheets"
@@ -1117,14 +1109,6 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
                     title="Imprimir Requisición"
                   >
                     <Printer className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportExcel}
-                    className="p-2 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
-                    title="Exportar a Excel"
-                  >
-                    <FileSpreadsheet className="w-5 h-5" />
                   </button>
                   <button
                     type="button"

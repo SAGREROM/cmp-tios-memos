@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { Printer } from 'lucide-react'
-import DateFilter from '../common/DateFilter'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -648,20 +647,13 @@ export default function Dashboard({ dateFilter: propDateFilter, onDateFilterChan
 
   return (
     <div className="space-y-6">
-      {/* Title & Filters */}
-      <div className="flex justify-end gap-4">
-        <div className="flex items-center gap-4 flex-wrap">
-          <button
-            onClick={handlePrintReport}
-            className="bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-slate-800 transition-colors shadow-sm flex items-center gap-2 cursor-pointer"
-          >
-            <Printer className="w-3.5 h-3.5" /> IMPRIMIR REPORTE
-          </button>
-          <div className="bg-white px-3 py-1.5 rounded-xl shadow-sm border border-slate-200">
-            <DateFilter value={effectiveFilter} onChange={onDateFilterChange} />
-          </div>
-        </div>
-      </div>
+      {/* Hidden print trigger invoked from the header tab bar */}
+      <button
+        id="btn-print-dashboard-trigger"
+        onClick={handlePrintReport}
+        className="hidden"
+        aria-hidden="true"
+      />
 
       {/* 🌟 Main KPI Executive Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

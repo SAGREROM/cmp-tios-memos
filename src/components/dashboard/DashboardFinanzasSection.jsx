@@ -1,5 +1,5 @@
 import React, { useState, Component } from 'react'
-import { LayoutDashboard, DollarSign, BarChart2, FileSpreadsheet, RefreshCw, Calendar } from 'lucide-react'
+import { LayoutDashboard, DollarSign, BarChart2, FileSpreadsheet, RefreshCw, Calendar, Printer } from 'lucide-react'
 
 import Dashboard from './Dashboard'
 import FinanzasSection from '../finanzas/FinanzasSection'
@@ -82,25 +82,36 @@ export default function DashboardFinanzasSection() {
         </div>
       </div>
 
-      {/* ── Tabs Navigation ── */}
-      <div className="flex gap-2 overflow-x-auto pb-1 db-scroll">
-        {TABS.map(t => {
-          const Icon = t.icon
-          const active = tab === t.id
-          return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer ${
-                active 
-                  ? 'bg-slate-900 text-white shadow-lg shadow-slate-900/10 scale-[1.01]' 
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-              }`}
-            >
-              <Icon className={`w-4 h-4 ${active ? 'text-blue-400' : 'text-slate-400'}`} /> {t.label}
-            </button>
-          )
-        })}
+      {/* ── Tabs Navigation & Actions ── */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="flex gap-2 overflow-x-auto pb-1 db-scroll w-full sm:w-auto">
+          {TABS.map(t => {
+            const Icon = t.icon
+            const active = tab === t.id
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-xs font-black uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer ${
+                  active 
+                    ? 'bg-slate-900 text-white shadow-lg shadow-slate-900/10 scale-[1.01]' 
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${active ? 'text-blue-400' : 'text-slate-400'}`} /> {t.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {tab === 'dashboard' && (
+          <button
+            onClick={() => document.getElementById('btn-print-dashboard-trigger')?.click()}
+            className="bg-slate-900 text-white text-xs font-bold px-4 py-3 rounded-2xl hover:bg-slate-800 transition-all shadow-sm flex items-center gap-2 cursor-pointer shrink-0 self-end sm:self-auto hover:scale-[1.02]"
+          >
+            <Printer className="w-3.5 h-3.5 text-blue-400" /> IMPRIMIR REPORTE
+          </button>
+        )}
       </div>
 
       {/* ── Content ── */}
