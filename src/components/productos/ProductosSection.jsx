@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, safeParseFloat } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel, printRecetarioProductos } from '../../utils/printUtils'
+import { canUserViewCosts } from '../../utils/permissions'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
 import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2, Image as ImageIcon, Upload, X, BookOpen, DollarSign, ChefHat, FileText, Layers } from 'lucide-react'
@@ -16,17 +17,21 @@ export default function ProductosSection() {
     updateProducto,
     deleteItem,
     showMessage,
-    perfilNegocio = {}
+    perfilNegocio = {},
+    usuarioLogueado,
+    canViewCosts: appCanViewCosts
   } = useApp()
+
+  const canViewCosts = appCanViewCosts ?? canUserViewCosts(usuarioLogueado)
 
   // Form states
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [viewOnly, setViewOnly] = useState(false)
   const [showPrintRecetarioModal, setShowPrintRecetarioModal] = useState(false)
-  const [printCostMode, setPrintCostMode] = useState(true) // true: Con costos, false: Sin costos
+  const [printCostMode, setPrintCostMode] = useState(canViewCosts) // true: Con costos, false: Sin costos
   const [printOnePerPage, setPrintOnePerPage] = useState(false) // false: Ahorro continuo, true: 1 por pagina
-  const [formTab, setFormTab] = useState('comercial') // 'comercial' or 'receta'
+  const [formTab, setFormTab] = useState(canViewCosts ? 'comercial' : 'receta') // 'comercial' or 'receta'
 
   const [nombre, setNombre] = useState('')
   const [descripcion, setDescripcion] = useState('')
@@ -242,7 +247,7 @@ export default function ProductosSection() {
     setExtras([])
     setCambios([])
     setPreferencias([])
-    setFormTab('comercial')
+    setFormTab(canViewCosts ? 'comercial' : 'receta')
     setShowForm(true)
     setTimeout(scrollToTop, 50)
   }
@@ -262,7 +267,7 @@ export default function ProductosSection() {
     setExtras(Array.isArray(prod.extras) ? prod.extras : [])
     setCambios(Array.isArray(prod.cambios) ? prod.cambios : [])
     setPreferencias(Array.isArray(prod.preferencias) ? prod.preferencias : [])
-    setFormTab('comercial')
+    setFormTab(canViewCosts ? 'comercial' : 'receta')
     setShowForm(true)
     setTimeout(scrollToTop, 50)
   }
@@ -462,8 +467,8 @@ export default function ProductosSection() {
           <strong>${name}</strong> <span style="font-size: 10px; color: #777;">(${typeLabel})</span>
         </td>
         <td style="padding:10px; border-bottom:1px solid #ddd; text-align:center;">${cant.toFixed(2)} ${unit}</td>
-        <td style="padding:10px; border-bottom:1px solid #ddd; text-align:right;">$${formatCurrency(costo)}</td>
-        <td style="padding:10px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(subtotal)}</td>
+        ${canViewCosts ? `<td style="padding:10px; border-bottom:1px solid #ddd; text-align:right;">$${formatCurrency(costo)}</td>` : ''}
+        ${canViewCosts ? `<td style="padding:10px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(subtotal)}</td>` : ''}
       </tr>`
     }).join('')
 
@@ -472,6 +477,7 @@ export default function ProductosSection() {
         <h1 style="font-size: 20px; font-weight: bold; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 5px;">Receta de Menú (Plato Final)</h1>
         <h2 style="font-size: 24px; font-weight: bold; color: #000; margin-bottom: 20px;">${nombre}</h2>
         
+        ${canViewCosts ? `
         <table style="width: 100%; margin-bottom: 30px; font-size: 13px; border-collapse: collapse;">
           <tr>
             <td style="width: 50%; vertical-align: top; padding-right: 15px;">
@@ -491,25 +497,32 @@ export default function ProductosSection() {
             </td>
           </tr>
         </table>
+        ` : `
+        <div style="margin-bottom: 20px; font-size: 13px;">
+          <p><strong>Área productiva:</strong> ${area}</p>
+        </div>
+        `}
 
         <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px; font-size: 13px;">
           <thead>
             <tr style="background-color: #f5f5f5;">
               <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: left; font-weight: bold; text-transform: uppercase;">Ingrediente</th>
               <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: center; font-weight: bold; text-transform: uppercase; width: 15%;">Cantidad</th>
-              <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Costo Unit.</th>
-              <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Subtotal</th>
+              ${canViewCosts ? `<th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Costo Unit.</th>` : ''}
+              ${canViewCosts ? `<th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Subtotal</th>` : ''}
             </tr>
           </thead>
           <tbody>
             ${rows}
           </tbody>
+          ${canViewCosts ? `
           <tfoot>
             <tr>
               <td colspan="3" style="padding: 15px 10px; text-align: right; font-weight: bold; font-size: 14px; border-top: 2px solid #000;">COSTO INGREDIENTES:</td>
               <td style="padding: 15px 10px; text-align: right; font-weight: bold; font-size: 16px; border-top: 2px solid #000; color: #dc2626;">$${formatCurrency(costoReceta)}</td>
             </tr>
           </tfoot>
+          ` : ''}
         </table>
 
         ${procedimiento ? `
@@ -541,18 +554,23 @@ export default function ProductosSection() {
     <div className="space-y-6">
       <div className="flex justify-end gap-3 flex-wrap">
         <button
-          onClick={() => setShowPrintRecetarioModal(true)}
+          onClick={() => {
+            if (!canViewCosts) setPrintCostMode(false)
+            setShowPrintRecetarioModal(true)
+          }}
           className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-5 py-3 rounded-xl transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
           title="Imprimir Recetario Completo de Menú"
         >
           <Printer className="w-4 h-4" /> IMPRIMIR RECETARIO
         </button>
-        <button
-          onClick={handleNew}
-          className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
-        >
-          <span>+</span> NUEVO PRODUCTO
-        </button>
+        {canViewCosts && (
+          <button
+            onClick={handleNew}
+            className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+          >
+            <span>+</span> NUEVO PRODUCTO
+          </button>
+        )}
       </div>
 
       {/* Form Panel */}
@@ -609,15 +627,17 @@ export default function ProductosSection() {
               )}
 
               <div className="flex p-1 bg-slate-200/80 rounded-2xl border border-slate-300/50">
-                <button
-                  type="button"
-                  onClick={() => setFormTab('comercial')}
-                  className={`px-6 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                    formTab === 'comercial' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  COMERCIAL
-                </button>
+                {canViewCosts && (
+                  <button
+                    type="button"
+                    onClick={() => setFormTab('comercial')}
+                    className={`px-6 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                      formTab === 'comercial' ? 'bg-white shadow text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    COMERCIAL
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setFormTab('receta')}
@@ -1005,12 +1025,14 @@ export default function ProductosSection() {
                     <h3 className="font-bold text-xl mb-2 text-slate-800">Composición del Plato</h3>
                     <p className="text-xs text-slate-500">Agregue insumos sueltos o sub-recetas creadas anteriormente.</p>
                   </div>
-                  <div className="bg-white border border-blue-200 p-6 rounded-2xl text-center min-w-[200px] shadow-sm">
-                    <p className="text-[10px] text-blue-600 font-bold uppercase mb-1 tracking-widest">
-                      Costo Total Material
-                    </p>
-                    <p className="text-3xl font-black text-blue-600">${formatCurrency(costoReceta)}</p>
-                  </div>
+                  {canViewCosts && (
+                    <div className="bg-white border border-blue-200 p-6 rounded-2xl text-center min-w-[200px] shadow-sm">
+                      <p className="text-[10px] text-blue-600 font-bold uppercase mb-1 tracking-widest">
+                        Costo Total Material
+                      </p>
+                      <p className="text-3xl font-black text-blue-600">${formatCurrency(costoReceta)}</p>
+                    </div>
+                  )}
                 </div>
                 <div className="p-0 overflow-x-auto">
                   <table className="w-full text-left min-w-[600px]">
@@ -1019,15 +1041,15 @@ export default function ProductosSection() {
                         <th className="px-8 py-4">Ingrediente / Sub-receta</th>
                         <th className="px-8 py-4">Tipo</th>
                         <th className="px-8 py-4 text-center">Cantidad</th>
-                        <th className="px-8 py-4 text-right">Costo Unit.</th>
-                        <th className="px-8 py-4 text-right">Subtotal</th>
+                        {canViewCosts && <th className="px-8 py-4 text-right">Costo Unit.</th>}
+                        {canViewCosts && <th className="px-8 py-4 text-right">Subtotal</th>}
                         {!viewOnly && <th className="px-8 py-4 text-right">Acción</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {items.length === 0 ? (
                         <tr>
-                          <td colSpan={viewOnly ? 5 : 6} className="px-8 py-10 text-center text-slate-400 italic">
+                          <td colSpan={viewOnly ? (canViewCosts ? 5 : 3) : (canViewCosts ? 6 : 4)} className="px-8 py-10 text-center text-slate-400 italic">
                             No se han añadido ingredientes a esta receta. Utilice "+ Agregar Ingrediente" abajo.
                           </td>
                         </tr>
@@ -1070,12 +1092,16 @@ export default function ProductosSection() {
                                   </div>
                                 )}
                               </td>
-                              <td className="px-8 py-4 text-slate-500 font-medium text-right">
-                                ${formatCurrency(costo)}
-                              </td>
-                              <td className="px-8 py-4 font-bold text-slate-800 text-right">
-                                ${formatCurrency(subtotal)}
-                              </td>
+                              {canViewCosts && (
+                                <td className="px-8 py-4 text-slate-500 font-medium text-right">
+                                  ${formatCurrency(costo)}
+                                </td>
+                              )}
+                              {canViewCosts && (
+                                <td className="px-8 py-4 font-bold text-slate-800 text-right">
+                                  ${formatCurrency(subtotal)}
+                                </td>
+                              )}
                               {!viewOnly && (
                                 <td className="px-8 py-4 text-right">
                                   <button
@@ -1206,19 +1232,19 @@ export default function ProductosSection() {
             <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
               <tr>
                 <th className="px-6 py-4 border-b">Plato</th>
-                <th className="px-6 py-4 border-b">Precio Venta</th>
-                <th className="px-6 py-4 border-b">Costo Receta</th>
-                <th className="px-6 py-4 border-b">Food Cost</th>
-                <th className="px-6 py-4 border-b">Margen %</th>
-                <th className="px-6 py-4 border-b text-emerald-600 font-black">Utilidad Limpia ($)</th>
-                <th className="px-6 py-4 border-b">Ventas</th>
+                {canViewCosts && <th className="px-6 py-4 border-b">Precio Venta</th>}
+                {canViewCosts && <th className="px-6 py-4 border-b">Costo Receta</th>}
+                {canViewCosts && <th className="px-6 py-4 border-b">Food Cost</th>}
+                {canViewCosts && <th className="px-6 py-4 border-b">Margen %</th>}
+                {canViewCosts && <th className="px-6 py-4 border-b text-emerald-600 font-black">Utilidad Limpia ($)</th>}
+                {canViewCosts && <th className="px-6 py-4 border-b">Ventas</th>}
                 <th className="px-6 py-4 border-b text-right no-print">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredProductos.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="px-6 py-8 text-center text-slate-400 italic">
+                  <td colSpan={canViewCosts ? 8 : 2} className="px-6 py-8 text-center text-slate-400 italic">
                     No hay platos registrados en el menú.
                   </td>
                 </tr>
@@ -1250,38 +1276,52 @@ export default function ProductosSection() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-4 font-bold text-slate-900">
-                        ${formatCurrency(p.precio)}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="font-bold text-slate-800">${formatCurrency(currentDynamicCost)} <span className="text-[9px] text-emerald-600 font-bold uppercase no-print">(En Vivo)</span></div>
-                        {p.costoReceta && Math.abs(p.costoReceta - currentDynamicCost) > 0.01 && (
-                          <div className="text-[10px] text-slate-400 line-through no-print">${formatCurrency(p.costoReceta)} Anterior</div>
-                        )}
-                      </td>
-                      <td className={`px-6 py-4 ${fcColor}`}>
-                        <span className={`px-2 py-1 rounded-lg ${bgTag}`}>
-                          {realTimeFoodCost.toFixed(1)}%
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-slate-500 font-bold">
-                        {realTimeMargen.toFixed(1)}%
-                      </td>
-                      <td className="px-6 py-4 font-black text-emerald-600 bg-emerald-50/40 text-sm">
-                        ${formatCurrency(utilidadLimpiaVal)}
-                      </td>
-                      <td className="px-6 py-4 font-bold text-slate-500">
-                        {p.ventas || 0}
-                      </td>
+                      {canViewCosts && (
+                        <td className="px-6 py-4 font-bold text-slate-900">
+                          ${formatCurrency(p.precio)}
+                        </td>
+                      )}
+                      {canViewCosts && (
+                        <td className="px-6 py-4">
+                          <div className="font-bold text-slate-800">${formatCurrency(currentDynamicCost)} <span className="text-[9px] text-emerald-600 font-bold uppercase no-print">(En Vivo)</span></div>
+                          {p.costoReceta && Math.abs(p.costoReceta - currentDynamicCost) > 0.01 && (
+                            <div className="text-[10px] text-slate-400 line-through no-print">${formatCurrency(p.costoReceta)} Anterior</div>
+                          )}
+                        </td>
+                      )}
+                      {canViewCosts && (
+                        <td className={`px-6 py-4 ${fcColor}`}>
+                          <span className={`px-2 py-1 rounded-lg ${bgTag}`}>
+                            {realTimeFoodCost.toFixed(1)}%
+                          </span>
+                        </td>
+                      )}
+                      {canViewCosts && (
+                        <td className="px-6 py-4 text-slate-500 font-bold">
+                          {realTimeMargen.toFixed(1)}%
+                        </td>
+                      )}
+                      {canViewCosts && (
+                        <td className="px-6 py-4 font-black text-emerald-600 bg-emerald-50/40 text-sm">
+                          ${formatCurrency(utilidadLimpiaVal)}
+                        </td>
+                      )}
+                      {canViewCosts && (
+                        <td className="px-6 py-4 font-bold text-slate-500">
+                          {p.ventas || 0}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-center no-print align-middle">
                         <div className="flex flex-col items-center gap-1 w-[120px] mx-auto">
-                          <button
-                            onClick={() => setPriceChartModal({ open: true, producto: p })}
-                            className="w-full h-7 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-1 cursor-pointer"
-                            title="Ver Gráfica de Variación de Costo"
-                          >
-                            <BarChart2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Historial
-                          </button>
+                          {canViewCosts && (
+                            <button
+                              onClick={() => setPriceChartModal({ open: true, producto: p })}
+                              className="w-full h-7 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-1 cursor-pointer"
+                              title="Ver Gráfica de Variación de Costo"
+                            >
+                              <BarChart2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Historial
+                            </button>
+                          )}
                           <div className="w-full h-7 grid grid-cols-3 gap-0.5 bg-slate-100/90 p-0.5 rounded-xl border border-slate-200/80">
                             <button
                               onClick={() => handleView(p)}
@@ -1419,48 +1459,50 @@ export default function ProductosSection() {
 
             <div className="space-y-5">
               {/* Option 1: Información de Costos */}
-              <div>
-                <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
-                  1. Información Monetaria y Costos
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPrintCostMode(true)}
-                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
-                      printCostMode
-                        ? 'border-emerald-500 bg-emerald-50/60 text-emerald-900 shadow-xs'
-                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
-                        <DollarSign className="w-4 h-4 text-emerald-600" /> Con Costos
-                      </span>
-                      {printCostMode && <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full"></span>}
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-tight">Precios, costos, food cost % e ingredientes con montos.</p>
-                  </button>
+              {canViewCosts && (
+                <div>
+                  <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                    1. Información Monetaria y Costos
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setPrintCostMode(true)}
+                      className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                        printCostMode
+                          ? 'border-emerald-500 bg-emerald-50/60 text-emerald-900 shadow-xs'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                          <DollarSign className="w-4 h-4 text-emerald-600" /> Con Costos
+                        </span>
+                        {printCostMode && <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full"></span>}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-tight">Precios, costos, food cost % e ingredientes con montos.</p>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setPrintCostMode(false)}
-                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
-                      !printCostMode
-                        ? 'border-blue-500 bg-blue-50/60 text-blue-900 shadow-xs'
-                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
-                        <ChefHat className="w-4 h-4 text-blue-600" /> Sin Costos
-                      </span>
-                      {!printCostMode && <span className="w-2.5 h-2.5 bg-blue-500 rounded-full"></span>}
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-tight">Ficha de cocina: Solo recetas, cantidades y procedimientos.</p>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrintCostMode(false)}
+                      className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                        !printCostMode
+                          ? 'border-blue-500 bg-blue-50/60 text-blue-900 shadow-xs'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                          <ChefHat className="w-4 h-4 text-blue-600" /> Sin Costos
+                        </span>
+                        {!printCostMode && <span className="w-2.5 h-2.5 bg-blue-500 rounded-full"></span>}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-tight">Ficha de cocina: Solo recetas, cantidades y procedimientos.</p>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Option 2: Distribución de Páginas */}
               <div>

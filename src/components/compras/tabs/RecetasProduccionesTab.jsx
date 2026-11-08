@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../../context/AppContext'
 import { formatCurrency } from '../../../utils/formatters'
+import { canUserViewCosts } from '../../../utils/permissions'
 import { ClipboardList, Plus, Trash2, CheckCircle2, ChevronRight, Calculator } from 'lucide-react'
 
 export default function RecetasProduccionesTab({ onRequisicionGenerada }) {
@@ -16,7 +17,7 @@ export default function RecetasProduccionesTab({ onRequisicionGenerada }) {
     usuarioLogueado
   } = useApp()
 
-  const isAdmin = usuarioLogueado?.rango === 'administrador'
+  const isAdmin = canUserViewCosts(usuarioLogueado)
 
   // Form selections
   const [selectedType, setSelectedType] = useState('prod') // 'prod' | 'sub'

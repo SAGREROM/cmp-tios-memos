@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
+import { canUserViewCosts } from '../../utils/permissions'
 import DeleteModal from '../common/DeleteModal'
 import { Printer, FileSpreadsheet, Trash2, Pencil } from 'lucide-react'
 
@@ -11,8 +12,12 @@ export default function ServiciosSection() {
     addServicio,
     updateServicio,
     deleteItem,
-    showMessage
+    showMessage,
+    usuarioLogueado,
+    canViewCosts: appCanViewCosts
   } = useApp()
+
+  const canViewCosts = appCanViewCosts ?? canUserViewCosts(usuarioLogueado)
 
   // Form states
   const [showForm, setShowForm] = useState(false)
@@ -132,14 +137,16 @@ export default function ServiciosSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <button
-          onClick={handleNew}
-          className="bg-teal-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-teal-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
-        >
-          <span>+</span> NUEVO SERVICIO
-        </button>
-      </div>
+      {canViewCosts && (
+        <div className="flex justify-end">
+          <button
+            onClick={handleNew}
+            className="bg-teal-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-teal-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
+          >
+            <span>+</span> NUEVO SERVICIO
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Form Panel */}
@@ -186,35 +193,37 @@ export default function ServiciosSection() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1" title="Lo que le cuesta a la empresa">
-                      Costo Base ($)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={costo}
-                      onChange={e => setCosto(e.target.value)}
-                      disabled={viewOnly}
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
-                    />
+                {canViewCosts && (
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1" title="Lo que le cuesta a la empresa">
+                        Costo Base ($)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={costo}
+                        onChange={e => setCosto(e.target.value)}
+                        disabled={viewOnly}
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Precio Cliente ($)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={precio}
+                        onChange={e => setPrecio(e.target.value)}
+                        disabled={viewOnly}
+                        className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none font-bold text-slate-800"
+                        required
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-400 uppercase block mb-1">Precio Cliente ($)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={precio}
-                      onChange={e => setPrecio(e.target.value)}
-                      disabled={viewOnly}
-                      className="w-full bg-slate-50 border border-slate-200 px-4 py-3 rounded-xl outline-none font-bold text-slate-800"
-                      required
-                    />
-                  </div>
-                </div>
+                )}
 
-                {parsedPrecio > 0 && (
+                {canViewCosts && parsedPrecio > 0 && (
                   <div className="pt-2 flex justify-between items-center text-xs">
                     <span className="text-slate-400 font-bold uppercase">Margen Generado:</span>
                     <span className={`font-black ${margin >= 30 ? 'text-emerald-600' : 'text-amber-600'}`}>
@@ -368,15 +377,15 @@ export default function ServiciosSection() {
                 <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
                   <tr>
                     <th className="px-6 py-4 border-b">Concepto</th>
-                    <th className="px-6 py-4 border-b text-right">Costo Emp.</th>
-                    <th className="px-6 py-4 border-b text-right">Precio Pub.</th>
+                    {canViewCosts && <th className="px-6 py-4 border-b text-right">Costo Emp.</th>}
+                    {canViewCosts && <th className="px-6 py-4 border-b text-right">Precio Pub.</th>}
                     <th className="px-6 py-4 border-b text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredServicios.length === 0 ? (
                     <tr>
-                      <td colSpan="4" className="px-6 py-8 text-center text-slate-400 italic">
+                      <td colSpan={canViewCosts ? 4 : 2} className="px-6 py-8 text-center text-slate-400 italic">
                         No hay servicios extras registrados.
                       </td>
                     </tr>
@@ -387,12 +396,16 @@ export default function ServiciosSection() {
                           <div className="font-bold text-slate-855 text-teal-700">{serv.nombre}</div>
                           {serv.desc && <div className="text-[11px] text-slate-400 mt-0.5">{serv.desc}</div>}
                         </td>
-                        <td className="px-6 py-4 text-slate-500 font-medium text-right">
-                          ${formatCurrency(serv.costo)}
-                        </td>
-                        <td className="px-6 py-4 font-bold text-slate-900 text-right">
-                          ${formatCurrency(serv.precio)}
-                        </td>
+                        {canViewCosts && (
+                          <td className="px-6 py-4 text-slate-500 font-medium text-right">
+                            ${formatCurrency(serv.costo)}
+                          </td>
+                        )}
+                        {canViewCosts && (
+                          <td className="px-6 py-4 font-bold text-slate-900 text-right">
+                            ${formatCurrency(serv.precio)}
+                          </td>
+                        )}
                         <td className="px-6 py-4 text-right space-x-2">
                           <button
                             onClick={() => handleView(serv)}

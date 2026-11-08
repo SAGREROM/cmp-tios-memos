@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../../context/AppContext'
 import { formatCurrency } from '../../../utils/formatters'
+import { canUserViewCosts } from '../../../utils/permissions'
 import { Search, ShoppingCart, Plus, Trash2, Store, PackageCheck, Link2, X } from 'lucide-react'
 
 // Tab Marketplace B2B — navega catálogos de proveedores en la nube, arma un
@@ -8,7 +9,7 @@ import { Search, ShoppingCart, Plus, Trash2, Store, PackageCheck, Link2, X } fro
 // "En Tránsito" y aparecen en el WMS (Almacén › Recepción) para su check-in.
 export default function MarketplaceTab({ onRequisicionGenerada }) {
   const { insumos, presentaciones, proveedores, areas, addRequisicion, addProveedor, showMessage, usuarioLogueado } = useApp()
-  const isAdmin = usuarioLogueado?.rango === 'administrador'
+  const isAdmin = canUserViewCosts(usuarioLogueado)
 
   const [busqueda, setBusqueda] = useState('')
   const [provSel, setProvSel] = useState(null)

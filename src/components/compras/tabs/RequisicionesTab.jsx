@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react'
 import { useApp, getDisplayFolio } from '../../../context/AppContext'
 import { formatCurrency, safeParseFloat } from '../../../utils/formatters'
 import { printRequisicionDoc } from '../../../utils/printUtils'
+import { canUserViewCosts } from '../../../utils/permissions'
 import {
   ClipboardList, Trash2, Printer, Save, AlertCircle, ChefHat,
   Search, Folder, Layers, Calendar, ChevronDown, ChevronRight,
@@ -15,7 +16,7 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
     showMessage, usuarioLogueado, perfilNegocio
   } = useApp()
 
-  const isAdmin = usuarioLogueado?.rango === 'administrador'
+  const isAdmin = canUserViewCosts(usuarioLogueado)
 
   const [selectedReqId, setSelectedReqId] = useState(initialSelectedId)
   const [editingItems, setEditingItems] = useState([])

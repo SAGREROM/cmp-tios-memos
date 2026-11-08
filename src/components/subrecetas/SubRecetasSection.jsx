@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { UNIDADES, formatCurrency, safeParseFloat } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel, printRecetarioSubRecetas } from '../../utils/printUtils'
+import { canUserViewCosts } from '../../utils/permissions'
 import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
 import { Printer, FileSpreadsheet, Trash2, Pencil, Search, Copy, Eye, BarChart2, BookOpen, DollarSign, ChefHat, X, FileText, Layers } from 'lucide-react'
@@ -15,15 +16,19 @@ export default function SubRecetasSection() {
     updateSubReceta,
     deleteItem,
     showMessage,
-    perfilNegocio
+    perfilNegocio,
+    usuarioLogueado,
+    canViewCosts: appCanViewCosts
   } = useApp()
+
+  const canViewCosts = appCanViewCosts ?? canUserViewCosts(usuarioLogueado)
 
   // Form states
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [viewOnly, setViewOnly] = useState(false)
   const [showPrintRecetarioModal, setShowPrintRecetarioModal] = useState(false)
-  const [printCostMode, setPrintCostMode] = useState(true) // true: Con costos, false: Sin costos
+  const [printCostMode, setPrintCostMode] = useState(canViewCosts) // true: Con costos, false: Sin costos
   const [printOnePerPage, setPrintOnePerPage] = useState(false) // false: Ahorro continuo, true: 1 por pagina
 
   const [nombre, setNombre] = useState('')
@@ -325,8 +330,8 @@ export default function SubRecetasSection() {
       return `<tr>
         <td style="padding:10px; border-bottom:1px solid #ddd; text-align:left;">${insName}</td>
         <td style="padding:10px; border-bottom:1px solid #ddd; text-align:center;">${item.cantidad.toFixed(2)} ${insUnit}</td>
-        <td style="padding:10px; border-bottom:1px solid #ddd; text-align:right;">$${formatCurrency(insCosto)}</td>
-        <td style="padding:10px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(subtotal)}</td>
+        ${canViewCosts ? `<td style="padding:10px; border-bottom:1px solid #ddd; text-align:right;">$${formatCurrency(insCosto)}</td>` : ''}
+        ${canViewCosts ? `<td style="padding:10px; border-bottom:1px solid #ddd; text-align:right; font-weight:bold;">$${formatCurrency(subtotal)}</td>` : ''}
       </tr>`
     }).join('')
 
@@ -337,18 +342,20 @@ export default function SubRecetasSection() {
         
         <table style="width: 100%; margin-bottom: 30px; font-size: 13px; border-collapse: collapse;">
           <tr>
-            <td style="width: 50%; vertical-align: top; padding-right: 15px;">
+            <td style="width: ${canViewCosts ? '50%' : '100%'}; vertical-align: top; padding-right: 15px;">
               <div style="border: 1px solid #ccc; padding: 15px; height: 100%;">
                 <p><strong>Rendimiento:</strong> ${rendimiento} ${unidad}</p>
                 <p><strong>Área productiva:</strong> ${area}</p>
               </div>
             </td>
+            ${canViewCosts ? `
             <td style="width: 50%; vertical-align: top; padding-left: 15px;">
               <div style="border: 1px solid #ccc; padding: 15px; height: 100%; text-align: center; background: #fffbeb;">
                 <p style="margin: 0; font-size: 11px; text-transform: uppercase; color: #b45309; font-weight: bold;">Costo Unitario Mezcla</p>
                 <p style="margin: 5px 0 0 0; font-size: 28px; font-weight: 900; color: #b45309;">$${formatCurrency(costoUnitario)}</p>
               </div>
             </td>
+            ` : ''}
           </tr>
         </table>
 
@@ -357,19 +364,21 @@ export default function SubRecetasSection() {
             <tr style="background-color: #f5f5f5;">
               <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: left; font-weight: bold; text-transform: uppercase;">Insumo</th>
               <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: center; font-weight: bold; text-transform: uppercase; width: 15%;">Cantidad</th>
-              <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Costo Unit.</th>
-              <th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Subtotal</th>
+              ${canViewCosts ? `<th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Costo Unit.</th>` : ''}
+              ${canViewCosts ? `<th style="padding: 10px; border-top: 1px solid #000; border-bottom: 1px solid #000; text-align: right; font-weight: bold; text-transform: uppercase; width: 20%;">Subtotal</th>` : ''}
             </tr>
           </thead>
           <tbody>
             ${rows}
           </tbody>
+          ${canViewCosts ? `
           <tfoot>
             <tr>
               <td colspan="3" style="padding: 15px 10px; text-align: right; font-weight: bold; font-size: 14px; border-top: 2px solid #000;">COSTO TOTAL MEZCLA:</td>
               <td style="padding: 15px 10px; text-align: right; font-weight: bold; font-size: 16px; border-top: 2px solid #000; color: #b45309;">$${formatCurrency(costoTotal)}</td>
             </tr>
           </tfoot>
+          ` : ''}
         </table>
 
         ${procedimiento ? `
@@ -399,18 +408,23 @@ export default function SubRecetasSection() {
     <div className="space-y-6">
       <div className="flex justify-end gap-3 flex-wrap">
         <button
-          onClick={() => setShowPrintRecetarioModal(true)}
+          onClick={() => {
+            if (!canViewCosts) setPrintCostMode(false)
+            setShowPrintRecetarioModal(true)
+          }}
           className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold px-5 py-3 rounded-xl transition-all shadow-md shadow-amber-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
           title="Imprimir Recetario Completo de Sub-Recetas"
         >
           <Printer className="w-4 h-4" /> IMPRIMIR RECETARIO
         </button>
-        <button
-          onClick={handleNew}
-          className="bg-amber-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-amber-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
-        >
-          <span>+</span> NUEVA SUB-RECETA
-        </button>
+        {canViewCosts && (
+          <button
+            onClick={handleNew}
+            className="bg-amber-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-amber-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+          >
+            <span>+</span> NUEVA SUB-RECETA
+          </button>
+        )}
       </div>
 
       {/* Form Panel */}
@@ -436,17 +450,19 @@ export default function SubRecetasSection() {
 
                   {viewOnly && (
                     <div className="flex items-center gap-2 bg-white/80 p-1.5 rounded-2xl border border-amber-200/80 shadow-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const currentSub = subRecetas.find(s => s.id === editingId)
-                          if (currentSub) setPriceChartModal({ open: true, subReceta: currentSub })
-                        }}
-                        className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                        title="Ver Gráfica de Variación de Costo"
-                      >
-                        <BarChart2 className="w-3.5 h-3.5 text-emerald-600" /> Historial
-                      </button>
+                      {canViewCosts && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const currentSub = subRecetas.find(s => s.id === editingId)
+                            if (currentSub) setPriceChartModal({ open: true, subReceta: currentSub })
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/80 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          title="Ver Gráfica de Variación de Costo"
+                        >
+                          <BarChart2 className="w-3.5 h-3.5 text-emerald-600" /> Historial
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -457,14 +473,16 @@ export default function SubRecetasSection() {
                         <Printer className="w-3.5 h-3.5 text-slate-300" /> Imprimir Receta
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={handleEdit}
-                        className="px-3.5 py-1.5 rounded-xl bg-white text-amber-700 hover:bg-amber-50 border border-amber-200/80 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                        title="Habilitar Modo Edición"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-amber-600" /> Editar
-                      </button>
+                      {canViewCosts && (
+                        <button
+                          type="button"
+                          onClick={handleEdit}
+                          className="px-3.5 py-1.5 rounded-xl bg-white text-amber-700 hover:bg-amber-50 border border-amber-200/80 text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          title="Habilitar Modo Edición"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-amber-600" /> Editar
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -529,14 +547,16 @@ export default function SubRecetasSection() {
                 </div>
               </div>
 
-              <div className="bg-white border border-amber-200 p-6 rounded-2xl text-center min-w-[200px] shadow-sm">
-                <p className="text-[10px] text-amber-600 font-bold uppercase mb-1 tracking-widest">
-                  Costo Unitario
-                </p>
-                <p className="text-3xl font-black text-amber-600">
-                  ${formatCurrency(costoUnitario)}
-                </p>
-              </div>
+              {canViewCosts && (
+                <div className="bg-white border border-amber-200 p-6 rounded-2xl text-center min-w-[200px] shadow-sm">
+                  <p className="text-[10px] text-amber-600 font-bold uppercase mb-1 tracking-widest">
+                    Costo Unitario
+                  </p>
+                  <p className="text-3xl font-black text-amber-600">
+                    ${formatCurrency(costoUnitario)}
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Ingredients builder */}
@@ -546,15 +566,15 @@ export default function SubRecetasSection() {
                   <tr>
                     <th className="px-8 py-4">Ingrediente / Mezcla</th>
                     <th className="px-8 py-4 text-center">Cantidad</th>
-                    <th className="px-8 py-4 text-right">Costo Unit.</th>
-                    <th className="px-8 py-4 text-right">Subtotal</th>
+                    {canViewCosts && <th className="px-8 py-4 text-right">Costo Unit.</th>}
+                    {canViewCosts && <th className="px-8 py-4 text-right">Subtotal</th>}
                     {!viewOnly && <th className="px-8 py-4 text-right">Acción</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.length === 0 ? (
                     <tr>
-                      <td colSpan={viewOnly ? 4 : 5} className="px-8 py-10 text-center text-slate-400 italic">
+                      <td colSpan={viewOnly ? (canViewCosts ? 4 : 2) : (canViewCosts ? 5 : 3)} className="px-8 py-10 text-center text-slate-400 italic">
                         No hay ingredientes agregados. Utilice "+ Seleccionar Insumo o Sub-Receta" abajo.
                       </td>
                     </tr>
@@ -606,12 +626,16 @@ export default function SubRecetasSection() {
                               </div>
                             )}
                           </td>
-                          <td className="px-8 py-4 text-slate-500 font-medium text-right">
-                            ${formatCurrency(costo)}
-                          </td>
-                          <td className="px-8 py-4 font-bold text-slate-800 text-right">
-                            ${formatCurrency(subtotal)}
-                          </td>
+                          {canViewCosts && (
+                            <td className="px-8 py-4 text-slate-500 font-medium text-right">
+                              ${formatCurrency(costo)}
+                            </td>
+                          )}
+                          {canViewCosts && (
+                            <td className="px-8 py-4 font-bold text-slate-800 text-right">
+                              ${formatCurrency(subtotal)}
+                            </td>
+                          )}
                           {!viewOnly && (
                             <td className="px-8 py-4 text-right">
                               <button
@@ -716,15 +740,15 @@ export default function SubRecetasSection() {
                 <th className="px-6 py-4 border-b">Sub-Receta</th>
                 <th className="px-6 py-4 border-b">Área</th>
                 <th className="px-6 py-4 border-b text-center">Rendimiento</th>
-                <th className="px-6 py-4 border-b text-right">Costo Total</th>
-                <th className="px-6 py-4 border-b text-right">Costo Unit. (Ref)</th>
+                {canViewCosts && <th className="px-6 py-4 border-b text-right">Costo Total</th>}
+                {canViewCosts && <th className="px-6 py-4 border-b text-right">Costo Unit. (Ref)</th>}
                 <th className="px-6 py-4 border-b text-right">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {filteredSubRecetas.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-6 py-8 text-center text-slate-400 italic">
+                  <td colSpan={canViewCosts ? 6 : 4} className="px-6 py-8 text-center text-slate-400 italic">
                     No hay sub-recetas registradas.
                   </td>
                 </tr>
@@ -740,19 +764,23 @@ export default function SubRecetasSection() {
                     <td className="px-6 py-4 text-center font-bold text-slate-600">
                       {sub.rend} <span className="text-[10px] text-slate-400 uppercase font-normal">{sub.unidad || 'gr'}</span>
                     </td>
-                    <td className="px-6 py-4 text-right font-medium text-slate-600">${formatCurrency(sub.costoTotal)}</td>
-                    <td className="px-6 py-4 text-right font-black text-amber-600">
-                      ${formatCurrency(sub.costoUnitario)} <span className="text-[9px] text-slate-400 font-normal uppercase">/ {sub.unidad || 'gr'}</span>
-                    </td>
+                    {canViewCosts && <td className="px-6 py-4 text-right font-medium text-slate-600">${formatCurrency(sub.costoTotal)}</td>}
+                    {canViewCosts && (
+                      <td className="px-6 py-4 text-right font-black text-amber-600">
+                        ${formatCurrency(sub.costoUnitario)} <span className="text-[9px] text-slate-400 font-normal uppercase">/ {sub.unidad || 'gr'}</span>
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-center no-print align-middle">
                       <div className="flex flex-col items-center gap-1 w-[120px] mx-auto">
-                        <button
-                          onClick={() => setPriceChartModal({ open: true, subReceta: sub })}
-                          className="w-full h-7 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-1 cursor-pointer"
-                          title="Ver Historial de Costos"
-                        >
-                          <BarChart2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Historial
-                        </button>
+                        {canViewCosts && (
+                          <button
+                            onClick={() => setPriceChartModal({ open: true, subReceta: sub })}
+                            className="w-full h-7 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-1 cursor-pointer"
+                            title="Ver Historial de Costos"
+                          >
+                            <BarChart2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Historial
+                          </button>
+                        )}
                         <div className="w-full h-7 grid grid-cols-3 gap-0.5 bg-slate-100/90 p-0.5 rounded-xl border border-slate-200/80">
                           <button
                             onClick={() => handleView(sub)}
@@ -939,48 +967,50 @@ export default function SubRecetasSection() {
 
             <div className="space-y-5">
               {/* Option 1: Información de Costos */}
-              <div>
-                <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
-                  1. Información Monetaria y Costos
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPrintCostMode(true)}
-                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
-                      printCostMode
-                        ? 'border-amber-500 bg-amber-50/60 text-amber-900 shadow-xs'
-                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
-                        <DollarSign className="w-4 h-4 text-amber-600" /> Con Costos
-                      </span>
-                      {printCostMode && <span className="w-2.5 h-2.5 bg-amber-500 rounded-full"></span>}
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-tight">Rendimientos, costos totales de batch e insumos con montos.</p>
-                  </button>
+              {canViewCosts && (
+                <div>
+                  <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest block mb-2">
+                    1. Información Monetaria y Costos
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setPrintCostMode(true)}
+                      className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                        printCostMode
+                          ? 'border-amber-500 bg-amber-50/60 text-amber-900 shadow-xs'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                          <DollarSign className="w-4 h-4 text-amber-600" /> Con Costos
+                        </span>
+                        {printCostMode && <span className="w-2.5 h-2.5 bg-amber-500 rounded-full"></span>}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-tight">Rendimientos, costos totales de batch e insumos con montos.</p>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setPrintCostMode(false)}
-                    className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
-                      !printCostMode
-                        ? 'border-blue-500 bg-blue-50/60 text-blue-900 shadow-xs'
-                        : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
-                        <ChefHat className="w-4 h-4 text-blue-600" /> Sin Costos
-                      </span>
-                      {!printCostMode && <span className="w-2.5 h-2.5 bg-blue-500 rounded-full"></span>}
-                    </div>
-                    <p className="text-[11px] text-slate-500 leading-tight">Ficha de producción: Solo cantidades, unidades y procedimientos.</p>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrintCostMode(false)}
+                      className={`p-3.5 rounded-2xl border-2 transition-all text-left cursor-pointer flex flex-col justify-between ${
+                        !printCostMode
+                          ? 'border-blue-500 bg-blue-50/60 text-blue-900 shadow-xs'
+                          : 'border-slate-200 bg-slate-50/50 text-slate-600 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="font-black text-xs uppercase tracking-wider flex items-center gap-1.5">
+                          <ChefHat className="w-4 h-4 text-blue-600" /> Sin Costos
+                        </span>
+                        {!printCostMode && <span className="w-2.5 h-2.5 bg-blue-500 rounded-full"></span>}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-tight">Ficha de producción: Solo cantidades, unidades y procedimientos.</p>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Option 2: Distribución de Páginas */}
               <div>
