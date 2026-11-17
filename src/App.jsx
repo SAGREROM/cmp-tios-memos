@@ -99,7 +99,7 @@ export default function App() {
           <Menu className="w-5 h-5" />
         </button>
       )}
-      <main ref={mainRef} className={`flex-1 pt-18 lg:pt-10 p-4 sm:p-6 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative ${sidebarCollapsed ? 'lg:pl-16' : ''}`}>
+      <main ref={mainRef} className={`flex-1 min-w-0 w-full overflow-x-hidden pt-16 pb-24 px-3 py-4 sm:p-6 sm:pt-18 sm:pb-24 lg:pt-10 lg:pb-10 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative ${sidebarCollapsed ? 'lg:pl-16' : ''}`}>
         <Routes>
           <Route path="/" element={<Navigate to={defaultFallbackPath} replace />} />
           {allowedPaths.includes('/dashboard') && <Route path="/dashboard" element={<DashboardFinanzasSection />} />}

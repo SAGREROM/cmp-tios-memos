@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, Component } from 'react'
+import React, { useState, useEffect, useMemo, useRef, Component } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDateES } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel, printComandaCocina, printPrecuentaTicket } from '../../utils/printUtils'
@@ -77,6 +77,7 @@ function VentasSectionInner() {
   } = useApp() || {}
 
   const [showCorteCajaModal, setShowCorteCajaModal] = useState(false)
+  const cartPanelRef = useRef(null)
 
   // Load ventas on mount (current month)
   useEffect(() => { 
@@ -978,7 +979,7 @@ function VentasSectionInner() {
             </div>
 
             {/* Cuadrícula de Productos (CraftPOS Cards Grid) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[560px] overflow-y-auto pr-1 db-scroll">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:max-h-[560px] lg:overflow-y-auto lg:pr-1 db-scroll">
               {filteredProducts.length === 0 ? (
                 <div className="col-span-full py-16 text-center text-slate-400 italic bg-white rounded-3xl border border-slate-100 shadow-sm">
                   No se encontraron productos en esta categoría.
@@ -994,8 +995,8 @@ function VentasSectionInner() {
                     <button
                       key={prod.id}
                       onClick={() => handleAddToCart(prod)}
-                      className={`bg-white border rounded-3xl p-4 text-left transition-all hover:shadow-xl hover:-translate-y-1 relative overflow-hidden flex flex-col justify-between cursor-pointer group ${
-                        prod.imagen ? 'h-60' : 'h-44'
+                      className={`bg-white border rounded-3xl p-3 sm:p-4 text-left transition-all hover:shadow-xl hover:-translate-y-1 active:scale-[0.98] relative overflow-hidden flex flex-col justify-between cursor-pointer group ${
+                        prod.imagen ? 'h-48 sm:h-60' : 'h-36 sm:h-44'
                       } ${
                         isSelected ? 'border-2 border-amber-400 shadow-md ring-2 ring-amber-100' : 'border-slate-100 hover:border-amber-300'
                       }`}
@@ -1049,8 +1050,8 @@ function VentasSectionInner() {
           </div>
 
           {/* PANEL DERECHO: ORDEN ACTUAL (CraftPOS Ticket Panel) */}
-          <div className="lg:col-span-1">
-            <div className="bg-white border border-slate-100 rounded-3xl shadow-xl p-6 space-y-5 sticky top-4">
+          <div ref={cartPanelRef} className="lg:col-span-1 scroll-mt-16">
+            <div className="bg-white border border-slate-100 rounded-3xl shadow-xl p-4 sm:p-6 space-y-5 lg:sticky lg:top-4">
               
               {/* Indicador de Edición de Cuenta Activa */}
               {editingComandaId && (
@@ -1273,6 +1274,28 @@ function VentasSectionInner() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Barra Flotante Móvil para Ir a Comanda */}
+      {activeTab === 'comandero' && activeCart.length > 0 && (
+        <div className="lg:hidden fixed bottom-18 left-3 right-3 z-30 no-print">
+          <button
+            type="button"
+            onClick={() => cartPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="w-full bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-2xl border border-slate-700/80 flex items-center justify-between active:scale-[0.98] transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="bg-amber-500 text-slate-950 font-black text-xs px-2.5 py-1 rounded-xl">
+                {activeCart.reduce((s, i) => s + (i.quantity || 1), 0)}
+              </span>
+              <span className="text-xs font-extrabold tracking-tight">Ver Comanda Actual</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-black text-amber-400">${formatCurrency(cartTotals.total || 0)}</span>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </div>
+          </button>
         </div>
       )}
 
@@ -1797,7 +1820,7 @@ function VentasSectionInner() {
                       <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest block">Acceso Rápido Billetes</span>
                       
                       {/* Direct Billete Set */}
-                      <div className="grid grid-cols-6 gap-1.5">
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                         {[50, 100, 200, 500, 1000].map(val => (
                           <button
                             key={val}

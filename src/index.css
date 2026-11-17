@@ -1,17 +1,31 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700&display=swap');
 @import "tailwindcss";
 
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
 body {
   font-family: 'Plus Jakarta Sans', sans-serif;
   background-color: #f8fafc;
   color: #0f172a;
   -webkit-tap-highlight-color: transparent;
   margin: 0;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 @supports (-webkit-touch-callout: none) {
   .min-h-screen { min-height: -webkit-fill-available; }
   .db-scroll { -webkit-overflow-scrolling: touch; }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
 }
 
 .chart-container {
@@ -30,6 +44,8 @@ body {
 
 .db-scroll {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .glass-card {

@@ -107,28 +107,103 @@ export default function Sidebar() {
   }, [mobileOpen])
 
   const currentItem = navItems.find(item => item.path === location.pathname)
+  const allowedNavLinks = filteredNavItems.filter(item => item.path)
+  const mobileQuickLinks = allowedNavLinks.slice(0, 4)
 
   return (
     <>
       {/* Mobile top bar */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-slate-900 text-white flex items-center justify-between px-4 h-14 shadow-lg">
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-slate-900 text-white flex items-center justify-between px-3 h-14 shadow-lg border-b border-slate-800/80">
         <button
           onClick={() => setMobileOpen(true)}
-          className="p-2 -ml-2 rounded-lg hover:bg-slate-800 transition-colors"
+          className="p-2 -ml-1 rounded-xl hover:bg-slate-800 active:scale-95 transition-all cursor-pointer"
           aria-label="Abrir menu"
         >
           <Menu className="w-6 h-6" />
         </button>
-        <div className="flex items-center gap-2">
-          <span className="text-amber-500 text-lg">{'◈'}</span>
-          <span className="text-sm font-bold tracking-tight">CostMaster Pro</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-amber-500 text-base shrink-0">{'◈'}</span>
+          <span className="text-sm font-extrabold tracking-tight truncate">
+            {currentItem?.label || 'CostMaster Pro'}
+          </span>
         </div>
-        <div className="w-10">
-          {currentItem?.icon && (
-            <currentItem.icon className="w-5 h-5 text-amber-500 ml-auto" />
+        <div className="flex items-center gap-2 shrink-0">
+          {activeKdsComandasCount > 0 && location.pathname !== '/kds' && allowedPaths.includes('/kds') && (
+            <NavLink
+              to="/kds"
+              className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full animate-pulse shadow"
+              title="Comandas activas en KDS"
+            >
+              KDS {activeKdsComandasCount}
+            </NavLink>
+          )}
+          {usuarioLogueado ? (
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-xs uppercase text-white shadow cursor-pointer"
+              title={usuarioLogueado.nombre}
+            >
+              {usuarioLogueado.nombre.charAt(0)}
+            </button>
+          ) : (
+            <div className="w-8">
+              {currentItem?.icon && (
+                <currentItem.icon className="w-5 h-5 text-amber-500 ml-auto" />
+              )}
+            </div>
           )}
         </div>
       </div>
+
+      {/* Mobile bottom quick navigation bar */}
+      <nav
+        aria-label="Navegación rápida móvil"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] pb-safe no-print"
+      >
+        <div className="flex items-stretch justify-around h-16 max-w-lg mx-auto">
+          {mobileQuickLinks.map((item) => {
+            const IconComponent = item.icon
+            const isActive = location.pathname === item.path
+            const badgeCount =
+              item.badge && pendientes > 0 ? pendientes :
+              item.path === '/insumos' && totalPendingQuickInsumos > 0 ? totalPendingQuickInsumos :
+              item.path === '/kds' && activeKdsComandasCount > 0 ? activeKdsComandasCount : 0
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 relative transition-colors ${
+                  isActive ? 'text-amber-600' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {isActive && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-amber-500 rounded-b-full" />
+                )}
+                <div className="relative">
+                  {IconComponent && <IconComponent className={`w-5 h-5 ${isActive ? 'text-amber-600' : 'text-slate-400'}`} />}
+                  {badgeCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 bg-red-600 text-white text-[9px] font-black px-1 min-w-[16px] h-4 rounded-full flex items-center justify-center shadow">
+                      {badgeCount}
+                    </span>
+                  )}
+                </div>
+                <span className={`text-[10px] leading-tight truncate max-w-full ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
+                  {item.label.split(' ')[0]}
+                </span>
+              </NavLink>
+            )
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+          >
+            <Menu className="w-5 h-5 text-slate-400" />
+            <span className="text-[10px] font-semibold leading-tight">Menú</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Mobile overlay backdrop */}
       {mobileOpen && (

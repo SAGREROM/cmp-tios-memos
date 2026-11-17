@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react'
+import React, { useEffect, useState, useMemo, useRef } from 'react'
 import { useApp, getDisplayFolio } from '../../../context/AppContext'
 import { formatCurrency, safeParseFloat } from '../../../utils/formatters'
 import { printRequisicionDoc } from '../../../utils/printUtils'
@@ -6,7 +6,7 @@ import { canUserViewCosts } from '../../../utils/permissions'
 import {
   ClipboardList, Trash2, Printer, Save, AlertCircle, ChefHat,
   Search, Folder, Layers, Calendar, ChevronDown, ChevronRight,
-  CheckSquare, Square, FolderPlus, XCircle, Check, Plus, PlusCircle, X, Package, FileSpreadsheet
+  CheckSquare, Square, FolderPlus, XCircle, Check, Plus, PlusCircle, X, Package, FileSpreadsheet, ArrowLeft
 } from 'lucide-react'
 
 export default function RequisicionesTab({ initialSelectedId = null }) {
@@ -19,6 +19,16 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
   const isAdmin = canUserViewCosts(usuarioLogueado)
 
   const [selectedReqId, setSelectedReqId] = useState(initialSelectedId)
+  const listPanelRef = useRef(null)
+  const detailPanelRef = useRef(null)
+
+  useEffect(() => {
+    if (selectedReqId && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setTimeout(() => {
+        detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 60)
+    }
+  }, [selectedReqId])
   const [editingItems, setEditingItems] = useState([])
   const [editTitulo, setEditTitulo] = useState('')
   const [editGrupo, setEditGrupo] = useState('')
@@ -855,7 +865,7 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
       {/* ── LIST PANEL (LEFT) ── */}
-      <div className="lg:col-span-1 space-y-4">
+      <div ref={listPanelRef} className="lg:col-span-1 space-y-4 scroll-mt-16">
         <button
           type="button"
           onClick={handleAutoRequisicionFromStock}
@@ -1068,18 +1078,25 @@ export default function RequisicionesTab({ initialSelectedId = null }) {
       </div>
 
       {/* ── DETAIL PANEL (RIGHT) ── */}
-      <div className="lg:col-span-2">
+      <div ref={detailPanelRef} className="lg:col-span-2 scroll-mt-16">
         {!selectedReq ? (
-          <div className="bg-white border border-slate-100 rounded-3xl p-12 text-center text-slate-400 shadow-sm flex flex-col items-center justify-center min-h-[300px]">
+          <div className="bg-white border border-slate-100 rounded-3xl p-8 sm:p-12 text-center text-slate-400 shadow-sm flex flex-col items-center justify-center min-h-[260px] sm:min-h-[300px]">
             <ClipboardList className="w-12 h-12 text-slate-300 mb-3" />
             <h4 className="font-bold text-slate-700 text-sm">Detalle de Requisición</h4>
-            <p className="text-xs text-slate-400 mt-1 max-w-xs">Selecciona una requisición de la lista de la izquierda para revisar, editar o imprimir.</p>
+            <p className="text-xs text-slate-400 mt-1 max-w-xs">Selecciona una requisición de la lista para revisar, editar o imprimir.</p>
           </div>
         ) : (
-          <div className="glass-card rounded-3xl p-6 shadow-lg border border-slate-100 space-y-6">
+          <div className="glass-card rounded-3xl p-4 sm:p-6 shadow-lg border border-slate-100 space-y-5 sm:space-y-6">
+            <button
+              type="button"
+              onClick={() => listPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="lg:hidden inline-flex items-center gap-1.5 text-xs font-extrabold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Volver a la lista
+            </button>
             {/* Header Controls & Editable Title/Group */}
             <div className="border-b border-slate-100 pb-4 space-y-4">
-              <div className="flex justify-between items-start gap-4">
+              <div className="flex flex-col sm:flex-row justify-between items-start gap-3 sm:gap-4">
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center gap-2">
                     <ClipboardList className="w-5 h-5 text-blue-600 shrink-0" />
