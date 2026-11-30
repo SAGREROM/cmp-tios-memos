@@ -12,11 +12,14 @@ export function isDocumentFullscreen() {
 /**
  * Toggles browser fullscreen mode on the root document element.
  */
-export function toggleFullscreen() {
+export function toggleFullscreen(onError) {
   if (!isDocumentFullscreen()) {
     const docEl = document.documentElement
     if (docEl.requestFullscreen) {
-      return docEl.requestFullscreen().catch(err => console.error('Fullscreen error:', err))
+      return docEl.requestFullscreen().catch(err => {
+        console.error('Fullscreen error:', err)
+        if (onError) onError(err)
+      })
     }
     if (docEl.webkitRequestFullscreen) {
       docEl.webkitRequestFullscreen()
@@ -27,7 +30,10 @@ export function toggleFullscreen() {
   }
 
   if (document.exitFullscreen) {
-    return document.exitFullscreen().catch(err => console.error('Exit fullscreen error:', err))
+    return document.exitFullscreen().catch(err => {
+      console.error('Exit fullscreen error:', err)
+      if (onError) onError(err)
+    })
   }
   if (document.webkitExitFullscreen) {
     document.webkitExitFullscreen()

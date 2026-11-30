@@ -25,7 +25,7 @@ import { getUserPermissions } from './utils/permissions'
 import PortalFacturacionPublico from './components/facturacion/PortalFacturacionPublico'
 
 export default function App() {
-  const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar } = useApp()
+  const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar, showMessage } = useApp()
   const location = useLocation()
   const mainRef = useRef(null)
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen)
@@ -42,6 +42,12 @@ export default function App() {
     }
   }, [location.pathname])
 
+  const handleToggleFullscreen = () => {
+    toggleFullscreen((err) => {
+      showMessage(`No se pudo cambiar a pantalla completa (${err?.message || 'bloqueado por el navegador'}). Prueba con F11.`, 'error')
+    })
+  }
+
   // Fullscreen toggle shortcut (Ctrl + F / Cmd + F) and state sync
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(isDocumentFullscreen())
@@ -51,7 +57,7 @@ export default function App() {
         e.preventDefault()
         e.stopPropagation()
         if (e.repeat) return
-        toggleFullscreen()
+        handleToggleFullscreen()
       }
     }
 
@@ -97,7 +103,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={toggleFullscreen}
+            onClick={handleToggleFullscreen}
             className="bg-slate-900 text-white p-2.5 rounded-xl shadow-lg hover:bg-slate-800 transition-all flex items-center justify-center border border-slate-700 cursor-pointer"
             title={isFullscreen ? 'Salir de pantalla completa (Ctrl+F)' : 'Pantalla completa (Ctrl+F)'}
           >
