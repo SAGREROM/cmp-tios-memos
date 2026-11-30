@@ -43,9 +43,18 @@ export default function App() {
   // Fullscreen toggle shortcut (Ctrl + F / Cmd + F)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+      const isFKey = e.code === 'KeyF' || e.key === 'f' || e.key === 'F'
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && isFKey) {
         e.preventDefault()
-        if (!document.fullscreenElement) {
+        e.stopPropagation()
+        if (e.repeat) return
+
+        const fsElement =
+          document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.msFullscreenElement
+
+        if (!fsElement) {
           const docEl = document.documentElement
           if (docEl.requestFullscreen) {
             docEl.requestFullscreen().catch(err => console.error('Fullscreen error:', err))
@@ -66,8 +75,8 @@ export default function App() {
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown, { capture: true })
+    return () => document.removeEventListener('keydown', handleKeyDown, { capture: true })
   }, [])
 
   // Public customer self-billing route (accessible without login)
