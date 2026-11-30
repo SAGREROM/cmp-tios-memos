@@ -30,8 +30,10 @@ import {
   BookOpen,
   BookUser,
   ChevronLeft,
-  Monitor
+  Monitor,
+  Maximize2
 } from 'lucide-react'
+import { toggleFullscreen } from '../../utils/fullscreen'
 
 const navItems = [
   { type: 'divider', label: 'Direccion' },
@@ -245,14 +247,24 @@ export default function Sidebar() {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="hidden lg:flex p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
-              title="Ocultar barra lateral"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
+            <div className="hidden lg:flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                title="Pantalla completa (Ctrl+F)"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className="p-1.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                title="Ocultar barra lateral"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            </div>
           </div>
           <button
             onClick={() => setMobileOpen(false)}
