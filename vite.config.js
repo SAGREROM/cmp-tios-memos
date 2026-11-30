@@ -99,6 +99,7 @@ export default defineConfig(({ mode }) => {
   ).trim()
 
   return {
+    base: '/cmp-tios-memos/',
     plugins: [react(), tailwindcss(), geminiApiLocalPlugin(env)],
     define: {
       'import.meta.env.GEMINI_CONFIGURED': JSON.stringify(Boolean(geminiApiKey)),

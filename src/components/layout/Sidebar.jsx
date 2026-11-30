@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { getUserPermissions } from '../../utils/permissions'
+import logoTioMemos from '../../assets/logo-tio-memos.jpg'
 import {
   LayoutDashboard,
   Wheat,
@@ -122,9 +123,13 @@ export default function Sidebar() {
           <Menu className="w-6 h-6" />
         </button>
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-amber-500 text-base shrink-0">{'◈'}</span>
+          <img
+            src={logoTioMemos}
+            alt="Tío Memo's Pizzería"
+            className="w-7 h-7 rounded-full object-cover shrink-0 border border-amber-500/40 bg-[#faf7f0]"
+          />
           <span className="text-sm font-extrabold tracking-tight truncate">
-            {currentItem?.label || 'CostMaster Pro'}
+            {currentItem?.label || "Tío Memo's"}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -224,12 +229,21 @@ export default function Sidebar() {
         `}
       >
         <div className="p-6 lg:p-8 flex items-center justify-between">
-          <div className="flex items-center justify-between w-full">
-            <div>
-              <h1 className="text-xl font-bold tracking-tighter flex items-center gap-2">
-                <span className="text-amber-500">◈</span> CostMaster <span className="font-light">Pro</span>
-              </h1>
-              <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-widest font-bold">Gestion Integral</p>
+          <div className="flex items-center justify-between w-full gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={logoTioMemos}
+                alt="Tío Memo's Pizzería"
+                className="w-11 h-11 rounded-full object-cover shrink-0 border-2 border-red-500/50 shadow-md bg-[#faf7f0]"
+              />
+              <div className="min-w-0">
+                <h1 className="text-lg font-extrabold tracking-tight leading-tight text-white truncate">
+                  Tío Memo's
+                </h1>
+                <p className="text-[10px] text-amber-400 mt-0.5 uppercase tracking-widest font-bold truncate">
+                  Pizzería • CMP
+                </p>
+              </div>
             </div>
             <button
               type="button"

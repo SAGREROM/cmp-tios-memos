@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { Lock, User, Key, Shield, UserPlus, Eye, EyeOff, Mail, Briefcase, AlertCircle, ArrowRight } from 'lucide-react'
+import logoTioMemos from '../../assets/logo-tio-memos.jpg'
 
 export default function LoginScreen() {
   const { empleados, login, registerUser, showMessage } = useApp()
@@ -99,19 +100,17 @@ export default function LoginScreen() {
         
         {/* Encabezado */}
         <div className="text-center mb-6">
-          <div className="w-16 h-16 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-indigo-500/20">
-            {isRegister ? (
-              <UserPlus className="w-8 h-8 text-white" />
-            ) : (
-              <Shield className="w-8 h-8 text-white" />
-            )}
-          </div>
+          <img
+            src={logoTioMemos}
+            alt="Tío Memo's Pizzería"
+            className="w-24 h-24 rounded-full object-cover mx-auto mb-4 shadow-lg border-2 border-red-500/40 bg-[#faf7f0]"
+          />
           <h2 className="text-2xl font-black text-white tracking-tight">
-            {isRegister ? 'Crear Cuenta' : 'CostMaster Pro'}
+            {isRegister ? 'Crear Cuenta' : "Tío Memo's Pizzería"}
           </h2>
           <p className="text-slate-400 text-xs mt-1.5 font-medium">
             {isRegister
-              ? 'Regístrate para comenzar a usar CostMaster Pro'
+              ? "Regístrate para comenzar a usar CMP Tío Memo's"
               : 'Gestión Integral de Alimentos, Bebidas y Costos'}
           </p>
         </div>
