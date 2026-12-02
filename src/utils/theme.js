@@ -1,0 +1,75 @@
+export const DEFAULT_THEME = {
+  sidebarColor: '#0f172a',
+  accentColor: '#d97706',
+  bgColor: '#f8fafc',
+  fontFamily: 'Plus Jakarta Sans',
+}
+
+export const THEME_PRESETS = [
+  {
+    id: 'costmaster',
+    name: 'Clásico Oscuro',
+    theme: { sidebarColor: '#0f172a', accentColor: '#d97706', bgColor: '#f8fafc', fontFamily: 'Plus Jakarta Sans' },
+  },
+  {
+    id: 'tio-memos',
+    name: "Tío Memo's Pizzería",
+    theme: { sidebarColor: '#7f1d1d', accentColor: '#dc2626', bgColor: '#fdfbf7', fontFamily: 'Poppins' },
+  },
+  {
+    id: 'azul-pro',
+    name: 'Azul Ejecutivo',
+    theme: { sidebarColor: '#1e293b', accentColor: '#2563eb', bgColor: '#f8fafc', fontFamily: 'Inter' },
+  },
+  {
+    id: 'verde-bistro',
+    name: 'Verde Bistró',
+    theme: { sidebarColor: '#064e3b', accentColor: '#059669', bgColor: '#f7fbf9', fontFamily: 'DM Sans' },
+  },
+]
+
+export const FONT_OPTIONS = [
+  'Plus Jakarta Sans',
+  'Inter',
+  'Poppins',
+  'Montserrat',
+  'DM Sans',
+  'Roboto',
+  'Lato',
+]
+
+function hexToRgba(hex, alpha) {
+  const clean = (hex || '').replace('#', '')
+  if (clean.length !== 6) return `rgba(217, 119, 6, ${alpha})`
+  const r = parseInt(clean.slice(0, 2), 16)
+  const g = parseInt(clean.slice(2, 4), 16)
+  const b = parseInt(clean.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+/**
+ * Applies custom colors and Google Font to document root CSS variables.
+ */
+export function applySystemTheme(rawTheme) {
+  const theme = { ...DEFAULT_THEME, ...(rawTheme || {}) }
+  const root = document.documentElement
+
+  root.style.setProperty('--cmp-sidebar', theme.sidebarColor)
+  root.style.setProperty('--cmp-accent', theme.accentColor)
+  root.style.setProperty('--cmp-accent-soft', hexToRgba(theme.accentColor, 0.14))
+  root.style.setProperty('--cmp-bg', theme.bgColor)
+  root.style.setProperty('--cmp-font', `'${theme.fontFamily}', sans-serif`)
+
+  if (theme.fontFamily && theme.fontFamily !== 'Plus Jakarta Sans') {
+    const linkId = 'cmp-dynamic-google-font'
+    let link = document.getElementById(linkId)
+    if (!link) {
+      link = document.createElement('link')
+      link.id = linkId
+      link.rel = 'stylesheet'
+      document.head.appendChild(link)
+    }
+    const encoded = encodeURIComponent(theme.fontFamily).replace(/%20/g, '+')
+    link.href = `https://fonts.googleapis.com/css2?family=${encoded}:wght@400;500;600;700;800&display=swap`
+  }
+}

@@ -130,7 +130,10 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile top bar */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-slate-900 text-white flex items-center justify-between px-3 h-14 shadow-lg border-b border-slate-800/80">
+      <div
+        style={{ backgroundColor: 'var(--cmp-sidebar)' }}
+        className="lg:hidden fixed top-0 left-0 right-0 z-50 text-white flex items-center justify-between px-3 h-14 shadow-lg border-b border-white/10"
+      >
         <button
           onClick={() => setMobileOpen(true)}
           className="p-2 -ml-1 rounded-xl hover:bg-slate-800 active:scale-95 transition-all cursor-pointer"
@@ -236,8 +239,9 @@ export default function Sidebar() {
 
       {/* Sidebar panel */}
       <aside
+        style={{ backgroundColor: 'var(--cmp-sidebar)' }}
         className={`
-          fixed top-0 left-0 bottom-0 w-72 bg-slate-900 text-white z-50
+          fixed top-0 left-0 bottom-0 w-72 text-white z-50
           transform transition-transform duration-300 ease-in-out overflow-y-auto
           lg:relative lg:translate-x-0 lg:w-64 lg:flex-shrink-0
           ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}

@@ -4,6 +4,7 @@ import Sidebar from './components/layout/Sidebar'
 import Toast from './components/common/Toast'
 import { Menu, Maximize2, Minimize2 } from 'lucide-react'
 import { isDocumentFullscreen, toggleFullscreen } from './utils/fullscreen'
+import { applySystemTheme } from './utils/theme'
 
 const DashboardFinanzasSection = lazy(() => import('./components/dashboard/DashboardFinanzasSection'))
 const InsumosSection = lazy(() => import('./components/insumos/InsumosSection'))
@@ -53,6 +54,11 @@ export default function App() {
       document.title = "Tío Memo's Pizzería - CMP"
     }
   }, [perfilNegocio?.logo, perfilNegocio?.nombreComercial])
+
+  // Apply custom colors & typography from Perfil de Negocio
+  useEffect(() => {
+    applySystemTheme(perfilNegocio?.temaSistema)
+  }, [perfilNegocio?.temaSistema])
 
   useEffect(() => {
     // Reset scroll positions at window level (mobile layout)
@@ -139,7 +145,11 @@ export default function App() {
           </button>
         </div>
       )}
-      <main ref={mainRef} className={`flex-1 min-w-0 w-full overflow-x-hidden pt-16 pb-24 px-3 py-4 sm:p-6 sm:pt-18 sm:pb-24 lg:pt-10 lg:pb-10 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative ${sidebarCollapsed ? 'lg:pl-32' : ''}`}>
+      <main
+        ref={mainRef}
+        style={{ backgroundColor: 'var(--cmp-bg)' }}
+        className={`flex-1 min-w-0 w-full overflow-x-hidden pt-16 pb-24 px-3 py-4 sm:p-6 sm:pt-18 sm:pb-24 lg:pt-10 lg:pb-10 lg:p-10 lg:h-full lg:overflow-y-auto relative ${sidebarCollapsed ? 'lg:pl-32' : ''}`}
+      >
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Navigate to={defaultFallbackPath} replace />} />

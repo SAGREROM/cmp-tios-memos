@@ -1,14 +1,22 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700&display=swap');
 @import "tailwindcss";
 
+:root {
+  --cmp-sidebar: #0f172a;
+  --cmp-accent: #d97706;
+  --cmp-accent-soft: #fef3c7;
+  --cmp-bg: #f8fafc;
+  --cmp-font: 'Plus Jakarta Sans', sans-serif;
+}
+
 html, body {
   overflow-x: hidden;
   max-width: 100%;
 }
 
 body {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  background-color: #f8fafc;
+  font-family: var(--cmp-font);
+  background-color: var(--cmp-bg);
   color: #0f172a;
   -webkit-tap-highlight-color: transparent;
   margin: 0;
@@ -37,9 +45,9 @@ body {
 }
 
 .nav-item-active {
-  background: #fef3c7;
-  color: #b45309;
-  border-right: 4px solid #b45309;
+  background: var(--cmp-accent-soft);
+  color: var(--cmp-accent);
+  border-right: 4px solid var(--cmp-accent);
 }
 
 .db-scroll {
@@ -55,9 +63,9 @@ body {
 }
 
 input:focus, select:focus, textarea:focus {
-  border-color: #f59e0b;
+  border-color: var(--cmp-accent);
   outline: none;
-  box-shadow: 0 0 0 2px #fef3c7;
+  box-shadow: 0 0 0 2px var(--cmp-accent-soft);
 }
 
 input:disabled, select:disabled, textarea:disabled {
