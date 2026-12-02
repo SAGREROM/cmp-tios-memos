@@ -137,14 +137,44 @@ export default function PerfilSection() {
   }
 
   function handleLogoUpload(e) {
-    const file = e.target.files[0]
-    if (file) {
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        setLogo(event.target.result)
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const rawDataUrl = event.target?.result
+      if (typeof rawDataUrl !== 'string') return
+
+      // Compress raster images to keep Firestore document well under 1 MB
+      const img = new Image()
+      img.onload = () => {
+        const maxDim = 512
+        let { width, height } = img
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height)
+          width = Math.round(width * ratio)
+          height = Math.round(height * ratio)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height)
+          const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
+          setLogo(canvas.toDataURL(outputType, 0.85))
+        } else {
+          setLogo(rawDataUrl)
+        }
+        showMessage('Logo cargado. Haz clic en "APLICAR CAMBIOS" para guardarlo.', 'success')
       }
-      reader.readAsDataURL(file)
+      img.onerror = () => {
+        setLogo(rawDataUrl)
+        showMessage('Logo cargado. Haz clic en "APLICAR CAMBIOS" para guardarlo.', 'success')
+      }
+      img.src = rawDataUrl
     }
+    reader.readAsDataURL(file)
   }
 
   function handleRemoveLogo() {
@@ -911,13 +941,10 @@ export default function PerfilSection() {
               <p className="text-xs text-slate-500 mb-6 font-semibold">Logo Membrete PDF.</p>
               <div
                 onClick={() => {
-                  if (!viewOnly && fileInputRef.current) {
-                    fileInputRef.current.click()
-                  }
+                  if (viewOnly) setViewOnly(false)
+                  fileInputRef.current?.click()
                 }}
-                className={`w-48 h-48 bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl flex items-center justify-center relative overflow-hidden mb-6 transition-colors group ${
-                  viewOnly ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-slate-100'
-                }`}
+                className="w-48 h-48 bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl flex items-center justify-center relative overflow-hidden mb-4 transition-colors group cursor-pointer hover:bg-slate-100 hover:border-blue-300"
               >
                 {logo ? (
                   <img src={logo} alt="Logo" className="absolute inset-0 w-full h-full object-contain p-2 bg-white" />
@@ -935,11 +962,21 @@ export default function PerfilSection() {
                   className="hidden"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewOnly) setViewOnly(false)
+                  fileInputRef.current?.click()
+                }}
+                className="text-xs font-bold text-blue-600 hover:text-blue-700 uppercase tracking-widest mb-2 transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" /> {logo ? 'Cambiar Logotipo' : 'Seleccionar Logotipo'}
+              </button>
               {logo && !viewOnly && (
                 <button
                   type="button"
                   onClick={handleRemoveLogo}
-                  className="text-xs font-bold text-slate-400 hover:text-red-500 uppercase tracking-widest mb-6 transition-colors cursor-pointer"
+                  className="text-xs font-bold text-slate-400 hover:text-red-500 uppercase tracking-widest mb-4 transition-colors cursor-pointer"
                 >
                   Desvincular Logo
                 </button>
