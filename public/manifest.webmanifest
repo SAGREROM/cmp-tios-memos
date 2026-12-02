@@ -1,0 +1,17 @@
+{
+  "name": "CMP Tío Memo's Pizzería",
+  "short_name": "Tío Memo's",
+  "description": "Sistema de Gestión Integral, Comandero y Arquitectura de Costos - Tío Memo's Pizzería",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./logo-tio-memos.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

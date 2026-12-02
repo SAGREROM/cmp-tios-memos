@@ -1,28 +1,34 @@
-import { useRef, useEffect, useState } from 'react'
+import { useRef, useEffect, useState, lazy, Suspense } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Sidebar from './components/layout/Sidebar'
 import Toast from './components/common/Toast'
 import { Menu, Maximize2, Minimize2 } from 'lucide-react'
 import { isDocumentFullscreen, toggleFullscreen } from './utils/fullscreen'
 
-import DashboardFinanzasSection from './components/dashboard/DashboardFinanzasSection'
-import InsumosSection from './components/insumos/InsumosSection'
-import CatalogoGeneralSection from './components/catalogo/CatalogoGeneralSection'
-import DirectorioSection from './components/directorio/DirectorioSection'
-import ComprasSection from './components/compras/ComprasSection'
-import VentasSection from './components/ventas/VentasSection'
-import PerfilSection from './components/perfil/PerfilSection'
-import EventosSection from './components/eventos/EventosSection'
-import ChatbotSection from './components/chatbot/ChatbotSection'
-import RecursosHumanosSection from './components/rh/RecursosHumanosSection'
-import AlmacenSection from './components/almacen/AlmacenSection'
-import KdsSection from './components/kds/KdsSection'
+const DashboardFinanzasSection = lazy(() => import('./components/dashboard/DashboardFinanzasSection'))
+const InsumosSection = lazy(() => import('./components/insumos/InsumosSection'))
+const CatalogoGeneralSection = lazy(() => import('./components/catalogo/CatalogoGeneralSection'))
+const DirectorioSection = lazy(() => import('./components/directorio/DirectorioSection'))
+const ComprasSection = lazy(() => import('./components/compras/ComprasSection'))
+const VentasSection = lazy(() => import('./components/ventas/VentasSection'))
+const PerfilSection = lazy(() => import('./components/perfil/PerfilSection'))
+const EventosSection = lazy(() => import('./components/eventos/EventosSection'))
+const ChatbotSection = lazy(() => import('./components/chatbot/ChatbotSection'))
+const AlmacenSection = lazy(() => import('./components/almacen/AlmacenSection'))
+const KdsSection = lazy(() => import('./components/kds/KdsSection'))
+const PortalFacturacionPublico = lazy(() => import('./components/facturacion/PortalFacturacionPublico'))
+
 import LoginScreen from './components/auth/LoginScreen'
 import ConfirmDeleteModal from './components/common/ConfirmDeleteModal'
 import { useApp } from './context/AppContext'
 
 import { getUserPermissions } from './utils/permissions'
-import PortalFacturacionPublico from './components/facturacion/PortalFacturacionPublico'
+
+const RouteFallback = () => (
+  <div className="flex items-center justify-center min-h-[40vh] text-slate-400 text-sm font-semibold">
+    Cargando módulo...
+  </div>
+)
 
 export default function App() {
   const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar, showMessage } = useApp()
@@ -73,7 +79,11 @@ export default function App() {
 
   // Public customer self-billing route (accessible without login)
   if (location.pathname.startsWith('/facturar')) {
-    return <PortalFacturacionPublico />
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <PortalFacturacionPublico />
+      </Suspense>
+    )
   }
 
   if (!usuarioLogueado) {
@@ -112,21 +122,23 @@ export default function App() {
         </div>
       )}
       <main ref={mainRef} className={`flex-1 min-w-0 w-full overflow-x-hidden pt-16 pb-24 px-3 py-4 sm:p-6 sm:pt-18 sm:pb-24 lg:pt-10 lg:pb-10 lg:p-10 lg:h-full lg:overflow-y-auto bg-slate-50 relative ${sidebarCollapsed ? 'lg:pl-32' : ''}`}>
-        <Routes>
-          <Route path="/" element={<Navigate to={defaultFallbackPath} replace />} />
-          {allowedPaths.includes('/dashboard') && <Route path="/dashboard" element={<DashboardFinanzasSection />} />}
-          {allowedPaths.includes('/insumos') && <Route path="/insumos" element={<InsumosSection />} />}
-          {allowedPaths.includes('/catalogo') && <Route path="/catalogo" element={<CatalogoGeneralSection />} />}
-          {allowedPaths.includes('/perfil') && <Route path="/perfil" element={<PerfilSection />} />}
-          {allowedPaths.includes('/directorio') && <Route path="/directorio" element={<DirectorioSection />} />}
-          {allowedPaths.includes('/compras') && <Route path="/compras" element={<ComprasSection />} />}
-          {allowedPaths.includes('/ventas') && <Route path="/ventas" element={<VentasSection />} />}
-          {allowedPaths.includes('/kds') && <Route path="/kds" element={<KdsSection />} />}
-          {allowedPaths.includes('/eventos') && <Route path="/eventos" element={<EventosSection />} />}
-          {allowedPaths.includes('/almacen') && <Route path="/almacen" element={<AlmacenSection />} />}
-          {allowedPaths.includes('/chatbot') && <Route path="/chatbot" element={<ChatbotSection />} />}
-          <Route path="*" element={<Navigate to={defaultFallbackPath} replace />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<Navigate to={defaultFallbackPath} replace />} />
+            {allowedPaths.includes('/dashboard') && <Route path="/dashboard" element={<DashboardFinanzasSection />} />}
+            {allowedPaths.includes('/insumos') && <Route path="/insumos" element={<InsumosSection />} />}
+            {allowedPaths.includes('/catalogo') && <Route path="/catalogo" element={<CatalogoGeneralSection />} />}
+            {allowedPaths.includes('/perfil') && <Route path="/perfil" element={<PerfilSection />} />}
+            {allowedPaths.includes('/directorio') && <Route path="/directorio" element={<DirectorioSection />} />}
+            {allowedPaths.includes('/compras') && <Route path="/compras" element={<ComprasSection />} />}
+            {allowedPaths.includes('/ventas') && <Route path="/ventas" element={<VentasSection />} />}
+            {allowedPaths.includes('/kds') && <Route path="/kds" element={<KdsSection />} />}
+            {allowedPaths.includes('/eventos') && <Route path="/eventos" element={<EventosSection />} />}
+            {allowedPaths.includes('/almacen') && <Route path="/almacen" element={<AlmacenSection />} />}
+            {allowedPaths.includes('/chatbot') && <Route path="/chatbot" element={<ChatbotSection />} />}
+            <Route path="*" element={<Navigate to={defaultFallbackPath} replace />} />
+          </Routes>
+        </Suspense>
       </main>
       <Toast toasts={toasts} />
       <ConfirmDeleteModal />

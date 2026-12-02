@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { recalcularCostosInsumo, recalcularCascada } from '../utils/calculations';
 import { canUserViewCosts } from '../utils/permissions';
+import { extractCoreWords } from '../utils/textUtils';
 import { db } from '../firebase';
 import { collection, doc, setDoc, deleteDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDoc } from 'firebase/firestore';
 
@@ -173,16 +174,16 @@ export function AppProvider({ children }) {
       onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado')))),
       onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
-      // Real-time listeners for WMS / Requisiciones & Compras / Gastos
-      onSnapshot(collection(db, 'requisiciones'), (snap) => setRequisiciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'ordenesCompra'), (snap) => setOrdenesCompra(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'lotes'), (snap) => setLotes(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'recepciones'), (snap) => setRecepciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'producciones'), (snap) => setProducciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'cortesCaja'), (snap) => setCortesCaja(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'comandas'), (snap) => setComandas(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'compras'), (snap) => setCompras(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'gastos'), (snap) => setGastos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      // Real-time listeners for WMS / Requisiciones & Compras / Gastos (bounded to avoid unbounded reads)
+      onSnapshot(query(collection(db, 'requisiciones'), limit(300)), (snap) => setRequisiciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'ordenesCompra'), limit(300)), (snap) => setOrdenesCompra(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'lotes'), limit(300)), (snap) => setLotes(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'recepciones'), limit(300)), (snap) => setRecepciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'producciones'), limit(300)), (snap) => setProducciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'cortesCaja'), limit(300)), (snap) => setCortesCaja(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'comandas'), limit(300)), (snap) => setComandas(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'compras'), limit(300)), (snap) => setCompras(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
+      onSnapshot(query(collection(db, 'gastos'), limit(300)), (snap) => setGastos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
       // Single-doc listeners (1 read each, negligible)
       onSnapshot(doc(db, 'config', 'mermas'), (docSnap) => setConfigMermas(docSnap.exists() ? docSnap.data() : {})),
       onSnapshot(doc(db, 'config', 'finanzas'), (docSnap) => setConfigFinanzas(docSnap.exists() ? docSnap.data() : {})),

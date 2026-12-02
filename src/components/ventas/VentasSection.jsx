@@ -120,8 +120,30 @@ function VentasSectionInner() {
   const [showCustomModal, setShowCustomModal] = useState(false)
   const [fecha, setFecha] = useState(new Date().toISOString().split('T')[0])
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState('Todos')
+  const [selectedCategory, setSelectedCategory] = useState(() => localStorage.getItem('cmp_pos_category') || 'Todos')
   const [autoPrintTicket, setAutoPrintTicket] = useState(true)
+  const productSearchRef = useRef(null)
+
+  useEffect(() => {
+    localStorage.setItem('cmp_pos_category', selectedCategory)
+  }, [selectedCategory])
+
+  useEffect(() => {
+    const handleSearchShortcut = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase()
+      const isEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable
+      const isCtrlK = (e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')
+      const isSlash = !isEditable && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/'
+
+      if (isCtrlK || isSlash) {
+        e.preventDefault()
+        productSearchRef.current?.focus()
+        productSearchRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', handleSearchShortcut)
+    return () => window.removeEventListener('keydown', handleSearchShortcut)
+  }, [])
 
   // Touch screen numpad handler for payment modal
   function handleNumpadKey(key) {
@@ -968,10 +990,16 @@ function VentasSectionInner() {
                 <div className="relative min-w-[200px] sm:w-64">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
+                    ref={productSearchRef}
                     type="text"
-                    placeholder="Buscar producto..."
+                    placeholder="Buscar producto... (/ o Ctrl+K)"
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape' && searchQuery) {
+                        setSearchQuery('')
+                      }
+                    }}
                     className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-2 rounded-2xl outline-none focus:ring-2 focus:ring-amber-200 text-xs font-semibold text-slate-800"
                   />
                 </div>

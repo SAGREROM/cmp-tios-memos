@@ -29,7 +29,7 @@ export default function ChatbotSection() {
     {
       id: 'welcome',
       sender: 'bot',
-      text: '¡Hola! Soy **CostMaster AI**, tu asistente inteligente. Puedo ayudarte a:\n\n- **Crear, editar y eliminar** insumos, productos, sub-recetas, proveedores, compras, gastos, ventas, servicios y eventos\n- **Analizar** costos, márgenes, food cost y rentabilidad\n- **Generar reportes** financieros y de ventas\n\nSimplemente dime qué necesitas en lenguaje natural. Por ejemplo:\n*"Agrega un insumo de Filete de Res a $350 el kg"* o *"¿Cuáles productos tienen food cost mayor al 35%?"*',
+      text: "¡Hola! Soy **CMP Tío Memo's AI**, tu asistente inteligente. Puedo ayudarte a:\n\n- **Crear, editar y eliminar** insumos, productos, sub-recetas, proveedores, compras, gastos, ventas, servicios y eventos\n- **Analizar** costos, márgenes, food cost y rentabilidad\n- **Generar reportes** financieros y de ventas\n\nSimplemente dime qué necesitas en lenguaje natural. Por ejemplo:\n*\"Agrega un insumo de Filete de Res a $350 el kg\"* o *\"¿Cuáles productos tienen food cost mayor al 35%?\"*",
       timestamp: new Date(),
       actions: [],
     }
@@ -39,7 +39,8 @@ export default function ChatbotSection() {
   const [conversationHistory, setConversationHistory] = useState([])
   const messagesEndRef = useRef(null)
 
-  const fallbackClientKey = import.meta.env.VITE_GEMINI_API_KEY || ''
+  const [localApiKey, setLocalApiKey] = useState(() => localStorage.getItem('cmp_gemini_api_key') || '')
+  const fallbackClientKey = import.meta.env.VITE_GEMINI_API_KEY || localApiKey
   const initialConfigured = Boolean(import.meta.env.GEMINI_CONFIGURED || fallbackClientKey)
   const initialModel = import.meta.env.GEMINI_MODEL || import.meta.env.VITE_GEMINI_MODEL || 'gemini-2.5-flash'
 
@@ -49,6 +50,9 @@ export default function ChatbotSection() {
   })
 
   useEffect(() => {
+    // Static hosts like GitHub Pages do not expose /api/gemini serverless functions
+    if (window.location.hostname.endsWith('github.io')) return
+
     let cancelled = false
     fetch('/api/gemini')
       .then(async (res) => {
@@ -159,19 +163,21 @@ INSTRUCCIONES:
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
     }
 
-    const proxyResponse = await fetch('/api/gemini', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
+    if (!window.location.hostname.endsWith('github.io')) {
+      const proxyResponse = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
 
-    const contentType = proxyResponse.headers.get('content-type') || ''
-    if (contentType.includes('application/json')) {
-      const data = await proxyResponse.json().catch(() => ({}))
-      if (!proxyResponse.ok) {
-        throw new Error(data?.error?.message || `Error ${proxyResponse.status} de la API de Gemini`)
+      const contentType = proxyResponse.headers.get('content-type') || ''
+      if (contentType.includes('application/json')) {
+        const data = await proxyResponse.json().catch(() => ({}))
+        if (!proxyResponse.ok) {
+          throw new Error(data?.error?.message || `Error ${proxyResponse.status} de la API de Gemini`)
+        }
+        return data
       }
-      return data
     }
 
     if (fallbackClientKey) {

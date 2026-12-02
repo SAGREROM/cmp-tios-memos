@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../../../context/AppContext'
+import { extractCoreWords } from '../../../utils/textUtils'
 import { formatCurrency, formatDateES, CATEGORIAS_GASTO, safeParseFloat } from '../../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../../utils/printUtils'
 import DateFilter, { filterByDate } from '../../common/DateFilter'
@@ -223,22 +224,6 @@ export default function TicketsTab() {
   function handleProvSelect(provName) { 
     setProvSearch(provName)
     setShowProvDropdown(false) 
-  }
-
-  const STOP_WORDS = useMemo(() => new Set([
-    'kg', 'kilo', 'kilos', 'gr', 'g', 'lt', 'l', 'ml', 'pz', 'pza', 'pzas', 'piezas',
-    'cartera', '30pz', 'mz', 'manojo', 'caja', 'cajas', 'botella', 'lb', 'bolsa', 'bolsas',
-    'paq', 'paquete', 'de', 'del', 'con', 'sin', 'para', 'el', 'la', 'los', 'las', 'un',
-    'una', 'en', 'por', 'n/a', 'fresco', 'saladett', 'compras'
-  ]), [])
-
-  const extractCoreWords = (nameStr) => {
-    if (!nameStr) return []
-    return nameStr
-      .toLowerCase()
-      .replace(/[^a-z0-9áéíóúñ\s]/gi, ' ')
-      .split(/\s+/)
-      .filter(w => w.length > 1 && !STOP_WORDS.has(w))
   }
 
   const matchInsumo = (name) => {

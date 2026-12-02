@@ -105,5 +105,17 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.GEMINI_CONFIGURED': JSON.stringify(Boolean(geminiApiKey)),
       'import.meta.env.GEMINI_MODEL': JSON.stringify(geminiModel),
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/firebase')) return 'vendor-firebase'
+            if (id.includes('node_modules/chart.js') || id.includes('node_modules/react-chartjs-2')) return 'vendor-charts'
+            if (id.includes('node_modules/lucide-react')) return 'vendor-icons'
+            if (id.includes('node_modules/react')) return 'vendor-react'
+          },
+        },
+      },
+    },
   }
 })
