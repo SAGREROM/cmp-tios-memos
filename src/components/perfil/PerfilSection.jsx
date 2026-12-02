@@ -104,6 +104,8 @@ export default function PerfilSection() {
   const [simVolumenMensual, setSimVolumenMensual] = useState('60000')
   const [cropImageSrc, setCropImageSrc] = useState('')
   const [temaSistema, setTemaSistema] = useState(DEFAULT_THEME)
+  const [customPresets, setCustomPresets] = useState([])
+  const [newPresetName, setNewPresetName] = useState('')
 
   const fileInputRef = useRef(null)
   const importInputRef = useRef(null)
@@ -123,6 +125,7 @@ export default function PerfilSection() {
     setDatosBancarios(perfilNegocio.datosBancarios || '')
     setComisionBancaria((perfilNegocio.comisionBancaria || 0).toString())
     setTemaSistema({ ...DEFAULT_THEME, ...(perfilNegocio.temaSistema || {}) })
+    setCustomPresets(Array.isArray(perfilNegocio.temasPersonalizados) ? perfilNegocio.temasPersonalizados : [])
 
     const cfg = perfilNegocio.configComisionesBancarias || perfilNegocio.configComisiones || {}
     const initialTerminales = cfg.terminales || []
@@ -149,6 +152,28 @@ export default function PerfilSection() {
       applySystemTheme(next)
       return next
     })
+  }
+
+  function handleSaveCustomPreset() {
+    const cleanName = newPresetName.trim()
+    if (!cleanName) {
+      showMessage('Escribe un nombre para tu combinación personalizada.', 'error')
+      return
+    }
+    if (viewOnly) setViewOnly(false)
+    const preset = {
+      id: 'custom_' + Date.now(),
+      name: cleanName,
+      theme: { ...temaSistema },
+    }
+    setCustomPresets(prev => [...prev, preset])
+    setNewPresetName('')
+    showMessage(`Combinación "${cleanName}" agregada. Haz clic en "APLICAR CAMBIOS" para guardarla.`, 'success')
+  }
+
+  function handleDeleteCustomPreset(id) {
+    if (viewOnly) setViewOnly(false)
+    setCustomPresets(prev => prev.filter(p => p.id !== id))
   }
 
   function handleLogoUpload(e) {
@@ -322,7 +347,8 @@ export default function PerfilSection() {
       fechaVencimiento,
       configComisionesBancarias: configComisiones,
       configComisiones,
-      temaSistema
+      temaSistema,
+      temasPersonalizados: customPresets
     }
 
     setPerfilNegocio(data)
@@ -1008,8 +1034,8 @@ export default function PerfilSection() {
               </div>
 
               {/* Presets */}
-              <div>
-                <label className="text-xs font-bold text-slate-400 uppercase block mb-2">Estilos Rápidos</label>
+              <div className="space-y-3">
+                <label className="text-xs font-bold text-slate-400 uppercase block">Estilos Rápidos y Mis Combinaciones</label>
                 <div className="flex flex-wrap gap-2.5">
                   {THEME_PRESETS.map(preset => (
                     <button
@@ -1025,53 +1051,86 @@ export default function PerfilSection() {
                       <span>{preset.name}</span>
                     </button>
                   ))}
+                  {customPresets.map(preset => (
+                    <div
+                      key={preset.id}
+                      className="flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-900"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => updateTema(preset.theme)}
+                        className="flex items-center gap-2 cursor-pointer hover:opacity-80"
+                      >
+                        <span className="flex items-center gap-1">
+                          <span className="w-3.5 h-3.5 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.sidebarColor }} />
+                          <span className="w-3.5 h-3.5 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.accentColor }} />
+                        </span>
+                        <span>{preset.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomPreset(preset.id)}
+                        className="p-0.5 rounded-md hover:bg-indigo-200/70 text-indigo-500 hover:text-rose-600 cursor-pointer"
+                        title="Eliminar combinación"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Guardar combinación propia */}
+                <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={newPresetName}
+                    onChange={e => setNewPresetName(e.target.value)}
+                    placeholder="Nombre para guardar tu combinación actual (ej. Tío Memo's Rojo)..."
+                    className="flex-1 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCustomPreset}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Guardar Combinación
+                  </button>
                 </div>
               </div>
 
               {/* Color Pickers + Font */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-2">Barra Lateral</label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={temaSistema.sidebarColor}
-                      onChange={e => updateTema({ sidebarColor: e.target.value })}
-                      className="w-11 h-10 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
-                    />
-                    <span className="text-xs font-mono font-bold text-slate-700 uppercase">{temaSistema.sidebarColor}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {[
+                  { key: 'sidebarColor', label: 'Barra Lateral' },
+                  { key: 'sidebarTextColor', label: 'Texto Barra Lateral' },
+                  { key: 'accentColor', label: 'Color de Acento' },
+                  { key: 'cardColor', label: 'Fondo de Tarjetas' },
+                  { key: 'bgColor', label: 'Fondo General' },
+                  { key: 'textColor', label: 'Texto Principal' },
+                ].map(({ key, label }) => (
+                  <div key={key} className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase block mb-2">{label}</label>
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="color"
+                        value={temaSistema[key] || DEFAULT_THEME[key]}
+                        onChange={e => updateTema({ [key]: e.target.value })}
+                        className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={temaSistema[key] || DEFAULT_THEME[key]}
+                        onChange={e => updateTema({ [key]: e.target.value })}
+                        maxLength={7}
+                        className="w-full bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold text-slate-700 uppercase"
+                      />
+                    </div>
                   </div>
-                </div>
+                ))}
 
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-2">Color de Acento</label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={temaSistema.accentColor}
-                      onChange={e => updateTema({ accentColor: e.target.value })}
-                      className="w-11 h-10 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
-                    />
-                    <span className="text-xs font-mono font-bold text-slate-700 uppercase">{temaSistema.accentColor}</span>
-                  </div>
-                </div>
-
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
-                  <label className="text-[11px] font-bold text-slate-500 uppercase block mb-2">Fondo General</label>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="color"
-                      value={temaSistema.bgColor}
-                      onChange={e => updateTema({ bgColor: e.target.value })}
-                      className="w-11 h-10 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
-                    />
-                    <span className="text-xs font-mono font-bold text-slate-700 uppercase">{temaSistema.bgColor}</span>
-                  </div>
-                </div>
-
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 sm:col-span-2 lg:col-span-3 xl:col-span-2">
                   <label className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1.5 mb-2">
-                    <Type className="w-3.5 h-3.5" /> Tipografía
+                    <Type className="w-3.5 h-3.5" /> Tipografía del Sistema
                   </label>
                   <select
                     value={temaSistema.fontFamily}

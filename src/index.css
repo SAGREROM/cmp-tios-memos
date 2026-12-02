@@ -3,9 +3,12 @@
 
 :root {
   --cmp-sidebar: #0f172a;
+  --cmp-sidebar-text: #ffffff;
   --cmp-accent: #d97706;
   --cmp-accent-soft: #fef3c7;
+  --cmp-card: #ffffff;
   --cmp-bg: #f8fafc;
+  --cmp-text: #0f172a;
   --cmp-font: 'Plus Jakarta Sans', sans-serif;
 }
 
@@ -17,7 +20,7 @@ html, body {
 body {
   font-family: var(--cmp-font);
   background-color: var(--cmp-bg);
-  color: #0f172a;
+  color: var(--cmp-text);
   -webkit-tap-highlight-color: transparent;
   margin: 0;
   padding-bottom: env(safe-area-inset-bottom);
@@ -57,7 +60,7 @@ body {
 }
 
 .glass-card {
-  background: white;
+  background: var(--cmp-card);
   border: 1px solid #e2e8f0;
   box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
 }

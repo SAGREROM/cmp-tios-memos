@@ -1,7 +1,10 @@
 export const DEFAULT_THEME = {
   sidebarColor: '#0f172a',
+  sidebarTextColor: '#ffffff',
   accentColor: '#d97706',
+  cardColor: '#ffffff',
   bgColor: '#f8fafc',
+  textColor: '#0f172a',
   fontFamily: 'Plus Jakarta Sans',
 }
 
@@ -9,22 +12,54 @@ export const THEME_PRESETS = [
   {
     id: 'costmaster',
     name: 'Clásico Oscuro',
-    theme: { sidebarColor: '#0f172a', accentColor: '#d97706', bgColor: '#f8fafc', fontFamily: 'Plus Jakarta Sans' },
+    theme: {
+      sidebarColor: '#0f172a',
+      sidebarTextColor: '#ffffff',
+      accentColor: '#d97706',
+      cardColor: '#ffffff',
+      bgColor: '#f8fafc',
+      textColor: '#0f172a',
+      fontFamily: 'Plus Jakarta Sans',
+    },
   },
   {
     id: 'tio-memos',
     name: "Tío Memo's Pizzería",
-    theme: { sidebarColor: '#7f1d1d', accentColor: '#dc2626', bgColor: '#fdfbf7', fontFamily: 'Poppins' },
+    theme: {
+      sidebarColor: '#7f1d1d',
+      sidebarTextColor: '#fffbeb',
+      accentColor: '#dc2626',
+      cardColor: '#ffffff',
+      bgColor: '#fdfbf7',
+      textColor: '#1e293b',
+      fontFamily: 'Poppins',
+    },
   },
   {
     id: 'azul-pro',
     name: 'Azul Ejecutivo',
-    theme: { sidebarColor: '#1e293b', accentColor: '#2563eb', bgColor: '#f8fafc', fontFamily: 'Inter' },
+    theme: {
+      sidebarColor: '#1e293b',
+      sidebarTextColor: '#ffffff',
+      accentColor: '#2563eb',
+      cardColor: '#ffffff',
+      bgColor: '#f8fafc',
+      textColor: '#0f172a',
+      fontFamily: 'Inter',
+    },
   },
   {
     id: 'verde-bistro',
     name: 'Verde Bistró',
-    theme: { sidebarColor: '#064e3b', accentColor: '#059669', bgColor: '#f7fbf9', fontFamily: 'DM Sans' },
+    theme: {
+      sidebarColor: '#064e3b',
+      sidebarTextColor: '#ecfdf5',
+      accentColor: '#059669',
+      cardColor: '#ffffff',
+      bgColor: '#f7fbf9',
+      textColor: '#0f172a',
+      fontFamily: 'DM Sans',
+    },
   },
 ]
 
@@ -55,9 +90,12 @@ export function applySystemTheme(rawTheme) {
   const root = document.documentElement
 
   root.style.setProperty('--cmp-sidebar', theme.sidebarColor)
+  root.style.setProperty('--cmp-sidebar-text', theme.sidebarTextColor)
   root.style.setProperty('--cmp-accent', theme.accentColor)
   root.style.setProperty('--cmp-accent-soft', hexToRgba(theme.accentColor, 0.14))
+  root.style.setProperty('--cmp-card', theme.cardColor)
   root.style.setProperty('--cmp-bg', theme.bgColor)
+  root.style.setProperty('--cmp-text', theme.textColor)
   root.style.setProperty('--cmp-font', `'${theme.fontFamily}', sans-serif`)
 
   if (theme.fontFamily && theme.fontFamily !== 'Plus Jakarta Sans') {
