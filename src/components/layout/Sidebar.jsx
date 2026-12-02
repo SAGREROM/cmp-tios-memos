@@ -230,19 +230,19 @@ export default function Sidebar() {
           ${sidebarCollapsed ? 'lg:hidden' : ''}
         `}
       >
-        <div className="p-6 lg:p-8 flex items-center justify-between">
-          <div className="flex items-center justify-between w-full gap-2">
-            <div className="flex items-center gap-3 min-w-0">
+        <div className="p-5 flex items-center justify-between">
+          <div className="flex items-center justify-between w-full gap-1.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={logoTioMemos}
                 alt="Tío Memo's Pizzería"
-                className="w-11 h-11 rounded-full object-cover shrink-0 border-2 border-red-500/50 shadow-md bg-[#faf7f0]"
+                className="w-10 h-10 rounded-full object-cover shrink-0 border-2 border-red-500/50 shadow-md bg-[#faf7f0]"
               />
               <div className="min-w-0">
-                <h1 className="text-lg font-extrabold tracking-tight leading-tight text-white truncate">
+                <h1 className="text-base font-extrabold tracking-tight leading-tight text-white truncate">
                   Tío Memo's
                 </h1>
-                <p className="text-[10px] text-amber-400 mt-0.5 uppercase tracking-widest font-bold truncate">
+                <p className="text-[10px] text-amber-400 mt-0.5 uppercase tracking-wider font-bold truncate">
                   Pizzería • CMP
                 </p>
               </div>

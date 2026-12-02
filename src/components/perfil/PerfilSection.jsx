@@ -9,8 +9,9 @@ import {
 } from '../../utils/bankCommissionUtils'
 import {
   Pencil, Camera, Download, Upload, AlertTriangle, CreditCard,
-  Star, Plus, Trash2, CheckCircle2, Calculator, X, Settings2, Copy, Landmark
+  Star, Plus, Trash2, CheckCircle2, Calculator, X, Settings2, Copy, Landmark, Crop
 } from 'lucide-react'
+import ImageCropModal from '../common/ImageCropModal'
 
 export default function PerfilSection() {
   const {
@@ -100,6 +101,7 @@ export default function PerfilSection() {
   const [simTerminalId, setSimTerminalId] = useState('')
   const [simTipoTarjeta, setSimTipoTarjeta] = useState('general')
   const [simVolumenMensual, setSimVolumenMensual] = useState('60000')
+  const [cropImageSrc, setCropImageSrc] = useState('')
 
   const fileInputRef = useRef(null)
   const importInputRef = useRef(null)
@@ -143,38 +145,12 @@ export default function PerfilSection() {
     const reader = new FileReader()
     reader.onload = (event) => {
       const rawDataUrl = event.target?.result
-      if (typeof rawDataUrl !== 'string') return
-
-      // Compress raster images to keep Firestore document well under 1 MB
-      const img = new Image()
-      img.onload = () => {
-        const maxDim = 512
-        let { width, height } = img
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height)
-          width = Math.round(width * ratio)
-          height = Math.round(height * ratio)
-        }
-        const canvas = document.createElement('canvas')
-        canvas.width = width
-        canvas.height = height
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height)
-          const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg'
-          setLogo(canvas.toDataURL(outputType, 0.85))
-        } else {
-          setLogo(rawDataUrl)
-        }
-        showMessage('Logo cargado. Haz clic en "APLICAR CAMBIOS" para guardarlo.', 'success')
+      if (typeof rawDataUrl === 'string') {
+        setCropImageSrc(rawDataUrl)
       }
-      img.onerror = () => {
-        setLogo(rawDataUrl)
-        showMessage('Logo cargado. Haz clic en "APLICAR CAMBIOS" para guardarlo.', 'success')
-      }
-      img.src = rawDataUrl
     }
     reader.readAsDataURL(file)
+    e.target.value = ''
   }
 
   function handleRemoveLogo() {
@@ -972,6 +948,18 @@ export default function PerfilSection() {
               >
                 <Upload className="w-3.5 h-3.5" /> {logo ? 'Cambiar Logotipo' : 'Seleccionar Logotipo'}
               </button>
+              {logo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewOnly) setViewOnly(false)
+                    setCropImageSrc(logo)
+                  }}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-700 uppercase tracking-widest mb-2 transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Crop className="w-3.5 h-3.5" /> Ajustar / Posicionar
+                </button>
+              )}
               {logo && !viewOnly && (
                 <button
                   type="button"
@@ -1457,6 +1445,18 @@ export default function PerfilSection() {
             </div>
           </div>
         </div>
+      )}
+      {cropImageSrc && (
+        <ImageCropModal
+          imageSrc={cropImageSrc}
+          onCancel={() => setCropImageSrc('')}
+          onConfirm={(croppedDataUrl) => {
+            setLogo(croppedDataUrl)
+            setCropImageSrc('')
+            if (viewOnly) setViewOnly(false)
+            showMessage('Imagen ajustada. Haz clic en "APLICAR CAMBIOS" para guardar.', 'success')
+          }}
+        />
       )}
     </div>
   )
