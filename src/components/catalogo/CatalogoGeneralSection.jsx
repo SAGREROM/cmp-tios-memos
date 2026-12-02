@@ -54,22 +54,25 @@ const TABS = [
 
 export default function CatalogoGeneralSection() {
   const [tab, setTab] = useState('productos')
+  const [actionsTarget, setActionsTarget] = useState(null)
 
   const tabMeta = TABS.find(t => t.id === tab)
 
   return (
     <div className="animate-in">
-      {/* ── Compact Single-Row Header + Tabs ── */}
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3 border-b border-slate-200 pb-3 mb-4">
+      {/* ── Header ── */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
         <div>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-800 flex items-center gap-2">
-            <BookOpen className="w-6 h-6 text-indigo-600" /> Catálogo & Recetas
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-800 flex items-center gap-2">
+            <BookOpen className="w-7 h-7 text-indigo-600" /> Catálogo & Recetas
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">{tabMeta?.desc}</p>
+          <p className="text-slate-500 text-sm">{tabMeta?.desc}</p>
         </div>
+      </div>
 
-        {/* ── Tabs ── */}
-        <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-xl w-full xl:w-auto">
+      {/* ── Tabs & Contextual Actions aligned on the same row ── */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-5">
+        <div className="flex gap-2 overflow-x-auto pb-1 db-scroll">
           {TABS.map(t => {
             const Icon = t.icon
             const active = tab === t.id
@@ -77,23 +80,24 @@ export default function CatalogoGeneralSection() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer ${
-                  active ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  active ? 'bg-slate-900 text-white shadow-md' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" /> {t.label}
+                <Icon className="w-4 h-4" /> {t.label}
               </button>
             )
           })}
         </div>
+        <div ref={setActionsTarget} className="flex items-center gap-2.5 flex-wrap shrink-0" />
       </div>
 
       {/* ── Content ── */}
       <SectionErrorBoundary key={tab}>
-        {tab === 'subrecetas' && <SubRecetasSection />}
-        {tab === 'productos' && <ProductosSection />}
-        {tab === 'servicios' && <ServiciosSection />}
-        {tab === 'areas' && <AreasSection />}
+        {tab === 'subrecetas' && <SubRecetasSection actionsPortalTarget={actionsTarget} />}
+        {tab === 'productos' && <ProductosSection actionsPortalTarget={actionsTarget} />}
+        {tab === 'servicios' && <ServiciosSection actionsPortalTarget={actionsTarget} />}
+        {tab === 'areas' && <AreasSection actionsPortalTarget={actionsTarget} />}
       </SectionErrorBoundary>
     </div>
   )

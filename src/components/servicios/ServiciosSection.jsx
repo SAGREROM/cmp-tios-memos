@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel } from '../../utils/printUtils'
@@ -6,7 +7,7 @@ import { canUserViewCosts } from '../../utils/permissions'
 import DeleteModal from '../common/DeleteModal'
 import { Printer, FileSpreadsheet, Trash2, Pencil } from 'lucide-react'
 
-export default function ServiciosSection() {
+export default function ServiciosSection({ actionsPortalTarget } = {}) {
   const {
     servicios,
     addServicio,
@@ -135,17 +136,21 @@ export default function ServiciosSection() {
     (s.desc || '').toLowerCase().includes(search.toLowerCase())
   )
 
+  const actionButtons = canViewCosts ? (
+    <button
+      onClick={handleNew}
+      className="bg-teal-500 text-white font-bold px-5 py-2.5 rounded-xl hover:bg-teal-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+    >
+      <span>+</span> NUEVO SERVICIO
+    </button>
+  ) : null
+
   return (
     <div className="space-y-6">
-      {canViewCosts && (
-        <div className="flex justify-end">
-          <button
-            onClick={handleNew}
-            className="bg-teal-500 text-white font-bold px-6 py-3 rounded-xl hover:bg-teal-600 transition-all shadow-lg flex items-center gap-2 cursor-pointer"
-          >
-            <span>+</span> NUEVO SERVICIO
-          </button>
-        </div>
+      {actionButtons && (
+        actionsPortalTarget
+          ? createPortal(actionButtons, actionsPortalTarget)
+          : <div className="flex justify-end">{actionButtons}</div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">

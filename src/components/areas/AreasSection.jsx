@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext'
 import DeleteModal from '../common/DeleteModal'
 import { Trash2, Pencil, LayoutGrid, AlertCircle, Plus, X, Monitor, Check } from 'lucide-react'
 
-export default function AreasSection() {
+export default function AreasSection({ actionsPortalTarget } = {}) {
   const {
     areas,
     productos,
@@ -103,16 +104,21 @@ export default function AreasSection() {
     showMessage('Área eliminada.')
   }
 
+  const actionButtons = (
+    <button
+      onClick={handleNew}
+      className="bg-indigo-600 text-white font-bold px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+    >
+      <Plus className="w-4 h-4" /> NUEVA ÁREA
+    </button>
+  )
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <button
-          onClick={handleNew}
-          className="bg-indigo-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-indigo-700 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-sm"
-        >
-          <Plus className="w-4 h-4" /> NUEVA ÁREA
-        </button>
-      </div>
+      {actionsPortalTarget
+        ? createPortal(actionButtons, actionsPortalTarget)
+        : <div className="flex justify-end">{actionButtons}</div>
+      }
 
       {/* Form Panel */}
       {showForm && (

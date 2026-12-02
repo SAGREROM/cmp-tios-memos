@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, safeParseFloat } from '../../utils/formatters'
 import { printDataTable, exportTableToExcel, printRecetarioProductos } from '../../utils/printUtils'
@@ -7,7 +8,7 @@ import DeleteModal from '../common/DeleteModal'
 import PriceHistoryModal from '../common/PriceHistoryModal'
 import { Printer, FileSpreadsheet, Trash2, Pencil, Copy, Eye, Utensils, BarChart2, Image as ImageIcon, Upload, X, BookOpen, DollarSign, ChefHat, FileText, Layers } from 'lucide-react'
 
-export default function ProductosSection() {
+export default function ProductosSection({ actionsPortalTarget } = {}) {
   const {
     productos = [],
     insumos = [],
@@ -550,28 +551,35 @@ export default function ProductosSection() {
     return matchesSearch && matchesArea
   })
 
+  const actionButtons = (
+    <>
+      <button
+        onClick={() => {
+          if (!canViewCosts) setPrintCostMode(false)
+          setShowPrintRecetarioModal(true)
+        }}
+        className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-4 py-2.5 rounded-xl transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+        title="Imprimir Recetario Completo de Menú"
+      >
+        <Printer className="w-4 h-4" /> IMPRIMIR RECETARIO
+      </button>
+      {canViewCosts && (
+        <button
+          onClick={handleNew}
+          className="bg-slate-900 text-white font-bold px-5 py-2.5 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
+        >
+          <span>+</span> NUEVO PRODUCTO
+        </button>
+      )}
+    </>
+  )
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-end gap-3 flex-wrap">
-        <button
-          onClick={() => {
-            if (!canViewCosts) setPrintCostMode(false)
-            setShowPrintRecetarioModal(true)
-          }}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-5 py-3 rounded-xl transition-all shadow-md shadow-indigo-100 flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
-          title="Imprimir Recetario Completo de Menú"
-        >
-          <Printer className="w-4 h-4" /> IMPRIMIR RECETARIO
-        </button>
-        {canViewCosts && (
-          <button
-            onClick={handleNew}
-            className="bg-slate-900 text-white font-bold px-6 py-3 rounded-xl hover:bg-slate-800 transition-all shadow-lg flex items-center gap-2 cursor-pointer text-xs uppercase tracking-wider"
-          >
-            <span>+</span> NUEVO PRODUCTO
-          </button>
-        )}
-      </div>
+      {actionsPortalTarget
+        ? createPortal(actionButtons, actionsPortalTarget)
+        : <div className="flex justify-end gap-3 flex-wrap">{actionButtons}</div>
+      }
 
       {/* Form Panel */}
       {showForm && (
