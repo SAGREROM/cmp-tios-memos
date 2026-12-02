@@ -64,6 +64,18 @@ export default function Sidebar() {
   const brandName = perfilNegocio?.nombreComercial || "Tío Memo's"
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true))
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
 
   const allowedPaths = getUserPermissions(usuarioLogueado)
 
@@ -277,10 +289,10 @@ export default function Sidebar() {
           </button>
         </div>
 
-        <div className="px-6 lg:px-8 mb-4">
-          <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400 bg-slate-800/50 px-3 py-1.5 rounded-lg w-fit">
-            <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-            <span>Guardado Local</span>
+        <div className="px-5 mb-4">
+          <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-300 bg-slate-800/60 px-3 py-1.5 rounded-lg w-fit">
+            <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
+            <span>{isOnline ? 'Nube Firebase' : 'Modo Offline'}</span>
           </div>
         </div>
 
