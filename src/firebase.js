@@ -2,13 +2,12 @@ import { initializeApp } from 'firebase/app';
 import { getFirestore, enableIndexedDbPersistence } from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyBBUQ9XKciA5yEkHBJ3qHEXCs6ojS53DKM",
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "soft2-4498b.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "soft2-4498b",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "soft2-4498b.firebasestorage.app",
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "188112444686",
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:188112444686:web:ca7a7374cdb4c2e4c28b5f",
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-MFKH8Z3J03"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDivltrPRnrO5v6ObSCYqTMzTlimf7Z1zE",
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "cmp-tios-memos.firebaseapp.com",
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "cmp-tios-memos",
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "cmp-tios-memos.firebasestorage.app",
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "525617398890",
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:525617398890:web:766595bd246ecc070bf613"
 };
 
 const app = initializeApp(firebaseConfig);
