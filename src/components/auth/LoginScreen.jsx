@@ -4,7 +4,8 @@ import { Lock, User, Key, Shield, UserPlus, Eye, EyeOff, Mail, Briefcase, AlertC
 import logoTioMemos from '../../assets/logo-tio-memos.jpg'
 
 export default function LoginScreen() {
-  const { empleados, login, registerUser, showMessage } = useApp()
+  const { empleados, login, registerUser, showMessage, perfilNegocio } = useApp()
+  const brandLogo = perfilNegocio?.logo || logoTioMemos
   const activeEmployees = empleados.filter(e => !e.eliminado && !e.eliminada && e.estado !== 'eliminado' && e.estatus !== 'baja')
   
   // Vista activa: Iniciar Sesión o Registrarse
@@ -101,8 +102,8 @@ export default function LoginScreen() {
         {/* Encabezado */}
         <div className="text-center mb-6">
           <img
-            src={logoTioMemos}
-            alt="Tío Memo's Pizzería"
+            src={brandLogo}
+            alt={perfilNegocio?.nombreComercial || "Tío Memo's Pizzería"}
             className="w-24 h-24 rounded-full object-cover mx-auto mb-4 shadow-lg border-2 border-red-500/40 bg-[#faf7f0]"
           />
           <h2 className="text-2xl font-black text-white tracking-tight">

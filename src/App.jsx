@@ -31,10 +31,28 @@ const RouteFallback = () => (
 )
 
 export default function App() {
-  const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar, showMessage } = useApp()
+  const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar, showMessage, perfilNegocio } = useApp()
   const location = useLocation()
   const mainRef = useRef(null)
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen)
+
+  // Sync browser tab favicon and title with Perfil de Negocio logo/name
+  useEffect(() => {
+    const customLogo = perfilNegocio?.logo
+    let link = document.querySelector("link[rel~='icon']")
+    if (!link) {
+      link = document.createElement('link')
+      link.rel = 'icon'
+      document.head.appendChild(link)
+    }
+    link.href = customLogo || './logo-tio-memos.jpg'
+
+    if (perfilNegocio?.nombreComercial) {
+      document.title = `${perfilNegocio.nombreComercial} - CMP`
+    } else {
+      document.title = "Tío Memo's Pizzería - CMP"
+    }
+  }, [perfilNegocio?.logo, perfilNegocio?.nombreComercial])
 
   useEffect(() => {
     // Reset scroll positions at window level (mobile layout)

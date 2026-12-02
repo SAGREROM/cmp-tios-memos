@@ -59,7 +59,9 @@ const navItems = [
 ]
 
 export default function Sidebar() {
-  const { insumos, presentaciones, eventos, comandas, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar } = useApp()
+  const { insumos, presentaciones, eventos, comandas, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar, perfilNegocio } = useApp()
+  const brandLogo = perfilNegocio?.logo || logoTioMemos
+  const brandName = perfilNegocio?.nombreComercial || "Tío Memo's"
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -126,12 +128,12 @@ export default function Sidebar() {
         </button>
         <div className="flex items-center gap-2 min-w-0">
           <img
-            src={logoTioMemos}
-            alt="Tío Memo's Pizzería"
+            src={brandLogo}
+            alt={brandName}
             className="w-7 h-7 rounded-full object-cover shrink-0 border border-amber-500/40 bg-[#faf7f0]"
           />
           <span className="text-sm font-extrabold tracking-tight truncate">
-            {currentItem?.label || "Tío Memo's"}
+            {currentItem?.label || brandName}
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -234,13 +236,13 @@ export default function Sidebar() {
           <div className="flex items-center justify-between w-full gap-1.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
-                src={logoTioMemos}
-                alt="Tío Memo's Pizzería"
+                src={brandLogo}
+                alt={brandName}
                 className="w-10 h-10 rounded-full object-cover shrink-0 border-2 border-red-500/50 shadow-md bg-[#faf7f0]"
               />
               <div className="min-w-0">
                 <h1 className="text-base font-extrabold tracking-tight leading-tight text-white truncate">
-                  Tío Memo's
+                  {brandName}
                 </h1>
                 <p className="text-[10px] text-amber-400 mt-0.5 uppercase tracking-wider font-bold truncate">
                   Pizzería • CMP
