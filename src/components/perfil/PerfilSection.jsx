@@ -146,7 +146,7 @@ export default function PerfilSection() {
   }
 
   function updateTema(patch) {
-    if (viewOnly) setViewOnly(false)
+    if (viewOnly) return
     setTemaSistema(prev => {
       const next = { ...prev, ...patch }
       applySystemTheme(next)
@@ -155,12 +155,12 @@ export default function PerfilSection() {
   }
 
   function handleSaveCustomPreset() {
+    if (viewOnly) return
     const cleanName = newPresetName.trim()
     if (!cleanName) {
       showMessage('Escribe un nombre para tu combinación personalizada.', 'error')
       return
     }
-    if (viewOnly) setViewOnly(false)
     const preset = {
       id: 'custom_' + Date.now(),
       name: cleanName,
@@ -172,7 +172,7 @@ export default function PerfilSection() {
   }
 
   function handleDeleteCustomPreset(id) {
-    if (viewOnly) setViewOnly(false)
+    if (viewOnly) return
     setCustomPresets(prev => prev.filter(p => p.id !== id))
   }
 
@@ -1024,13 +1024,15 @@ export default function PerfilSection() {
                     Personaliza los colores y la fuente del sistema en vivo. Presiona &quot;APLICAR CAMBIOS&quot; para guardar.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => updateTema(DEFAULT_THEME)}
-                  className="text-xs font-bold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-xl flex items-center gap-1.5 w-fit cursor-pointer transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> Restaurar Predeterminado
-                </button>
+                {!viewOnly && (
+                  <button
+                    type="button"
+                    onClick={() => updateTema(DEFAULT_THEME)}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-xl flex items-center gap-1.5 w-fit cursor-pointer transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restaurar Predeterminado
+                  </button>
+                )}
               </div>
 
               {/* Presets */}
@@ -1041,8 +1043,11 @@ export default function PerfilSection() {
                     <button
                       key={preset.id}
                       type="button"
+                      disabled={viewOnly}
                       onClick={() => updateTema(preset.theme)}
-                      className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-slate-50 hover:bg-white text-xs font-bold text-slate-700 cursor-pointer transition-all"
+                      className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 transition-all ${
+                        viewOnly ? 'opacity-60 cursor-not-allowed' : 'hover:border-slate-400 hover:bg-white cursor-pointer'
+                      }`}
                     >
                       <span className="flex items-center gap-1">
                         <span className="w-3.5 h-3.5 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.sidebarColor }} />
@@ -1054,12 +1059,15 @@ export default function PerfilSection() {
                   {customPresets.map(preset => (
                     <div
                       key={preset.id}
-                      className="flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-900"
+                      className={`flex items-center gap-1.5 pl-3.5 pr-2 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-900 ${
+                        viewOnly ? 'opacity-60' : ''
+                      }`}
                     >
                       <button
                         type="button"
+                        disabled={viewOnly}
                         onClick={() => updateTema(preset.theme)}
-                        className="flex items-center gap-2 cursor-pointer hover:opacity-80"
+                        className={`flex items-center gap-2 ${viewOnly ? 'cursor-not-allowed' : 'cursor-pointer hover:opacity-80'}`}
                       >
                         <span className="flex items-center gap-1">
                           <span className="w-3.5 h-3.5 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.sidebarColor }} />
@@ -1067,35 +1075,39 @@ export default function PerfilSection() {
                         </span>
                         <span>{preset.name}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCustomPreset(preset.id)}
-                        className="p-0.5 rounded-md hover:bg-indigo-200/70 text-indigo-500 hover:text-rose-600 cursor-pointer"
-                        title="Eliminar combinación"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                      {!viewOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomPreset(preset.id)}
+                          className="p-0.5 rounded-md hover:bg-indigo-200/70 text-indigo-500 hover:text-rose-600 cursor-pointer"
+                          title="Eliminar combinación"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
 
                 {/* Guardar combinación propia */}
-                <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={newPresetName}
-                    onChange={e => setNewPresetName(e.target.value)}
-                    placeholder="Nombre para guardar tu combinación actual (ej. Tío Memo's Rojo)..."
-                    className="flex-1 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-800 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveCustomPreset}
-                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Guardar Combinación
-                  </button>
-                </div>
+                {!viewOnly && (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newPresetName}
+                      onChange={e => setNewPresetName(e.target.value)}
+                      placeholder="Nombre para guardar tu combinación actual (ej. Tío Memo's Rojo)..."
+                      className="flex-1 bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomPreset}
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Guardar Combinación
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Color Pickers + Font */}
@@ -1113,12 +1125,14 @@ export default function PerfilSection() {
                     <div className="flex items-center gap-2.5">
                       <input
                         type="color"
+                        disabled={viewOnly}
                         value={temaSistema[key] || DEFAULT_THEME[key]}
                         onChange={e => updateTema({ [key]: e.target.value })}
-                        className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5 shrink-0"
+                        className={`w-10 h-9 rounded-lg border border-slate-300 bg-white p-0.5 shrink-0 ${viewOnly ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
                       />
                       <input
                         type="text"
+                        disabled={viewOnly}
                         value={temaSistema[key] || DEFAULT_THEME[key]}
                         onChange={e => updateTema({ [key]: e.target.value })}
                         maxLength={7}
@@ -1133,9 +1147,10 @@ export default function PerfilSection() {
                     <Type className="w-3.5 h-3.5" /> Tipografía del Sistema
                   </label>
                   <select
+                    disabled={viewOnly}
                     value={temaSistema.fontFamily}
                     onChange={e => updateTema({ fontFamily: e.target.value })}
-                    className="w-full bg-white border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                    className={`w-full bg-white border border-slate-300 px-3 py-2 rounded-xl text-xs font-bold text-slate-800 outline-none ${viewOnly ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                   >
                     {FONT_OPTIONS.map(font => (
                       <option key={font} value={font}>{font}</option>
