@@ -8,8 +8,9 @@ export default function LoginScreen() {
   const brandLogo = perfilNegocio?.logo || logoTioMemos
   const activeEmployees = empleados.filter(e => !e.eliminado && !e.eliminada && e.estado !== 'eliminado' && e.estatus !== 'baja')
   
-  // Vista activa: Iniciar Sesión o Registrarse
-  const [isRegister, setIsRegister] = useState(activeEmployees.length === 0)
+  // Vista activa: Iniciar Sesión (Registro solo permitido si aún no existe ningún usuario)
+  const canSelfRegister = activeEmployees.length === 0
+  const [isRegister, setIsRegister] = useState(canSelfRegister)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -324,35 +325,41 @@ export default function LoginScreen() {
           </form>
         )}
 
-        {/* Leyenda inferior para alternar entre Iniciar Sesión y Registrarse */}
+        {/* Leyenda inferior: solo permitir registro inicial cuando no hay usuarios */}
         <div className="text-center mt-6 pt-5 border-t border-slate-800/80">
-          {isRegister ? (
-            <p className="text-xs text-slate-400">
-              ¿Ya tienes una cuenta?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegister(false)
-                  setError('')
-                }}
-                className="text-indigo-400 hover:text-indigo-300 font-bold underline transition-colors cursor-pointer ml-1"
-              >
-                Inicia sesión
-              </button>
-            </p>
+          {canSelfRegister ? (
+            isRegister ? (
+              <p className="text-xs text-slate-400">
+                ¿Ya tienes una cuenta?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRegister(false)
+                    setError('')
+                  }}
+                  className="text-indigo-400 hover:text-indigo-300 font-bold underline transition-colors cursor-pointer ml-1"
+                >
+                  Inicia sesión
+                </button>
+              </p>
+            ) : (
+              <p className="text-xs text-slate-400">
+                ¿Aún no tienes una cuenta?{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRegister(true)
+                    setError('')
+                  }}
+                  className="text-indigo-400 hover:text-indigo-300 font-bold underline transition-colors cursor-pointer ml-1"
+                >
+                  Regístrate
+                </button>
+              </p>
+            )
           ) : (
-            <p className="text-xs text-slate-400">
-              ¿Aún no tienes una cuenta?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegister(true)
-                  setError('')
-                }}
-                className="text-indigo-400 hover:text-indigo-300 font-bold underline transition-colors cursor-pointer ml-1"
-              >
-                Regístrate
-              </button>
+            <p className="text-[11px] text-slate-500 font-medium">
+              Acceso privado · Solicita tu usuario y contraseña al Administrador.
             </p>
           )}
         </div>

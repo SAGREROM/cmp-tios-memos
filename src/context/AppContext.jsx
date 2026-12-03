@@ -1932,6 +1932,9 @@ export function AppProvider({ children }) {
 
     const id = 'emp_' + Date.now()
     const isFirst = empleados.filter(e => !e.eliminado && e.estatus !== 'baja').length === 0
+    if (!isFirst) {
+      return { success: false, message: 'El registro público está deshabilitado. Solo el administrador puede crear usuarios.' }
+    }
     const resolvedRol = isFirst ? 'Director General' : (rol || 'Administrador')
     const resolvedArea = isFirst ? 'Administracion' : (area || 'Administracion')
     const resolvedRango = isFirst || resolvedRol.toLowerCase().includes('admin') ? 'administrador' :

@@ -319,19 +319,26 @@ export default function RecursosHumanosSection() {
   // ============ DELETE ============
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, type: '' })
 
-  // Admin role check for security-restricted actions
+  // Strict Admin-only check: only Administrador / Director General can create users and generate/change passwords
   const isAdmin = useMemo(() => {
-    if (!usuarioLogueado) return true
-    const rango = (usuarioLogueado.rango || '').toLowerCase()
-    const rol = (usuarioLogueado.rol || '').toLowerCase()
+    if (!usuarioLogueado) return false
+    const rango = (usuarioLogueado.rango || '').toLowerCase().trim()
+    const rol = (usuarioLogueado.rol || '').toLowerCase().trim()
     return (
       rango === 'administrador' ||
       rol === 'administrador' ||
-      rol === 'gerente' ||
-      rol.includes('admin') ||
-      rol.includes('gerent')
+      rol === 'director general'
     )
   }, [usuarioLogueado])
+
+  function generateRandomPassword(length = 8) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+    let out = ''
+    for (let i = 0; i < length; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length))
+    }
+    return out
+  }
 
   // Password visibility & change state
   const [visiblePasswords, setVisiblePasswords] = useState({})
@@ -1536,9 +1543,11 @@ export default function RecursosHumanosSection() {
             <input type="text" value={empSearch} onChange={e => setEmpSearch(e.target.value)}
               className="border border-slate-300 rounded-xl px-4 py-2 text-sm focus:ring-2 focus:ring-indigo-200 focus:border-indigo-400 outline-none w-full sm:w-72"
               placeholder="Buscar colaborador..." />
-            <button onClick={handleNewEmp} className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center gap-2 cursor-pointer shadow-md">
-              <UserPlus className="w-4 h-4" /> Nuevo Colaborador
-            </button>
+            {isAdmin && (
+              <button onClick={handleNewEmp} className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors flex items-center gap-2 cursor-pointer shadow-md">
+                <UserPlus className="w-4 h-4" /> Nuevo Colaborador
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1626,14 +1635,16 @@ export default function RecursosHumanosSection() {
                     )}
                   </div>
 
-                  <div className="flex gap-2 mt-4 pt-3 border-t border-slate-100">
-                    <button onClick={() => handleEditEmp(emp)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer">
-                      <Pencil className="w-3 h-3" /> Editar
-                    </button>
-                    <button onClick={() => setDeleteModal({ open: true, id: emp.id, type: 'empleado' })} className="py-2 px-3 bg-red-50 text-red-500 rounded-xl text-xs font-semibold hover:bg-red-100 transition-colors cursor-pointer">
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
+                  {isAdmin && (
+                    <div className="flex gap-2 mt-4 pt-3 border-t border-slate-100">
+                      <button onClick={() => handleEditEmp(emp)} className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer">
+                        <Pencil className="w-3 h-3" /> Editar
+                      </button>
+                      <button onClick={() => setDeleteModal({ open: true, id: emp.id, type: 'empleado' })} className="py-2 px-3 bg-red-50 text-red-500 rounded-xl text-xs font-semibold hover:bg-red-100 transition-colors cursor-pointer">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -2901,7 +2912,21 @@ export default function RecursosHumanosSection() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Contraseña de Acceso POS *</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">Contraseña de Acceso POS *</label>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmpPassword(generateRandomPassword())
+                        setShowEmpFormPass(true)
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-0.5 rounded-lg transition-colors cursor-pointer"
+                    >
+                      Generar contraseña
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     type={showEmpFormPass ? 'text' : 'password'}
@@ -3622,9 +3647,18 @@ export default function RecursosHumanosSection() {
 
             <form onSubmit={handleSaveNewPassword} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
-                  Nueva Contraseña de Acceso POS *
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    Nueva Contraseña de Acceso POS *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setChangePasswordModal(prev => ({ ...prev, newPassword: generateRandomPassword(), showPass: true }))}
+                    className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-0.5 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Generar contraseña
+                  </button>
+                </div>
                 <div className="relative">
                   <input
                     type={changePasswordModal.showPass ? 'text' : 'password'}
