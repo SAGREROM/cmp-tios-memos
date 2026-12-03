@@ -32,10 +32,24 @@ const RouteFallback = () => (
 )
 
 export default function App() {
-  const { toasts, usuarioLogueado, sidebarCollapsed, toggleSidebar, showMessage, perfilNegocio } = useApp()
+  const { toasts, usuarioLogueado, logout, sidebarCollapsed, toggleSidebar, showMessage, perfilNegocio } = useApp()
   const location = useLocation()
   const mainRef = useRef(null)
+  const hasClearedLoginRef = useRef(false)
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen)
+
+  const isLoginRoute = location.pathname === '/login'
+
+  useEffect(() => {
+    if (isLoginRoute && !hasClearedLoginRef.current) {
+      hasClearedLoginRef.current = true
+      if (usuarioLogueado) {
+        logout()
+      }
+    } else if (!isLoginRoute) {
+      hasClearedLoginRef.current = false
+    }
+  }, [isLoginRoute, usuarioLogueado, logout])
 
   // Sync browser tab favicon and title with Perfil de Negocio logo/name
   useEffect(() => {
@@ -110,7 +124,7 @@ export default function App() {
     )
   }
 
-  if (!usuarioLogueado) {
+  if (!usuarioLogueado || (isLoginRoute && !hasClearedLoginRef.current)) {
     return (
       <>
         <LoginScreen />
