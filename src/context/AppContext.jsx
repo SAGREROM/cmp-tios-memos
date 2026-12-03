@@ -1950,7 +1950,7 @@ export function AppProvider({ children }) {
 
     try {
       await setDoc(doc(db, 'empleados', id), newEmp)
-      setEmpleados(prev => [newEmp, ...prev])
+      setEmpleados(prev => (prev.some(e => e.id === id) ? prev : [newEmp, ...prev]))
       localStorage.setItem('costmaster_usuario', JSON.stringify(newEmp))
       setUsuarioLogueado(newEmp)
       showMessage(`¡Cuenta creada con éxito! Bienvenido, ${newEmp.nombre}.`, 'success')
