@@ -370,7 +370,13 @@ export default function RecursosHumanosSection() {
 
   // ============ DERIVED DATA ============
   const empleadosValidos = useMemo(() => {
-    return (empleados || []).filter(e => !e.eliminado && !e.eliminada && e.estado !== 'eliminado' && e.estatus !== 'baja')
+    const seenIds = new Set()
+    return (empleados || []).filter(e => {
+      if (!e || !e.id || seenIds.has(e.id)) return false
+      if (e.eliminado || e.eliminada || e.estado === 'eliminado' || e.estatus === 'baja') return false
+      seenIds.add(e.id)
+      return true
+    })
   }, [empleados])
   const empleadosActivos = useMemo(() => empleadosValidos.filter(e => e.estatus === 'activo'), [empleadosValidos])
   const nomEmp = useMemo(() => (empleados || []).find(e => e.id === nomEmpleadoId), [empleados, nomEmpleadoId])

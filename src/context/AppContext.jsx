@@ -172,7 +172,16 @@ export function AppProvider({ children }) {
       onSnapshot(collection(db, 'grupos_eliminados'), (snap) => setDeletedGrupos(snap.docs.map(d => (d.data().nombre || d.id).toLowerCase().trim()))),
       onSnapshot(collection(db, 'servicios'), (snap) => setServicios(snap.docs.map(d => d.data()))),
       onSnapshot(collection(db, 'eventos'), (snap) => setEventos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
-      onSnapshot(collection(db, 'empleados'), (snap) => setEmpleados(sortByNombre(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado')))),
+      onSnapshot(collection(db, 'empleados'), (snap) => {
+        const byId = new Map();
+        snap.docs.forEach(d => {
+          const item = { id: d.id, ...d.data() };
+          if (!item.eliminado && !item.eliminada && item.estado !== 'eliminado') {
+            byId.set(d.id, item);
+          }
+        });
+        setEmpleados(sortByNombre(Array.from(byId.values())));
+      }),
       onSnapshot(collection(db, 'descuentos'), (snap) => setDescuentos(snap.docs.map(d => d.data()))),
       // Real-time listeners for WMS / Requisiciones & Compras / Gastos (bounded to avoid unbounded reads)
       onSnapshot(query(collection(db, 'requisiciones'), limit(300)), (snap) => setRequisiciones(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => !d.eliminado && !d.eliminada && d.estado !== 'eliminado'))),
@@ -1950,7 +1959,6 @@ export function AppProvider({ children }) {
 
     try {
       await setDoc(doc(db, 'empleados', id), newEmp)
-      setEmpleados(prev => (prev.some(e => e.id === id) ? prev : [newEmp, ...prev]))
       localStorage.setItem('costmaster_usuario', JSON.stringify(newEmp))
       setUsuarioLogueado(newEmp)
       showMessage(`¡Cuenta creada con éxito! Bienvenido, ${newEmp.nombre}.`, 'success')
